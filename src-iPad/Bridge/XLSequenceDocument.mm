@@ -273,6 +273,23 @@ static int IndexOfString(NSArray<NSString*>* options, const std::string& v);
 @implementation XLAutosaveOffer
 @end
 
+@interface XLChangedModelRange ()
+@property (nonatomic, readwrite) NSString* modelName;
+@property (nonatomic, readwrite) int startMS;
+@property (nonatomic, readwrite) int endMS;
+@end
+
+@implementation XLChangedModelRange
+@end
+
+@interface XLPresetApplyResult ()
+@property (nonatomic, readwrite) BOOL applied;
+@property (nonatomic, readwrite) NSArray<XLChangedModelRange*>* changedRanges;
+@end
+
+@implementation XLPresetApplyResult
+@end
+
 static XLAutosaveOffer* MakeAutosaveOffer(const AutosaveCheck& check) {
     XLAutosaveOffer* o = [[XLAutosaveOffer alloc] init];
     switch (check.offer) {
@@ -1060,11 +1077,6 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
     return @"";
 }
 
-- (void)clearUndoHistory {
-    if (!_context) return;
-    _context->GetSequenceElements().get_undo_mgr().Clear();
-}
-
 - (void)beginCommandBatch:(NSString*)label {
     if (!_context) return;
     _context->GetSequenceElements().GetCommandExecutor().BeginBatch(label ? std::string([label UTF8String]) : std::string());
@@ -1647,7 +1659,10 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
 
 - (NSString*)rowLayerNameAtIndex:(int)rowIndex {
     auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
-    if (!row) return @"";
+    if (!row) {
+        auto* layer = _context->GetSequenceElements().GetLayerFromHandle(rowIndex);
+        return layer ? [NSString stringWithUTF8String:layer->GetLayerName().c_str()] : @"";
+    }
     return [NSString stringWithUTF8String:row->layerName.c_str()];
 }
 
@@ -3256,10 +3271,15 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
                   startMS:(int)startMS
                     endMS:(int)endMS
                     label:(NSString*)label {
-    auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
-    if (!row || !row->element) return -1;
-    if (row->element->GetType() != ElementType::ELEMENT_TYPE_TIMING) return -1;
-    auto* layer = [self effectLayerForRow:rowIndex];
+    return [self addTimingMarkAtRow:rowIndex startMS:startMS endMS:endMS label:label uid:0];
+}
+
+- (int)addTimingMarkAtRow:(int)rowIndex
+                  startMS:(int)startMS
+                    endMS:(int)endMS
+                    label:(NSString*)label
+                      uid:(uint64_t)uid {
+    auto* layer = [self timingLayerForRow:rowIndex];
     if (!layer) return -1;
     if (startMS < 0) startMS = 0;
     if (endMS <= startMS) return -1;
@@ -3272,7 +3292,7 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
         if (startMS < oe && endMS > os) return -1;
     }
     std::string lbl = label ? std::string([label UTF8String]) : std::string();
-    Effect* e = _context->GetSequenceElements().GetCommandExecutor().AddEffect(layer, lbl, "", "", startMS, endMS, 0, false, false);
+    Effect* e = _context->GetSequenceElements().GetCommandExecutor().AddEffect(layer, lbl, "", "", startMS, endMS, 0, false, false, uid);
     if (!e) return -1;
     for (int i = 0; i < layer->GetEffectCount(); i++) {
         if (layer->GetEffect(i) == e) return i;
@@ -3281,10 +3301,7 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
 }
 
 - (BOOL)deleteTimingMarkAtRow:(int)rowIndex atIndex:(int)markIndex {
-    auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
-    if (!row || !row->element) return NO;
-    if (row->element->GetType() != ElementType::ELEMENT_TYPE_TIMING) return NO;
-    auto* layer = [self effectLayerForRow:rowIndex];
+    auto* layer = [self timingLayerForRow:rowIndex];
     if (!layer || markIndex < 0 || markIndex >= layer->GetEffectCount()) return NO;
     // DeleteEffectByIndex semantics: a locked mark stays.
     Effect* e = layer->GetEffect(markIndex);
@@ -3297,10 +3314,7 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
 - (BOOL)setTimingMarkLabelAtRow:(int)rowIndex
                         atIndex:(int)markIndex
                           label:(NSString*)label {
-    auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
-    if (!row || !row->element) return NO;
-    if (row->element->GetType() != ElementType::ELEMENT_TYPE_TIMING) return NO;
-    auto* layer = [self effectLayerForRow:rowIndex];
+    auto* layer = [self timingLayerForRow:rowIndex];
     if (!layer || markIndex < 0 || markIndex >= layer->GetEffectCount()) return NO;
     Effect* e = layer->GetEffect(markIndex);
     if (!e) return NO;
@@ -4456,8 +4470,41 @@ static void SetElementMasterVisible(SequenceElements& se, Element* elem, bool vi
 
 - (EffectLayer*)effectLayerForRow:(int)rowIndex {
     auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
-    if (!row || !row->element) return nullptr;
+    if (!row) return _context->GetSequenceElements().GetLayerFromHandle(rowIndex);
+    if (!row->element) return nullptr;
     return row->element->GetEffectLayer(row->layerIndex);
+}
+
+- (EffectLayer*)timingLayerForRow:(int)rowIndex {
+    auto* layer = [self effectLayerForRow:rowIndex];
+    if (!layer || !layer->GetParentElement()) return nullptr;
+    return layer->GetParentElement()->GetType() == ElementType::ELEMENT_TYPE_TIMING ? layer : nullptr;
+}
+
+- (nullable NSArray<NSNumber*>*)layerIdsForRow:(int)rowIndex {
+    const LayerLocator loc = LocatorOf([self effectLayerForRow:rowIndex]);
+    if (loc.layer == kNoSeqObjectId) return nil;
+    return @[ @(loc.element), @(loc.layer) ];
+}
+
+- (int)rowOfLayer:(uint64_t)layer element:(uint64_t)element was:(int)rowIndex {
+    return _context->GetSequenceElements().FindLayerRow(
+        element, layer, rowIndex, [self](int row) { return [self effectLayerForRow:row]; });
+}
+
+- (int)indexOfEffectUid:(uint64_t)uid inRow:(int)rowIndex {
+    auto* layer = [self effectLayerForRow:rowIndex];
+    for (int i = 0; layer && i < layer->GetEffectCount(); i++) {
+        if (layer->GetEffect(i)->GetUid() == uid) return i;
+    }
+    return -1;
+}
+
+- (nullable NSArray<NSNumber*>*)effectTimesForRow:(int)rowIndex atIndex:(int)effectIndex {
+    auto* layer = [self effectLayerForRow:rowIndex];
+    if (!layer || effectIndex < 0 || effectIndex >= layer->GetEffectCount()) return nil;
+    const Effect* e = layer->GetEffect(effectIndex);
+    return @[ @(e->GetStartTimeMS()), @(e->GetEndTimeMS()) ];
 }
 
 - (int)effectCountForRow:(int)rowIndex {
@@ -5785,6 +5832,11 @@ static NSArray<NSDictionary*>* SerialPortChoices(const ControllerCaps* caps, int
     mgr.RedoLastStep();
     _context->GetSequenceElements().IncrementChangeCount(nullptr);
     return YES;
+}
+
+- (void)setHistoryReplaying:(BOOL)replaying {
+    if (!_context) return;
+    _context->GetSequenceElements().get_undo_mgr().SetHostReplaying(replaying ? true : false);
 }
 
 - (void)beginEditCapture:(NSString*)label {
@@ -12898,12 +12950,10 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     auto* layer = [self effectLayerForRow:rowIndex];
     if (!layer || effectIndex < 0 || effectIndex >= layer->GetEffectCount()) return NO;
 
-    // DeleteEffectByIndex semantics: a locked effect stays.
+    // A locked effect stays. The caller registers an undo only for YES.
     Effect* e = layer->GetEffect(effectIndex);
-    if (e && !e->IsLocked()) {
-        _context->GetSequenceElements().GetCommandExecutor().DeleteEffect(e, false);
-    }
-    return YES;
+    if (!e || e->IsLocked()) return NO;
+    return _context->GetSequenceElements().GetCommandExecutor().DeleteEffect(e, false) ? YES : NO;
 }
 
 - (BOOL)moveEffectInRow:(int)rowIndex
@@ -13882,6 +13932,30 @@ std::string buildXccDocument(const std::string& serialised) {
     return nil;
 }
 
+- (NSArray<NSArray<NSNumber*>*>*)locationsOfEffects:(NSArray<NSArray<NSNumber*>*>*)places {
+    std::vector<SequenceElements::EffectPlace> was;
+    was.reserve(places.count);
+    for (NSArray<NSNumber*>* p in places) {
+        SequenceElements::EffectPlace e;
+        if (p.count == 4) {
+            e.uid = p[0].unsignedLongLongValue;
+            e.row = p[1].intValue;
+            e.index = p[2].intValue;
+            e.nestDepth = p[3].intValue;
+        }
+        was.push_back(e);
+    }
+    NSMutableArray<NSArray<NSNumber*>*>* out = [NSMutableArray arrayWithCapacity:places.count];
+    if (!_context->IsSequenceLoaded()) {
+        for (size_t i = 0; i < was.size(); ++i) [out addObject:@[ @(-1), @(-1) ]];
+        return out;
+    }
+    const auto now = _context->GetSequenceElements().FindEffectPlaces(
+        was, [self](int row) { return [self effectLayerForRow:row]; });
+    for (const auto& e : now) [out addObject:@[ @(e.row), @(e.index) ]];
+    return out;
+}
+
 - (NSDictionary<NSString*, NSString*>*)effectSettingsForRow:(int)rowIndex atIndex:(int)effectIndex {
     auto* layer = [self effectLayerForRow:rowIndex];
     if (!layer || effectIndex < 0 || effectIndex >= layer->GetEffectCount()) return @{};
@@ -14149,6 +14223,14 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     if (!element) return;
     _context->RenderEffectForModel(element->GetModelName(),
                                     startMS, endMS, clear ? true : false);
+}
+
+- (void)renderRangeForModel:(NSString*)modelName
+                    startMS:(int)startMS
+                      endMS:(int)endMS
+                      clear:(BOOL)clear {
+    if (!modelName) return;
+    _context->RenderEffectForModel(std::string([modelName UTF8String]), startMS, endMS, clear ? true : false);
 }
 
 // MARK: - Lock / Disable
@@ -14750,7 +14832,8 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
              settings:(NSString*)settings
               palette:(NSString*)palette
               startMS:(int)startMS
-                endMS:(int)endMS {
+                endMS:(int)endMS
+                  uid:(uint64_t)uid {
     auto* layer = [self effectLayerForRow:rowIndex];
     if (!layer) return -1;
 
@@ -14759,7 +14842,7 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     std::string pal  = palette  ? std::string([palette  UTF8String]) : std::string();
 
     auto& exec = _context->GetSequenceElements().GetCommandExecutor();
-    Effect* e = exec.AddEffect(layer, name, st, pal, startMS, endMS, 0, false, false);
+    Effect* e = exec.AddEffect(layer, name, st, pal, startMS, endMS, 0, false, false, uid);
     if (!e) return -1;
     exec.EditEffect(e, [&](Effect& ef) {
         if (name == "Moving Head") {
@@ -17345,13 +17428,13 @@ static EffectLookup lookupEffect(iPadRenderContext& ctx,
     EffectLookup out;
     auto& se = ctx.GetSequenceElements();
     auto* rowInfo = se.GetRowInformation(rowIndex);
-    if (!rowInfo || !rowInfo->element) return out;
-    int layerIndex = rowInfo->layerIndex;
-    if (layerIndex < 0
-        || layerIndex >= rowInfo->element->GetEffectLayerCount()) {
-        return out;
+    EffectLayer* layer = nullptr;
+    if (!rowInfo) {
+        layer = se.GetLayerFromHandle(rowIndex);
+    } else if (rowInfo->element && rowInfo->layerIndex >= 0
+               && rowInfo->layerIndex < rowInfo->element->GetEffectLayerCount()) {
+        layer = rowInfo->element->GetEffectLayer(rowInfo->layerIndex);
     }
-    auto* layer = rowInfo->element->GetEffectLayer(layerIndex);
     if (!layer) return out;
     if (effectIndex < 0
         || effectIndex >= layer->GetEffectCount()) {
@@ -17359,7 +17442,7 @@ static EffectLookup lookupEffect(iPadRenderContext& ctx,
     }
     auto* eff = layer->GetEffect(effectIndex);
     if (!eff) return out;
-    out.element = rowInfo->element;
+    out.element = layer->GetParentElement();
     out.layer = layer;
     out.effect = eff;
     return out;
@@ -23095,7 +23178,11 @@ static bool EditSongStructureStep(SequenceElements& se, const char* label,
     // Cap the render span so an absurdly long preset doesn't stall the
     // thumbnail; one second of frames is plenty for a representative still.
     const int cappedSpan = std::min(spanMs, 1000);
-    el->AddEffect(0, fxName, fxSettings, fxPalette, 0, cappedSpan, EFFECT_NOT_SELECTED, false);
+    Effect* effect = el->AddEffect(0, fxName, fxSettings, fxPalette, 0, cappedSpan, EFFECT_NOT_SELECTED, false);
+    RenderableEffect* fx = effect == nullptr ? nullptr : _context->GetEffectManager().GetEffect(fxName);
+    if (fx != nullptr && fx->needToAdjustSettings(preset->GetXLightsVersion())) {
+        fx->adjustSettings(preset->GetXLightsVersion(), effect, false);
+    }
 
     const size_t numFrames = std::max<size_t>(1, (size_t)(cappedSpan / frameTimeMs));
     auto frames = _context->RenderEffectToFrames(model,
@@ -23185,117 +23272,50 @@ static bool EditSongStructureStep(SequenceElements& se, const char* label,
     return preset->GetSettings().find("\tLAYER:") != std::string::npos ? YES : NO;
 }
 
-- (BOOL)applyPresetFromManager:(EffectPresetManager&)mgr
-                        atPath:(NSString*)path
-                         toRow:(int)rowIndex
-                     atStartMS:(int)startMS
-                   usingLayers:(BOOL)usingLayers {
-    if (!path || rowIndex < 0) return NO;
+- (XLPresetApplyResult*)applyPresetAtPath:(NSString*)path
+                                 fromBase:(BOOL)base
+                                   toRows:(NSArray<NSNumber*>*)rows
+                            effectIndices:(NSArray<NSNumber*>*)effectIndices
+                               startTimes:(NSArray<NSNumber*>*)startTimes
+                              usingLayers:(BOOL)usingLayers {
+    XLPresetApplyResult* result = [[XLPresetApplyResult alloc] init];
+    result.changedRanges = @[];
+    if (!path || rows.count != effectIndices.count || rows.count != startTimes.count) return result;
+    auto& mgr = base ? _context->GetBasePresetManager() : _context->GetEffectPresetManager();
     EffectPreset* preset = mgr.FindPresetByPath(std::string([path UTF8String]), '\\');
-    if (preset == nullptr) return NO;
+    if (preset == nullptr) return result;
 
-    const std::string& blob = preset->GetSettings();
-    if (blob.empty()) return NO;
-
-    // Parse the CopyFormat1 effect lines into relative-offset records,
-    // then lay them out anchored at (rowIndex, startMS) the same way the
-    // clipboard paste does.
-    struct Rec { std::string name, settings, palette; int relRow; int layer; int start; int end; };
-    std::vector<Rec> recs;
-    int minStart = INT_MAX;
-    int minRow = INT_MAX;
-    for (const std::string& line : SplitOn(blob, '\n')) {
-        if (line.empty()) continue;
-        std::vector<std::string> f = SplitOn(line, '\t');
-        if (f.empty() || f[0] == "CopyFormat1" || f[0] == "CopyFormatAC" ||
-            f[0] == "None" || f.size() < 6) {
-            continue;
-        }
-        Rec r;
-        r.name = f[0];
-        r.settings = f[1];
-        r.palette = f[2];
-        r.start = (int)std::strtol(f[3].c_str(), nullptr, 10);
-        r.end = (int)std::strtol(f[4].c_str(), nullptr, 10);
-        r.relRow = (int)std::strtol(f[5].c_str(), nullptr, 10);
-        r.layer = 0;
-        for (size_t fi = f.size(); fi-- > 6;) {
-            if (f[fi].rfind("LAYER:", 0) == 0) {
-                r.layer = (int)std::strtol(f[fi].c_str() + 6, nullptr, 10);
-                break;
-            }
-        }
-        if (r.end <= r.start) continue;
-        minStart = std::min(minStart, r.start);
-        minRow = std::min(minRow, r.relRow);
-        recs.push_back(std::move(r));
+    auto& se = _context->GetSequenceElements();
+    const int rowCount = (int)se.GetRowInformationSize();
+    std::vector<EffectLayer*> rowLayers;
+    for (int row = 0; row < rowCount; ++row) {
+        rowLayers.push_back([self effectLayerForRow:row]);
     }
-    if (recs.empty() || minStart == INT_MAX) return NO;
-
-    bool any = false;
-
-    if (usingLayers) {
-        // Stack every effect onto the anchor row's element, on successive
-        // effect layers (growing the element as needed). Ignores relRow.
-        auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
-        if (!row || !row->element) return NO;
-        Element* element = row->element;
-        auto& exec = _context->GetSequenceElements().GetCommandExecutor();
-        for (const Rec& r : recs) {
-            while ((int)element->GetEffectLayerCount() <= r.layer) {
-                if (!exec.InsertLayer(element, (int)element->GetEffectLayerCount(), false)) break;
-            }
-            EffectLayer* layer = element->GetEffectLayer(r.layer);
-            if (!layer) continue;
-            int targetStart = startMS + (r.start - minStart);
-            int targetEnd = targetStart + (r.end - r.start);
-            if (targetEnd <= targetStart) continue;
-            Effect* e = exec.AddEffect(layer, r.name, r.settings, r.palette,
-                                       targetStart, targetEnd, EFFECT_NOT_SELECTED, false, false);
-            if (e) {
-                _context->RenderEffectForModel(element->GetModelName(),
-                                               targetStart, targetEnd, false);
-                any = true;
-            }
+    std::vector<PresetTarget> targets;
+    for (NSUInteger i = 0; i < rows.count; ++i) {
+        PresetTarget t{ rows[i].intValue, startTimes[i].intValue };
+        const int index = effectIndices[i].intValue;
+        if (index >= 0) {
+            EffectLayer* layer = t.row >= 0 && t.row < rowCount ? rowLayers[t.row] : nullptr;
+            if (!layer || index >= layer->GetEffectCount()) continue;
+            t.effect = layer->GetEffect(index);
         }
-        _context->GetSequenceElements().PopulateRowInformation();
-        return any ? YES : NO;
+        targets.push_back(t);
     }
 
-    int rowCount = (int)_context->GetSequenceElements().GetRowInformationSize();
-    for (const Rec& r : recs) {
-        int targetRow = rowIndex + (r.relRow - minRow);
-        if (targetRow < 0 || targetRow >= rowCount) continue;
-        auto* layer = [self effectLayerForRow:targetRow];
-        if (!layer) continue;
-        int targetStart = startMS + (r.start - minStart);
-        int targetEnd = targetStart + (r.end - r.start);
-        if (targetEnd <= targetStart) continue;
-        Effect* e = _context->GetSequenceElements().GetCommandExecutor().AddEffect(layer, r.name, r.settings, r.palette,
-                                                                                  targetStart, targetEnd, EFFECT_NOT_SELECTED, false, false);
-        if (e) {
-            Element* element = layer->GetParentElement();
-            if (element) {
-                _context->RenderEffectForModel(element->GetModelName(),
-                                               targetStart, targetEnd, false);
-            }
-            any = true;
-        }
+    const PresetApplyResult applied = ApplyPreset(se, preset->GetSettings(), preset->GetXLightsVersion(), rowLayers, targets, usingLayers);
+    NSMutableArray<XLChangedModelRange*>* ranges = [NSMutableArray array];
+    for (const auto& [model, times] : applied.changed) {
+        XLChangedModelRange* r = [[XLChangedModelRange alloc] init];
+        r.modelName = XLShowString(model);
+        r.startMS = times.first;
+        r.endMS = times.second;
+        [ranges addObject:r];
     }
-    return any ? YES : NO;
+    result.applied = applied.added > 0;
+    result.changedRanges = ranges;
+    return result;
 }
-
-- (BOOL)applyPresetAtPath:(NSString*)path
-                    toRow:(int)rowIndex
-                atStartMS:(int)startMS
-              usingLayers:(BOOL)usingLayers {
-    return [self applyPresetFromManager:_context->GetEffectPresetManager()
-                                 atPath:path
-                                  toRow:rowIndex
-                              atStartMS:startMS
-                            usingLayers:usingLayers];
-}
-
 
 - (BOOL)addPresetGroupNamed:(NSString*)name
               inGroupAtPath:(NSString*)parentGroupPath {
@@ -23714,17 +23734,6 @@ static bool EditSongStructureStep(SequenceElements& se, const char* label,
     NSMutableArray* out = [NSMutableArray array];
     CollectPresetTree(_context->GetBasePresetManager().GetRoot(), "", out);
     return out;
-}
-
-- (BOOL)applyBasePresetAtPath:(NSString*)path
-                        toRow:(int)rowIndex
-                    atStartMS:(int)startMS
-                  usingLayers:(BOOL)usingLayers {
-    return [self applyPresetFromManager:_context->GetBasePresetManager()
-                                 atPath:path
-                                  toRow:rowIndex
-                              atStartMS:startMS
-                            usingLayers:usingLayers];
 }
 
 - (BOOL)basePresetUsesLayersAtPath:(NSString*)path {

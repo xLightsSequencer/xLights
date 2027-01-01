@@ -89,12 +89,12 @@ extension SequencerViewModel {
                 guard a.undoSerial == self.undoActivity.serial else { return false }
                 if redo {
                     guard a.redoCount > 0, self.undoManager.canRedo else { return false }
-                    self.undoManager.redo()
+                    self.redo()
                     a.redoCount -= 1
                     a.undoCount += 1
                 } else {
                     guard a.undoCount > 0, self.undoManager.canUndo else { return false }
-                    self.undoManager.undo()
+                    self.undo()
                     a.undoCount -= 1
                     a.redoCount += 1
                 }
@@ -324,9 +324,7 @@ extension SequencerViewModel {
         func current(_ uid: UInt64) -> EffectSelection? {
             guard uid != 0, let loc = document.location(ofEffectUid: uid), loc.count == 2 else { return nil }
             let r = loc[0].intValue, i = loc[1].intValue
-            guard r >= 0, r < rows.count, i >= 0, i < rows[r].effects.count else { return nil }
-            let e = rows[r].effects[i]
-            return EffectSelection(rowIndex: r, effectIndex: i, name: e.name, startTimeMS: e.startTimeMS, endTimeMS: e.endTimeMS)
+            return effectSelection(rowIndex: r, effectIndex: i)
         }
         let found = Set(uids.compactMap(current))
         if found.isEmpty {

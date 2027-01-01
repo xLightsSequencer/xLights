@@ -63,8 +63,7 @@ class SequencerViewModel {
     /// after `settingEditBurstWindow` without an edit, on any other undo
     /// activity, or when a different effect or key is edited.
     private struct SettingEditBurst {
-        let rowIndex: Int
-        let effectIndex: Int
+        let uid: UInt64
         let key: String
         var lastEdit: Date
         let undoSerial: Int
@@ -1241,6 +1240,8 @@ class SequencerViewModel {
     private var memoryWarningObserver: NSObjectProtocol?
 
     struct EffectSelection: Hashable {
+        /// The effect's id. The row and index only say where it is now.
+        let uid: UInt64
         let rowIndex: Int
         let effectIndex: Int
         let name: String
@@ -1817,6 +1818,7 @@ class SequencerViewModel {
         dropAudioNotReadBanner()
         dropPendingFseq(Self.fseqClosedMessage)
         resetRenderInterruption()
+        clearSelection()
         setRows([])
 
         // Heavy: full .xsq XML parse + audio decode in the bridge.
@@ -2288,13 +2290,6 @@ class SequencerViewModel {
                     }
                 }
             }
-            // Tier 1 memory mitigation — post-save is a safe
-            // checkpoint to drop the undo / redo history.
-            // Per-step snapshots (settings + palette strings for
-            // every captured effect) add up in long editing
-            // sessions. Users expect undo within a session, not
-            // across save-close-reopen.
-            document.clearUndoHistory()
         }
         return ok
     }
@@ -2413,10 +2408,6 @@ class SequencerViewModel {
             // Save-As writes to a freshly-picked, writable location —
             // the new working file is no longer read-only.
             isReadOnly = false
-            // Tier 1 memory mitigation — same rationale as
-            // `saveSequence`: drop undo/redo on a successful
-            // save-as.
-            document.clearUndoHistory()
             // The bridge updates the underlying SequenceFile's
             // path; refresh the display name so the toolbar picks
             // up the new sequence name.
@@ -2975,6 +2966,7 @@ class SequencerViewModel {
         isRendering = false
         sequenceName = nil
         hasAudio = false
+        clearSelection()
         setRows([])
         waveformPeaks = []
         onsetTimesMS = []
@@ -4438,6 +4430,18 @@ class SequencerViewModel {
         trackRenderCompletion()
     }
 
+    private func renderRangeAndTrack(modelName: String, startMS: Int, endMS: Int) {
+        if renderSuspended {
+            noteSuspendedDirty(rowIndex: -1, startMS: startMS, endMS: endMS)
+            return
+        }
+        document.renderRange(forModel: modelName,
+                             startMS: Int32(startMS),
+                             endMS: Int32(endMS),
+                             clear: true)
+        trackRenderCompletion()
+    }
+
     /// Re-render what a collaboration change touched: the one place remote
     /// changes reach the renderer, following the core's plan
     /// (Collab::PlanRender, the desktop's rule too). Rows go through the
@@ -4604,15 +4608,8 @@ class SequencerViewModel {
     // MARK: - Effect Selection & Editing
 
     func selectEffect(rowIndex: Int, effectIndex: Int) {
-        let row = rows[rowIndex]
-        let effect = row.effects[effectIndex]
-        let sel = EffectSelection(
-            rowIndex: rowIndex,
-            effectIndex: effectIndex,
-            name: effect.name,
-            startTimeMS: effect.startTimeMS,
-            endTimeMS: effect.endTimeMS
-        )
+        guard let sel = effectSelection(rowIndex: rowIndex, effectIndex: effectIndex) else { return }
+        let effect = rows[rowIndex].effects[effectIndex]
         selectedEffect = sel
         selectedEffects = [sel]
         showInspector = true
@@ -4680,11 +4677,49 @@ class SequencerViewModel {
         renderEffectAndTrack(rowIndex: sel.rowIndex, effectIndex: sel.effectIndex)
     }
 
+    /// The rows were rebuilt: find the selected effects again by their ids. One
+    /// that is gone or no longer shown leaves the selection. Quiet, as opposed
+    /// to selecting: no inspector, preview or scrub change.
+    private func followSelection(from oldRows: [RowInfo]) {
+        let was = Array(selectedEffects.union(selectedEffect.map { [$0] } ?? []))
+        guard !was.isEmpty else { return }
+        let places = was.map { s in
+            [NSNumber(value: s.uid), NSNumber(value: s.rowIndex), NSNumber(value: s.effectIndex),
+             NSNumber(value: oldRows.indices.contains(s.rowIndex) ? oldRows[s.rowIndex].nestDepth : -1)]
+        }
+        var now: [EffectSelection: EffectSelection] = [:]
+        for (s, at) in zip(was, document.locations(ofEffects: places)) where at.count == 2 {
+            now[s] = effectSelection(rowIndex: at[0].intValue, effectIndex: at[1].intValue)
+        }
+        let all = Set(now.values)
+        guard !all.isEmpty else {
+            clearSelection()
+            return
+        }
+        if all != selectedEffects { selectedEffects = all }
+        guard let old = selectedEffect else { return }
+        if let anchor = now[old] {
+            if anchor.name != old.name { selectedEffectMetadata = loadEffectMetadata(anchor.name) }
+            if anchor != old { selectedEffect = anchor }
+            return
+        }
+        // The effect in the inspector is gone, others are left: show the first.
+        guard let next = all.min(by: { ($0.rowIndex, $0.effectIndex) < ($1.rowIndex, $1.effectIndex) }) else { return }
+        stopScrub()
+        selectedEffect = next
+        let row = Int32(next.rowIndex), index = Int32(next.effectIndex)
+        var merged: [String: String] = [:]
+        for (k, v) in document.effectSettings(forRow: row, at: index) { merged[k] = v }
+        for (k, v) in document.effectPalette(forRow: row, at: index) { merged[k] = v }
+        selectedEffectSettings = merged
+        selectedEffectMetadata = loadEffectMetadata(next.name)
+    }
+
     private func refreshSelectedEffectTypes() {
         func current(_ s: EffectSelection) -> EffectSelection {
             let name = document.effectName(forRow: Int32(s.rowIndex), at: Int32(s.effectIndex))
             guard !name.isEmpty, name != s.name else { return s }
-            return EffectSelection(rowIndex: s.rowIndex, effectIndex: s.effectIndex,
+            return EffectSelection(uid: s.uid, rowIndex: s.rowIndex, effectIndex: s.effectIndex,
                                    name: name, startTimeMS: s.startTimeMS, endTimeMS: s.endTimeMS)
         }
         let all = Set(selectedEffects.map(current))
@@ -4711,6 +4746,7 @@ class SequencerViewModel {
         let i = Int32(sel.effectIndex)
         let prevSettings = document.effectSettingsString(forRow: r, at: i)
         let prevPalette = document.effectPaletteString(forRow: r, at: i)
+        let ref = effectRef(sel.rowIndex, sel.effectIndex)
         // Empty settings string resets to effect defaults (SetSettings("")).
         // A two-colour default palette mirrors a freshly-dropped effect.
         let defaultPalette = "C_BUTTON_Palette1=#FF0000,C_CHECKBOX_Palette1=1,C_BUTTON_Palette2=#00FF00,C_CHECKBOX_Palette2=1"
@@ -4718,11 +4754,79 @@ class SequencerViewModel {
                                              inRow: r, atIndex: i) else { return }
         refreshSelectedEffectSettings()
         inspectorRevision &+= 1
-        undoManager.registerUndo(withTarget: self) { vm in
+        registerEffectUndo(ref) { vm, row, index in
             vm.restoreEffectSettingsString(prevSettings, palette: prevPalette,
-                                           rowIndex: sel.rowIndex, effectIndex: sel.effectIndex)
+                                           rowIndex: row, effectIndex: index)
         }
         undoManager.setActionName("Reset Panel to Defaults")
+    }
+
+    // MARK: - What an undo step changes
+    //
+    // Rows come and go without an undo step (timing tracks, layers, collapsed
+    // models, views), so a step keeps ids and looks up the place when it runs.
+    // A layer that no row shows then gets a row number beyond `rows`, which
+    // the document accepts. A step whose target is gone does nothing.
+
+    private struct LayerRef {
+        let element: UInt64
+        let layer: UInt64
+        let row: Int
+    }
+    private struct EffectRef {
+        let layer: LayerRef
+        let uid: UInt64
+    }
+    private struct SettingUndo {
+        let ref: EffectRef
+        let key: String
+        let value: String
+    }
+
+    private func layerRef(_ row: Int) -> LayerRef? {
+        guard let ids = document.layerIds(forRow: Int32(row)), ids.count == 2 else { return nil }
+        return LayerRef(element: ids[0].uint64Value, layer: ids[1].uint64Value, row: row)
+    }
+
+    private func effectRef(_ row: Int, _ index: Int) -> EffectRef? {
+        let uid = document.effectUid(forRow: Int32(row), at: Int32(index))
+        guard uid != 0, let layer = layerRef(row) else { return nil }
+        return EffectRef(layer: layer, uid: uid)
+    }
+
+    private func row(of ref: LayerRef) -> Int? {
+        let row = Int(document.row(ofLayer: ref.layer, element: ref.element, was: Int32(ref.row)))
+        return row < 0 ? nil : row
+    }
+
+    private func place(of ref: EffectRef) -> (row: Int, index: Int)? {
+        guard let row = row(of: ref.layer) else { return nil }
+        let index = Int(document.index(ofEffectUid: ref.uid, inRow: Int32(row)))
+        return index < 0 ? nil : (row, index)
+    }
+
+    private func effectTimes(_ row: Int, _ index: Int) -> (start: Int, end: Int)? {
+        guard let t = document.effectTimes(forRow: Int32(row), at: Int32(index)), t.count == 2 else { return nil }
+        return (t[0].intValue, t[1].intValue)
+    }
+
+    private func isSelected(_ ref: EffectRef?) -> Bool {
+        ref != nil && selectedEffect?.uid == ref?.uid
+    }
+
+    private func registerLayerUndo(_ ref: LayerRef?, _ step: @escaping (SequencerViewModel, Int) -> Void) {
+        guard let ref else { return }
+        undoManager.registerUndo(withTarget: self) { vm in
+            if let row = vm.row(of: ref) { step(vm, row) }
+        }
+    }
+
+    private func registerEffectUndo(_ ref: EffectRef?,
+                                    _ step: @escaping (SequencerViewModel, Int, Int) -> Void) {
+        guard let ref else { return }
+        undoManager.registerUndo(withTarget: self) { vm in
+            if let at = vm.place(of: ref) { step(vm, at.row, at.index) }
+        }
     }
 
     /// Undo/redo helper for `resetSelectedEffectToDefaults`: restores a
@@ -4734,21 +4838,21 @@ class SequencerViewModel {
         let i = Int32(effectIndex)
         let curSettings = document.effectSettingsString(forRow: r, at: i)
         let curPalette = document.effectPaletteString(forRow: r, at: i)
+        let ref = effectRef(rowIndex, effectIndex)
         // replaceEffectSettings skips an empty palette; pass a sentinel so
         // a previously-empty palette still round-trips on undo.
         let pal = palette.isEmpty ? "C_BUTTON_Palette1=#FFFFFF" : palette
         guard document.replaceEffectSettings(settings, palette: pal,
                                              inRow: r, atIndex: i) else { return }
-        if selectedEffect?.rowIndex == rowIndex
-            && selectedEffect?.effectIndex == effectIndex {
+        if isSelected(ref) {
             refreshSelectedEffectSettings()
         } else {
             renderEffectAndTrack(rowIndex: rowIndex, effectIndex: effectIndex)
         }
         inspectorRevision &+= 1
-        undoManager.registerUndo(withTarget: self) { vm in
+        registerEffectUndo(ref) { vm, row, index in
             vm.restoreEffectSettingsString(curSettings, palette: curPalette,
-                                           rowIndex: rowIndex, effectIndex: effectIndex)
+                                           rowIndex: row, effectIndex: index)
         }
     }
 
@@ -4812,11 +4916,12 @@ class SequencerViewModel {
         selectedEffects.count > 1
     }
 
-    private func effectSelection(rowIndex: Int, effectIndex: Int) -> EffectSelection? {
+    func effectSelection(rowIndex: Int, effectIndex: Int) -> EffectSelection? {
         guard rowIndex >= 0, rowIndex < rows.count,
               effectIndex >= 0, effectIndex < rows[rowIndex].effects.count else { return nil }
         let e = rows[rowIndex].effects[effectIndex]
-        return EffectSelection(rowIndex: rowIndex, effectIndex: effectIndex,
+        return EffectSelection(uid: document.effectUid(forRow: Int32(rowIndex), at: Int32(effectIndex)),
+                               rowIndex: rowIndex, effectIndex: effectIndex,
                                name: e.name, startTimeMS: e.startTimeMS, endTimeMS: e.endTimeMS)
     }
 
@@ -4853,11 +4958,9 @@ class SequencerViewModel {
         for r in rowLo...rowHi {
             guard r >= 0, r < rows.count, rows[r].timing == nil else { continue }
             for (eIdx, e) in rows[r].effects.enumerated() {
-                if e.endTimeMS >= timeLo && e.startTimeMS <= timeHi {
-                    set.insert(EffectSelection(rowIndex: r, effectIndex: eIdx,
-                                                name: e.name,
-                                                startTimeMS: e.startTimeMS,
-                                                endTimeMS: e.endTimeMS))
+                if e.endTimeMS >= timeLo && e.startTimeMS <= timeHi,
+                   let sel = effectSelection(rowIndex: r, effectIndex: eIdx) {
+                    set.insert(sel)
                 }
             }
         }
@@ -5055,11 +5158,9 @@ class SequencerViewModel {
             // result lands asynchronously; this invalidation covers the
             // UI-derived visuals that don't need the pixel data.
             inspectorRevision &+= 1
-            let rowIndex = sel.rowIndex
-            let effectIndex = sel.effectIndex
             let now = Date()
             if let burst = settingEditBurst,
-               burst.rowIndex == rowIndex, burst.effectIndex == effectIndex,
+               burst.uid == sel.uid,
                burst.key == key, burst.undoSerial == undoActivity.serial,
                undoManager.canUndo,
                now.timeIntervalSince(burst.lastEdit) < Self.settingEditBurstWindow {
@@ -5067,15 +5168,14 @@ class SequencerViewModel {
                 // puts back the value from before it.
                 settingEditBurst?.lastEdit = now
             } else {
-                undoManager.registerUndo(withTarget: self) { vm in
-                    vm.setSettingValueAt(rowIndex: rowIndex,
-                                         effectIndex: effectIndex,
+                registerEffectUndo(effectRef(sel.rowIndex, sel.effectIndex)) { vm, row, index in
+                    vm.setSettingValueAt(rowIndex: row,
+                                         effectIndex: index,
                                          key: key,
                                          value: prev)
                 }
                 undoManager.setActionName("Edit \(key)")
-                settingEditBurst = SettingEditBurst(rowIndex: rowIndex,
-                                                    effectIndex: effectIndex,
+                settingEditBurst = SettingEditBurst(uid: sel.uid,
                                                     key: key,
                                                     lastEdit: now,
                                                     undoSerial: undoActivity.serial)
@@ -5139,18 +5239,17 @@ class SequencerViewModel {
                                          inRow: Int32(rowIndex),
                                          at: Int32(effectIndex))
         }
-        undoManager.registerUndo(withTarget: self) { vm in
-            vm.registerMovingHeadFixtureUndo(rowIndex: rowIndex,
-                                              effectIndex: effectIndex)
+        registerEffectUndo(effectRef(rowIndex, effectIndex)) { vm, row, index in
+            vm.registerMovingHeadFixtureUndo(rowIndex: row, effectIndex: index)
             for (k, v) in zip(keys, before) {
                 _ = vm.document.setEffectSettingValue(v, forKey: k,
-                                                       inRow: Int32(rowIndex),
-                                                       at: Int32(effectIndex))
+                                                       inRow: Int32(row),
+                                                       at: Int32(index))
             }
             vm.refreshSelectedEffectSettings()
             vm.movingHeadLinkResult = nil
             vm.inspectorRevision &+= 1
-            vm.renderEffectAndTrack(rowIndex: rowIndex, effectIndex: effectIndex)
+            vm.renderEffectAndTrack(rowIndex: row, effectIndex: index)
         }
     }
 
@@ -5254,13 +5353,7 @@ class SequencerViewModel {
         guard let anchor = selectedEffect,
               selectedEffects.count > 1 else { return }
 
-        struct Prev {
-            let rowIndex: Int
-            let effectIndex: Int
-            let key: String
-            let value: String
-        }
-        var prevValues: [Prev] = []
+        var prevValues: [SettingUndo] = []
         var changedCount = 0
 
         for sel in selectedEffects {
@@ -5269,6 +5362,7 @@ class SequencerViewModel {
             if !bulkKeyAppliesTo(key, target: sel, anchorName: anchor.name) {
                 continue
             }
+            guard let ref = effectRef(sel.rowIndex, sel.effectIndex) else { continue }
             let prev = document.effectSettingValue(forKey: key,
                                                     inRow: Int32(sel.rowIndex),
                                                     at: Int32(sel.effectIndex))
@@ -5279,9 +5373,7 @@ class SequencerViewModel {
                 inRow: Int32(sel.rowIndex),
                 at: Int32(sel.effectIndex))
             if changed {
-                prevValues.append(Prev(rowIndex: sel.rowIndex,
-                                        effectIndex: sel.effectIndex,
-                                        key: key, value: prev))
+                prevValues.append(SettingUndo(ref: ref, key: key, value: prev))
                 if key == Self.stateDefinitionKey && sel.name == "State" {
                     let state = document.effectSettingValue(forKey: Self.stateNameKey,
                                                             inRow: Int32(sel.rowIndex),
@@ -5292,9 +5384,7 @@ class SequencerViewModel {
                        document.setEffectSettingValue(kept, forKey: Self.stateNameKey,
                                                       inRow: Int32(sel.rowIndex),
                                                       at: Int32(sel.effectIndex)) {
-                        prevValues.append(Prev(rowIndex: sel.rowIndex,
-                                                effectIndex: sel.effectIndex,
-                                                key: Self.stateNameKey, value: state))
+                        prevValues.append(SettingUndo(ref: ref, key: Self.stateNameKey, value: state))
                     }
                 }
                 if key == "E_CHOICE_Faces_FaceDefinition" {
@@ -5309,9 +5399,7 @@ class SequencerViewModel {
                         if document.setEffectSettingValue(v, forKey: k,
                                                           inRow: Int32(sel.rowIndex),
                                                           at: Int32(sel.effectIndex)) {
-                            prevValues.append(Prev(rowIndex: sel.rowIndex,
-                                                    effectIndex: sel.effectIndex,
-                                                    key: k, value: old))
+                            prevValues.append(SettingUndo(ref: ref, key: k, value: old))
                         }
                     }
                 }
@@ -5324,9 +5412,7 @@ class SequencerViewModel {
         if changedCount > 0 {
             inspectorRevision &+= 1
             undoManager.registerUndo(withTarget: self) { vm in
-                vm.restoreBulkSettings(prevValues.map {
-                    ($0.rowIndex, $0.effectIndex, $0.key, $0.value)
-                })
+                vm.restoreBulkSettings(prevValues)
             }
             undoManager.setActionName("Apply \(key) to \(changedCount) Effects")
         }
@@ -5360,19 +5446,14 @@ class SequencerViewModel {
             at: Int32(anchor.effectIndex))
         for (k, v) in palette { anchorValues.append((k, v)) }
 
-        struct Prev {
-            let rowIndex: Int
-            let effectIndex: Int
-            let key: String
-            let value: String
-        }
-        var prevValues: [Prev] = []
+        var prevValues: [SettingUndo] = []
         var affectedTargets = Set<String>()
 
         for sel in selectedEffects {
             if sel.rowIndex == anchor.rowIndex
                 && sel.effectIndex == anchor.effectIndex { continue }
             var anyChange = false
+            guard let ref = effectRef(sel.rowIndex, sel.effectIndex) else { continue }
             for (key, value) in anchorValues {
                 if !bulkKeyAppliesTo(key, target: sel, anchorName: anchor.name) {
                     continue
@@ -5386,9 +5467,7 @@ class SequencerViewModel {
                     inRow: Int32(sel.rowIndex),
                     at: Int32(sel.effectIndex))
                 if changed {
-                    prevValues.append(Prev(rowIndex: sel.rowIndex,
-                                            effectIndex: sel.effectIndex,
-                                            key: key, value: prev))
+                    prevValues.append(SettingUndo(ref: ref, key: key, value: prev))
                     anyChange = true
                 }
             }
@@ -5405,9 +5484,7 @@ class SequencerViewModel {
                 if document.removeEffectSetting(forKey: partner,
                                                  inRow: Int32(sel.rowIndex),
                                                  at: Int32(sel.effectIndex)) {
-                    prevValues.append(Prev(rowIndex: sel.rowIndex,
-                                            effectIndex: sel.effectIndex,
-                                            key: partner, value: prev))
+                    prevValues.append(SettingUndo(ref: ref, key: partner, value: prev))
                     anyChange = true
                 }
             }
@@ -5420,9 +5497,7 @@ class SequencerViewModel {
 
         if !prevValues.isEmpty {
             inspectorRevision &+= 1
-            let rollback = prevValues.map {
-                ($0.rowIndex, $0.effectIndex, $0.key, $0.value)
-            }
+            let rollback = prevValues
             undoManager.registerUndo(withTarget: self) { vm in
                 vm.restoreBulkSettings(rollback)
             }
@@ -5440,7 +5515,7 @@ class SequencerViewModel {
         guard let anchor = selectedEffect,
               selectedEffects.count > 1 else { return }
 
-        var rollback: [(Int, Int, String)] = []
+        var rollback: [(EffectRef, String)] = []
         for sel in selectedEffects {
             if sel.rowIndex == anchor.rowIndex
                 && sel.effectIndex == anchor.effectIndex { continue }
@@ -5451,7 +5526,7 @@ class SequencerViewModel {
                                                toRow: Int32(sel.rowIndex),
                                                at: Int32(sel.effectIndex),
                                                keepCheckboxes: colorsOnly) {
-                rollback.append((sel.rowIndex, sel.effectIndex, prev))
+                if let ref = effectRef(sel.rowIndex, sel.effectIndex) { rollback.append((ref, prev)) }
                 renderEffectAndTrack(rowIndex: sel.rowIndex,
                                      effectIndex: sel.effectIndex)
             }
@@ -5468,14 +5543,15 @@ class SequencerViewModel {
 
     /// Undo/redo for `updatePaletteOnAllSelected`: puts back each
     /// effect's captured palette string and registers the inverse.
-    func restoreBulkPalettes(_ entries: [(Int, Int, String)]) {
-        var forward: [(Int, Int, String)] = []
-        for (r, i, palette) in entries {
+    private func restoreBulkPalettes(_ entries: [(EffectRef, String)]) {
+        var forward: [(EffectRef, String)] = []
+        for (ref, palette) in entries {
+            guard let (r, i) = place(of: ref) else { continue }
             let curr = document.effectPaletteString(forRow: Int32(r), at: Int32(i))
             if curr == palette { continue }
             if document.setEffectPaletteString(palette, inRow: Int32(r), at: Int32(i)) {
-                forward.append((r, i, curr))
-                if selectedEffect?.rowIndex == r && selectedEffect?.effectIndex == i {
+                forward.append((ref, curr))
+                if isSelected(ref) {
                     refreshSelectedEffectSettings()
                 } else {
                     renderEffectAndTrack(rowIndex: r, effectIndex: i)
@@ -5493,15 +5569,11 @@ class SequencerViewModel {
     /// Undo restore for bulk writes — re-applies the captured
     /// previous values as a single compound step, registering a
     /// redo that re-writes the current values back.
-    func restoreBulkSettings(_ entries: [(Int, Int, String, String)]) {
-        struct Curr {
-            let rowIndex: Int
-            let effectIndex: Int
-            let key: String
-            let value: String
-        }
-        var forwardValues: [Curr] = []
-        for (r, i, k, v) in entries {
+    private func restoreBulkSettings(_ entries: [SettingUndo]) {
+        var redo: [SettingUndo] = []
+        for entry in entries {
+            guard let (r, i) = place(of: entry.ref) else { continue }
+            let (k, v) = (entry.key, entry.value)
             let curr = document.effectSettingValue(forKey: k,
                                                     inRow: Int32(r),
                                                     at: Int32(i))
@@ -5513,10 +5585,8 @@ class SequencerViewModel {
                 : document.setEffectSettingValue(v, forKey: k,
                                                  inRow: Int32(r), at: Int32(i))
             if applied {
-                forwardValues.append(Curr(rowIndex: r, effectIndex: i,
-                                           key: k, value: curr))
-                if selectedEffect?.rowIndex == r
-                    && selectedEffect?.effectIndex == i {
+                redo.append(SettingUndo(ref: entry.ref, key: k, value: curr))
+                if isSelected(entry.ref) {
                     if isExclusiveRemoval {
                         selectedEffectSettings.removeValue(forKey: k)
                     } else {
@@ -5526,11 +5596,8 @@ class SequencerViewModel {
                 renderEffectAndTrack(rowIndex: r, effectIndex: i)
             }
         }
-        if !forwardValues.isEmpty {
+        if !redo.isEmpty {
             inspectorRevision &+= 1
-            let redo = forwardValues.map {
-                ($0.rowIndex, $0.effectIndex, $0.key, $0.value)
-            }
             undoManager.registerUndo(withTarget: self) { vm in
                 vm.restoreBulkSettings(redo)
             }
@@ -5547,13 +5614,13 @@ class SequencerViewModel {
                                                 inRow: Int32(rowIndex),
                                                 at: Int32(effectIndex))
         guard prev != value else { return }
+        let ref = effectRef(rowIndex, effectIndex)
         let changed = document.setEffectSettingValue(value,
                                                       forKey: key,
                                                       inRow: Int32(rowIndex),
                                                       at: Int32(effectIndex))
         if changed {
-            if selectedEffect?.rowIndex == rowIndex
-                && selectedEffect?.effectIndex == effectIndex {
+            if isSelected(ref) {
                 selectedEffectSettings[key] = value
             }
             // Restoring a Moving Head panel key has to re-fan the same
@@ -5564,8 +5631,8 @@ class SequencerViewModel {
                                     effectIndex: effectIndex)
             renderEffectAndTrack(rowIndex: rowIndex, effectIndex: effectIndex)
             inspectorRevision &+= 1
-            undoManager.registerUndo(withTarget: self) { vm in
-                vm.setSettingValueAt(rowIndex: rowIndex, effectIndex: effectIndex,
+            registerEffectUndo(ref) { vm, row, index in
+                vm.setSettingValueAt(rowIndex: row, effectIndex: index,
                                      key: key, value: prev)
             }
             undoManager.setActionName("Edit \(key)")
@@ -5768,9 +5835,9 @@ class SequencerViewModel {
         _ = document.setEffectDescription(description,
                                             forRow: Int32(rowIndex),
                                             atIndex: Int32(effectIndex))
-        undoManager.registerUndo(withTarget: self) { vm in
-            vm.setEffectDescription(rowIndex: rowIndex,
-                                     effectIndex: effectIndex,
+        registerEffectUndo(effectRef(rowIndex, effectIndex)) { vm, row, index in
+            vm.setEffectDescription(rowIndex: row,
+                                     effectIndex: index,
                                      before)
         }
         undoManager.setActionName("Edit Description")
@@ -5946,37 +6013,54 @@ class SequencerViewModel {
     /// mode (defaults to Relative).
     @discardableResult
     func applyPreset(atPath path: String, usingLayers: Bool = false) -> Bool {
-        var targets: [EffectSelection]
+        let targets: [EffectSelection]
         if selectedEffects.count > 1 {
             targets = Array(selectedEffects)
         } else if let one = selectedEffect {
             targets = [one]
         } else { return false }
-        // Delete + re-apply per target. Process high index first within
-        // each row so a delete doesn't shift the indices of targets we
-        // haven't handled yet. startMS comes from the selection snapshot
-        // (not re-read), so the apply anchors at the right time.
-        targets.sort {
-            if $0.rowIndex != $1.rowIndex { return $0.rowIndex > $1.rowIndex }
-            return $0.effectIndex > $1.effectIndex
+        return applyPreset(atPath: path, fromBase: false, to: targets, usingLayers: usingLayers)
+    }
+
+    /// Replace each target with the preset, as one undo step. A locked
+    /// target stays as it is.
+    private func applyPreset(atPath path: String, fromBase: Bool, to targets: [EffectSelection],
+                             usingLayers: Bool) -> Bool {
+        let anyLocked = targets.contains {
+            document.effectIsLocked(inRow: Int32($0.rowIndex), at: Int32($0.effectIndex))
         }
-        undoManager.beginUndoGrouping()
-        var any = false
-        for sel in targets {
-            let startMS = sel.startTimeMS
-            deleteEffect(rowIndex: sel.rowIndex, effectIndex: sel.effectIndex)
-            if document.applyPreset(atPath: path,
-                                     toRow: Int32(sel.rowIndex),
-                                     atStartMS: Int32(startMS),
-                                     usingLayers: usingLayers) {
-                any = true
-            }
+        let result = performPresetEdit {
+            document.applyPreset(atPath: path, fromBase: fromBase,
+                                 toRows: targets.map { NSNumber(value: $0.rowIndex) },
+                                 effectIndices: targets.map { NSNumber(value: $0.effectIndex) },
+                                 startTimes: targets.map { NSNumber(value: $0.startTimeMS) },
+                                 usingLayers: usingLayers)
         }
-        undoManager.endUndoGrouping()
-        undoManager.setActionName("Apply Preset")
+        if selectedEffect != nil && !result.changedRanges.isEmpty { clearSelection() }
         refreshSelectedEffectSettings()
         reloadRows()
-        return any
+        if !result.applied && anyLocked {
+            warningBannerMessage = targets.count > 1
+                ? "The preset was not applied: some selected effects are locked."
+                : "The preset was not applied: the selected effect is locked."
+        }
+        return result.applied
+    }
+
+    /// Run a bridge call that applies a preset; undo and redo render the
+    /// same model ranges as the edit.
+    private func performPresetEdit(_ edit: () -> XLPresetApplyResult) -> XLPresetApplyResult {
+        var changed: [XLChangedModelRange] = []
+        let render: (SequencerViewModel) -> Void = { vm in
+            for range in changed {
+                vm.renderRangeAndTrack(modelName: range.modelName,
+                                       startMS: Int(range.startMS), endMS: Int(range.endMS))
+            }
+        }
+        let result = performCoreUndoableEdit("Apply Preset", refresh: render, edit)
+        changed = result.changedRanges
+        render(self)
+        return result
     }
 
     /// Apply the preset at `path` onto a specific cell (used by the
@@ -5984,15 +6068,15 @@ class SequencerViewModel {
     /// step. Does not require a current selection.
     @discardableResult
     func applyPreset(atPath path: String, toRow rowIndex: Int, startMS: Int, usingLayers: Bool = false) -> Bool {
-        undoManager.beginUndoGrouping()
-        let ok = document.applyPreset(atPath: path,
-                                       toRow: Int32(rowIndex),
-                                       atStartMS: Int32(startMS),
-                                       usingLayers: usingLayers)
-        undoManager.endUndoGrouping()
-        undoManager.setActionName("Apply Preset")
+        let result = performPresetEdit {
+            document.applyPreset(atPath: path, fromBase: false,
+                                 toRows: [NSNumber(value: rowIndex)],
+                                 effectIndices: [-1],
+                                 startTimes: [NSNumber(value: startMS)],
+                                 usingLayers: usingLayers)
+        }
         reloadRows()
-        return ok
+        return result.applied
     }
 
     /// Layer auto-detect for a base preset path.
@@ -6001,37 +6085,17 @@ class SequencerViewModel {
     }
 
     /// Apply a read-only base preset to the current selection. Same
-    /// delete-and-reapply flow as `applyPreset`, reading from the base
+    /// flow as `applyPreset`, reading from the base
     /// library.
     @discardableResult
     func applyBasePreset(atPath path: String, usingLayers: Bool = false) -> Bool {
-        var targets: [EffectSelection]
+        let targets: [EffectSelection]
         if selectedEffects.count > 1 {
             targets = Array(selectedEffects)
         } else if let one = selectedEffect {
             targets = [one]
         } else { return false }
-        targets.sort {
-            if $0.rowIndex != $1.rowIndex { return $0.rowIndex > $1.rowIndex }
-            return $0.effectIndex > $1.effectIndex
-        }
-        undoManager.beginUndoGrouping()
-        var any = false
-        for sel in targets {
-            let startMS = sel.startTimeMS
-            deleteEffect(rowIndex: sel.rowIndex, effectIndex: sel.effectIndex)
-            if document.applyBasePreset(atPath: path,
-                                        toRow: Int32(sel.rowIndex),
-                                        atStartMS: Int32(startMS),
-                                        usingLayers: usingLayers) {
-                any = true
-            }
-        }
-        undoManager.endUndoGrouping()
-        undoManager.setActionName("Apply Preset")
-        refreshSelectedEffectSettings()
-        reloadRows()
-        return any
+        return applyPreset(atPath: path, fromBase: true, to: targets, usingLayers: usingLayers)
     }
 
     /// Create an empty preset group named `name` under `parentPath`
@@ -6208,10 +6272,10 @@ class SequencerViewModel {
     /// B15: randomise the `E_*` settings on each selected effect by
     /// walking the effect's metadata and picking a random value in
     /// range per control type. Sliders / spinners pick an int in
-    /// [min, max]; choices pick a random option; checkboxes flip a
-    /// 50/50 coin. Each selected effect gets independent random
-    /// values. Preserves palette + shared panels, and settings without a
-    /// random value (text, files, fonts).
+    /// [min, max]; choices pick a random option; lockable
+    /// checkboxes flip a 50/50 coin. Each selected effect gets independent
+    /// random values. Preserves palette + shared panels, and settings without
+    /// a random value (text, files, fonts, checkboxes without a lock).
     func randomizeSelectedEffects() {
         let targets: [EffectSelection]
         if selectedEffects.count > 1 {
@@ -6257,11 +6321,16 @@ class SequencerViewModel {
                                               inRow: row, atIndex: idx) else {
             return
         }
-        undoManager.registerUndo(withTarget: self) { vm in
+        let ref = effectRef(sel.rowIndex, sel.effectIndex)
+        registerEffectUndo(ref) { vm, row, index in
             _ = vm.document.replaceEffectSettings(beforeSettings,
                                                     palette: beforePalette,
-                                                    inRow: row, atIndex: idx)
-            vm.refreshSelectedEffectSettings()
+                                                    inRow: Int32(row), atIndex: Int32(index))
+            if vm.isSelected(ref) {
+                vm.refreshSelectedEffectSettings()
+            } else {
+                vm.renderEffectAndTrack(rowIndex: row, effectIndex: index)
+            }
         }
     }
 
@@ -6309,6 +6378,8 @@ class SequencerViewModel {
             if hi <= lo { return "\(lo)" }
             return "\(Int.random(in: lo...hi))"
         case "checkbox", "togglebutton":
+            // As on the desktop, where only a control with a lock button is randomised.
+            guard prop.lockable == true else { return nil }
             return Bool.random() ? "1" : "0"
         case "choice", "combobox":
             let opts = prop.options ?? []
@@ -6578,17 +6649,17 @@ class SequencerViewModel {
     /// `endMS` must be a non-zero range that doesn't overlap an
     /// existing mark on the same layer. Returns true on success.
     @discardableResult
-    func addTimingMark(rowIndex: Int, startMS: Int, endMS: Int, label: String = "") -> Bool {
-        guard rowIndex >= 0, rowIndex < rows.count else { return false }
-        guard rows[rowIndex].timing != nil else { return false }
+    func addTimingMark(rowIndex: Int, startMS: Int, endMS: Int, label: String = "",
+                       uid: UInt64 = 0) -> Bool {
         let idx = Int(document.addTimingMark(atRow: Int32(rowIndex),
                                               startMS: Int32(startMS),
                                               endMS: Int32(endMS),
-                                              label: label))
+                                              label: label, uid: uid))
         if idx < 0 { return false }
+        let ref = effectRef(rowIndex, idx)
         reloadRows()
-        undoManager.registerUndo(withTarget: self) { vm in
-            vm.deleteTimingMark(rowIndex: rowIndex, markIndex: idx)
+        registerEffectUndo(ref) { vm, row, index in
+            vm.deleteTimingMark(rowIndex: row, markIndex: index)
         }
         undoManager.setActionName("Add Timing Mark")
         return true
@@ -7771,11 +7842,8 @@ class SequencerViewModel {
     /// Undo-able.
     @discardableResult
     func renameTimingMark(rowIndex: Int, markIndex: Int, label: String) -> Bool {
-        guard rowIndex >= 0, rowIndex < rows.count else { return false }
-        let row = rows[rowIndex]
-        guard row.timing != nil,
-              markIndex >= 0, markIndex < row.effects.count else { return false }
-        let origLabel = row.effects[markIndex].name
+        guard let ref = effectRef(rowIndex, markIndex) else { return false }
+        let origLabel = document.effectName(forRow: Int32(rowIndex), at: Int32(markIndex))
         if origLabel == label { return true }
         if !document.setTimingMarkLabel(atRow: Int32(rowIndex),
                                          at: Int32(markIndex),
@@ -7783,8 +7851,8 @@ class SequencerViewModel {
             return false
         }
         reloadRows()
-        undoManager.registerUndo(withTarget: self) { vm in
-            vm.renameTimingMark(rowIndex: rowIndex, markIndex: markIndex, label: origLabel)
+        registerEffectUndo(ref) { vm, row, index in
+            vm.renameTimingMark(rowIndex: row, markIndex: index, label: origLabel)
         }
         undoManager.setActionName("Rename Timing Mark")
         return true
@@ -7794,22 +7862,17 @@ class SequencerViewModel {
     /// brings it back with the same start/end/label.
     @discardableResult
     func deleteTimingMark(rowIndex: Int, markIndex: Int) -> Bool {
-        guard rowIndex >= 0, rowIndex < rows.count else { return false }
-        let row = rows[rowIndex]
-        guard row.timing != nil,
-              markIndex >= 0, markIndex < row.effects.count else { return false }
-        let e = row.effects[markIndex]
-        let origStart = e.startTimeMS
-        let origEnd = e.endTimeMS
-        let origLabel = e.name
+        guard let ref = effectRef(rowIndex, markIndex),
+              let (origStart, origEnd) = effectTimes(rowIndex, markIndex) else { return false }
+        let origLabel = document.effectName(forRow: Int32(rowIndex), at: Int32(markIndex))
         if !document.deleteTimingMark(atRow: Int32(rowIndex), at: Int32(markIndex)) {
             return false
         }
         reloadRows()
-        undoManager.registerUndo(withTarget: self) { vm in
-            vm.addTimingMark(rowIndex: rowIndex,
+        registerLayerUndo(ref.layer) { vm, row in
+            vm.addTimingMark(rowIndex: row,
                               startMS: origStart, endMS: origEnd,
-                              label: origLabel)
+                              label: origLabel, uid: ref.uid)
         }
         undoManager.setActionName("Delete Timing Mark")
         return true
@@ -7825,14 +7888,7 @@ class SequencerViewModel {
         guard rowIndex >= 0, rowIndex < rows.count else { return }
         let row = rows[rowIndex]
         if row.timing != nil { return }
-        let hits: Set<EffectSelection> = Set(
-            row.effects.enumerated().map { (i, e) in
-                EffectSelection(rowIndex: rowIndex, effectIndex: i,
-                                 name: e.name,
-                                 startTimeMS: e.startTimeMS,
-                                 endTimeMS: e.endTimeMS)
-            }
-        )
+        let hits = Set(row.effects.indices.compactMap { effectSelection(rowIndex: rowIndex, effectIndex: $0) })
         setMultiSelection(hits)
     }
 
@@ -7873,11 +7929,8 @@ class SequencerViewModel {
                 break
             }
             if r.timing != nil { i += 1; continue }
-            for (eIdx, e) in r.effects.enumerated() {
-                hits.insert(.init(rowIndex: i, effectIndex: eIdx,
-                                   name: e.name,
-                                   startTimeMS: e.startTimeMS,
-                                   endTimeMS: e.endTimeMS))
+            for eIdx in r.effects.indices {
+                if let sel = effectSelection(rowIndex: i, effectIndex: eIdx) { hits.insert(sel) }
             }
             i += 1
         }
@@ -7895,10 +7948,7 @@ class SequencerViewModel {
             for (eIdx, e) in row.effects.enumerated() {
                 if e.endTimeMS < spanStartMS { continue }
                 if e.startTimeMS > spanEndMS { break }
-                hits.insert(.init(rowIndex: rIdx, effectIndex: eIdx,
-                                   name: e.name,
-                                   startTimeMS: e.startTimeMS,
-                                   endTimeMS: e.endTimeMS))
+                if let sel = effectSelection(rowIndex: rIdx, effectIndex: eIdx) { hits.insert(sel) }
             }
         }
         setMultiSelection(hits)
@@ -7912,11 +7962,8 @@ class SequencerViewModel {
         var hits: Set<EffectSelection> = []
         for (rIdx, row) in rows.enumerated() {
             if row.timing != nil { continue }
-            for (eIdx, e) in row.effects.enumerated() {
-                hits.insert(.init(rowIndex: rIdx, effectIndex: eIdx,
-                                   name: e.name,
-                                   startTimeMS: e.startTimeMS,
-                                   endTimeMS: e.endTimeMS))
+            for eIdx in row.effects.indices {
+                if let sel = effectSelection(rowIndex: rIdx, effectIndex: eIdx) { hits.insert(sel) }
             }
         }
         setMultiSelection(hits)
@@ -8678,12 +8725,12 @@ class SequencerViewModel {
     /// original name.
     @discardableResult
     func renameLayer(rowIndex: Int, name: String) -> Bool {
-        guard rowIndex >= 0, rowIndex < rows.count else { return false }
+        guard let ref = layerRef(rowIndex) else { return false }
         let origName = document.rowLayerName(at: Int32(rowIndex))
         if !document.renameLayer(atRow: Int32(rowIndex), name: name) { return false }
         reloadRows()
-        undoManager.registerUndo(withTarget: self) { vm in
-            vm.renameLayer(rowIndex: rowIndex, name: origName)
+        registerLayerUndo(ref) { vm, row in
+            vm.renameLayer(rowIndex: row, name: origName)
         }
         undoManager.setActionName("Rename Layer")
         return true
@@ -9048,27 +9095,25 @@ class SequencerViewModel {
 
     /// Delete a specific effect, capturing its state for undo.
     func deleteEffect(rowIndex: Int, effectIndex: Int) {
-        guard rowIndex < rows.count, effectIndex < rows[rowIndex].effects.count else { return }
-        let prev = rows[rowIndex].effects[effectIndex]
+        guard let ref = effectRef(rowIndex, effectIndex),
+              let (startMS, endMS) = effectTimes(rowIndex, effectIndex) else { return }
         let name = document.effectName(forRow: Int32(rowIndex), at: Int32(effectIndex))
         let settings = document.effectSettingsString(forRow: Int32(rowIndex), at: Int32(effectIndex))
         let palette = document.effectPaletteString(forRow: Int32(rowIndex), at: Int32(effectIndex))
-        let startMS = prev.startTimeMS
-        let endMS = prev.endTimeMS
 
         if document.deleteEffect(inRow: Int32(rowIndex), at: Int32(effectIndex)) {
             // Clear the removed effect's output from SequenceData.
             renderRangeAndTrack(rowIndex: rowIndex,
                                  startMS: startMS, endMS: endMS,
                                  clear: true)
-            if selectedEffect?.rowIndex == rowIndex && selectedEffect?.effectIndex == effectIndex {
+            if isSelected(ref) {
                 clearSelection()
             }
             reloadRows()
-            undoManager.registerUndo(withTarget: self) { vm in
-                vm.addEffectWithSettings(rowIndex: rowIndex, name: name,
+            registerLayerUndo(ref.layer) { vm, row in
+                vm.addEffectWithSettings(rowIndex: row, name: name,
                                           settings: settings, palette: palette,
-                                          startMS: startMS, endMS: endMS)
+                                          startMS: startMS, endMS: endMS, uid: ref.uid)
             }
             undoManager.setActionName("Delete Effect")
         }
@@ -9288,24 +9333,27 @@ class SequencerViewModel {
     }
 
     /// Add an effect with pre-populated settings/palette (used for paste + undo-of-delete).
+    /// `uid` is the id of the deleted effect this puts back, 0 for a new one.
     /// Returns the new effect's index, or -1 on failure.
     @discardableResult
     func addEffectWithSettings(rowIndex: Int, name: String,
                                settings: String, palette: String,
-                               startMS: Int, endMS: Int) -> Int {
+                               startMS: Int, endMS: Int, uid: UInt64 = 0) -> Int {
         let idx = Int(document.addEffect(toRow: Int32(rowIndex),
                                           name: name,
                                           settings: settings,
                                           palette: palette,
                                           startMS: Int32(startMS),
-                                          endMS: Int32(endMS)))
+                                          endMS: Int32(endMS),
+                                          uid: uid))
         if idx < 0 { return -1 }
+        let ref = effectRef(rowIndex, idx)
         renderRangeAndTrack(rowIndex: rowIndex,
                              startMS: startMS, endMS: endMS,
                              clear: false)
         reloadRows()
-        undoManager.registerUndo(withTarget: self) { vm in
-            vm.deleteEffect(rowIndex: rowIndex, effectIndex: idx)
+        registerEffectUndo(ref) { vm, row, index in
+            vm.deleteEffect(rowIndex: row, effectIndex: index)
         }
         undoManager.setActionName("Add Effect")
         return idx
@@ -9359,19 +9407,17 @@ class SequencerViewModel {
     }
 
     func moveEffect(rowIndex: Int, effectIndex: Int, newStartMS: Int, newEndMS: Int) {
-        guard rowIndex < rows.count, effectIndex < rows[rowIndex].effects.count else { return }
-        let prev = rows[rowIndex].effects[effectIndex]
-        let oldStart = prev.startTimeMS
-        let oldEnd = prev.endTimeMS
+        guard let ref = effectRef(rowIndex, effectIndex),
+              let (oldStart, oldEnd) = effectTimes(rowIndex, effectIndex) else { return }
         if document.moveEffect(inRow: Int32(rowIndex), at: Int32(effectIndex),
                                toStartMS: Int32(newStartMS), toEndMS: Int32(newEndMS)) {
             renderEffectAndTrack(rowIndex: rowIndex, effectIndex: effectIndex)
             reloadRows()
-            if selectedEffect?.rowIndex == rowIndex && selectedEffect?.effectIndex == effectIndex {
-                selectEffect(rowIndex: rowIndex, effectIndex: effectIndex)
+            if isSelected(ref), let sel = selectedEffect {
+                selectEffect(rowIndex: sel.rowIndex, effectIndex: sel.effectIndex)
             }
-            undoManager.registerUndo(withTarget: self) { vm in
-                vm.moveEffect(rowIndex: rowIndex, effectIndex: effectIndex,
+            registerEffectUndo(ref) { vm, row, index in
+                vm.moveEffect(rowIndex: row, effectIndex: index,
                               newStartMS: oldStart, newEndMS: oldEnd)
             }
             undoManager.setActionName("Move Effect")
@@ -9398,9 +9444,11 @@ class SequencerViewModel {
     /// success, the effect is recreated on `dstRowIndex` at the
     /// requested range with the original settings+palette intact and
     /// the selection is repointed at the new slot. Registers a single
-    /// undo step that reverses both ends.
+    /// undo step that reverses both ends. `uid` is the id the effect had
+    /// on `dstRowIndex` when this undoes or redoes a move, else 0.
     func moveEffectToRow(srcRowIndex: Int, effectIndex: Int,
-                          dstRowIndex: Int, newStartMS: Int, newEndMS: Int) {
+                          dstRowIndex: Int, newStartMS: Int, newEndMS: Int,
+                          uid: UInt64 = 0) {
         document.beginCommandBatch("Move Effect")
         defer { document.endCommandBatch() }
         guard srcRowIndex != dstRowIndex else {
@@ -9408,21 +9456,18 @@ class SequencerViewModel {
                        newStartMS: newStartMS, newEndMS: newEndMS)
             return
         }
-        guard srcRowIndex < rows.count,
-              effectIndex < rows[srcRowIndex].effects.count,
-              dstRowIndex < rows.count else { return }
+        guard let srcLayer = layerRef(srcRowIndex),
+              let (oldStart, oldEnd) = effectTimes(srcRowIndex, effectIndex) else { return }
 
         // Snapshot the original effect so we can restore it on undo
         // and so the add-side preserves settings/palette/name/range.
-        let prev = rows[srcRowIndex].effects[effectIndex]
         let name = document.effectName(forRow: Int32(srcRowIndex),
                                         at: Int32(effectIndex))
         let settings = document.effectSettingsString(
             forRow: Int32(srcRowIndex), at: Int32(effectIndex))
         let palette = document.effectPaletteString(
             forRow: Int32(srcRowIndex), at: Int32(effectIndex))
-        let oldStart = prev.startTimeMS
-        let oldEnd = prev.endTimeMS
+        let oldUid = document.effectUid(forRow: Int32(srcRowIndex), at: Int32(effectIndex))
 
         // Delete first so the target row has the original effect's
         // time range free — if the source and destination rows happen
@@ -9444,7 +9489,8 @@ class SequencerViewModel {
                                              settings: movedSettings,
                                              palette: palette,
                                              startMS: Int32(newStartMS),
-                                             endMS: Int32(newEndMS)))
+                                             endMS: Int32(newEndMS),
+                                             uid: uid))
         if newIdx < 0 {
             // Target-row collision: re-insert on the source row so
             // the effect isn't lost. Same-row add at the old range.
@@ -9453,22 +9499,26 @@ class SequencerViewModel {
                                     settings: settings,
                                     palette: palette,
                                     startMS: Int32(oldStart),
-                                    endMS: Int32(oldEnd))
+                                    endMS: Int32(oldEnd),
+                                    uid: oldUid)
             renderEffectAndTrack(rowIndex: srcRowIndex,
                                   effectIndex: effectIndex)
             reloadRows()
             return
         }
 
+        let moved = effectRef(dstRowIndex, newIdx)
         renderEffectAndTrack(rowIndex: dstRowIndex, effectIndex: newIdx)
         reloadRows()
         selectEffect(rowIndex: dstRowIndex, effectIndex: newIdx)
-        undoManager.registerUndo(withTarget: self) { vm in
-            vm.moveEffectToRow(srcRowIndex: dstRowIndex,
-                                effectIndex: newIdx,
-                                dstRowIndex: srcRowIndex,
+        registerEffectUndo(moved) { vm, row, index in
+            guard let backTo = vm.row(of: srcLayer) else { return }
+            vm.moveEffectToRow(srcRowIndex: row,
+                                effectIndex: index,
+                                dstRowIndex: backTo,
                                 newStartMS: oldStart,
-                                newEndMS: oldEnd)
+                                newEndMS: oldEnd,
+                                uid: oldUid)
         }
         undoManager.setActionName("Move Effect")
     }
@@ -9480,7 +9530,7 @@ class SequencerViewModel {
                     fadeInSec: Float, fadeOutSec: Float) {
         document.beginCommandBatch("Adjust Fade")
         defer { document.endCommandBatch() }
-        guard rowIndex < rows.count, effectIndex < rows[rowIndex].effects.count else { return }
+        guard let ref = effectRef(rowIndex, effectIndex) else { return }
         let oldIn  = document.effectFadeInSeconds(forRow: Int32(rowIndex),
                                                     at: Int32(effectIndex))
         let oldOut = document.effectFadeOutSeconds(forRow: Int32(rowIndex),
@@ -9509,8 +9559,8 @@ class SequencerViewModel {
         // the new values. Do bump the @Observable by nil-ing and
         // re-setting the selection so SwiftUI re-evaluates bodies that
         // depend on selected settings.
-        undoManager.registerUndo(withTarget: self) { vm in
-            vm.adjustFade(rowIndex: rowIndex, effectIndex: effectIndex,
+        registerEffectUndo(ref) { vm, row, index in
+            vm.adjustFade(rowIndex: row, effectIndex: index,
                           fadeInSec: oldIn, fadeOutSec: oldOut)
         }
         undoManager.setActionName("Adjust Fade")
@@ -9518,28 +9568,35 @@ class SequencerViewModel {
 
     /// Resize one edge of an effect. `edge`: 0 = left/start, 1 = right/end.
     func resizeEffectEdge(rowIndex: Int, effectIndex: Int, edge: Int, newMS: Int) {
-        guard rowIndex < rows.count, effectIndex < rows[rowIndex].effects.count else { return }
-        let prev = rows[rowIndex].effects[effectIndex]
-        let oldMS = edge == 0 ? prev.startTimeMS : prev.endTimeMS
+        guard let ref = effectRef(rowIndex, effectIndex),
+              let (oldStart, oldEnd) = effectTimes(rowIndex, effectIndex) else { return }
+        let oldMS = edge == 0 ? oldStart : oldEnd
         if document.resizeEffectEdge(inRow: Int32(rowIndex),
                                       at: Int32(effectIndex),
                                       edge: Int32(edge),
                                       toMS: Int32(newMS)) {
             renderEffectAndTrack(rowIndex: rowIndex, effectIndex: effectIndex)
             reloadRows()
-            if selectedEffect?.rowIndex == rowIndex && selectedEffect?.effectIndex == effectIndex {
-                selectEffect(rowIndex: rowIndex, effectIndex: effectIndex)
+            if isSelected(ref), let sel = selectedEffect {
+                selectEffect(rowIndex: sel.rowIndex, effectIndex: sel.effectIndex)
             }
-            undoManager.registerUndo(withTarget: self) { vm in
-                vm.resizeEffectEdge(rowIndex: rowIndex, effectIndex: effectIndex,
+            registerEffectUndo(ref) { vm, row, index in
+                vm.resizeEffectEdge(rowIndex: row, effectIndex: index,
                                      edge: edge, newMS: oldMS)
             }
             undoManager.setActionName("Resize Effect")
         }
     }
 
-    func undo() { undoManager.undo() }
-    func redo() { undoManager.redo() }
+    func undo() { replayHistory { undoManager.undo() } }
+    func redo() { replayHistory { undoManager.redo() } }
+
+    private func replayHistory(_ replay: () -> Void) {
+        let doc = document
+        doc.setHistoryReplaying(true)
+        defer { doc.setHistoryReplaying(false) }
+        replay()
+    }
 
     // MARK: - Clipboard (B98 multi-effect)
 
@@ -10021,8 +10078,8 @@ class SequencerViewModel {
     func toggleLock(rowIndex: Int, effectIndex: Int) {
         let nowLocked = document.effectIsLocked(inRow: Int32(rowIndex), at: Int32(effectIndex))
         document.setEffectLocked(!nowLocked, inRow: Int32(rowIndex), at: Int32(effectIndex))
-        undoManager.registerUndo(withTarget: self) { vm in
-            vm.toggleLock(rowIndex: rowIndex, effectIndex: effectIndex)
+        registerEffectUndo(effectRef(rowIndex, effectIndex)) { vm, row, index in
+            vm.toggleLock(rowIndex: row, effectIndex: index)
         }
         undoManager.setActionName(nowLocked ? "Unlock Effect" : "Lock Effect")
         reloadRows()
@@ -10037,8 +10094,8 @@ class SequencerViewModel {
         let nowDisabled = document.effectIsRenderDisabled(inRow: Int32(rowIndex), at: Int32(effectIndex))
         document.setEffectRenderDisabled(!nowDisabled, inRow: Int32(rowIndex), at: Int32(effectIndex))
         renderEffectAndTrack(rowIndex: rowIndex, effectIndex: effectIndex)
-        undoManager.registerUndo(withTarget: self) { vm in
-            vm.toggleDisable(rowIndex: rowIndex, effectIndex: effectIndex)
+        registerEffectUndo(effectRef(rowIndex, effectIndex)) { vm, row, index in
+            vm.toggleDisable(rowIndex: row, effectIndex: index)
         }
         undoManager.setActionName(nowDisabled ? "Enable Effect" : "Disable Effect")
         reloadRows()
@@ -10618,13 +10675,13 @@ class SequencerViewModel {
     private func registerSymbolUndo(
         _ before: (row: Int32, idx: Int32, type: String, settings: String, palette: String, symbolId: String)
     ) {
-        undoManager.registerUndo(withTarget: self) { vm in
-            _ = vm.document.restoreEffect(inRow: before.row, at: before.idx,
+        registerEffectUndo(effectRef(Int(before.row), Int(before.idx))) { vm, row, index in
+            _ = vm.document.restoreEffect(inRow: Int32(row), at: Int32(index),
                                            type: before.type,
                                            settings: before.settings,
                                            palette: before.palette,
                                            symbolId: before.symbolId)
-            vm.renderEffectAndTrack(rowIndex: Int(before.row), effectIndex: Int(before.idx))
+            vm.renderEffectAndTrack(rowIndex: row, effectIndex: index)
             vm.reloadRows()
             vm.refreshSelectedEffectSettings()
             vm.inspectorRevision &+= 1
@@ -10658,8 +10715,10 @@ class SequencerViewModel {
         undoManager.beginUndoGrouping()
         var n = 0
         for sel in targets {
-            let render: (SequencerViewModel) -> Void = {
-                $0.renderEffectAndTrack(rowIndex: sel.rowIndex, effectIndex: sel.effectIndex)
+            guard let ref = effectRef(sel.rowIndex, sel.effectIndex) else { continue }
+            let render: (SequencerViewModel) -> Void = { vm in
+                guard let (row, index) = vm.place(of: ref) else { return }
+                vm.renderEffectAndTrack(rowIndex: row, effectIndex: index)
             }
             if performCoreUndoableEdit(actionName, refresh: render, {
                 document.linkEffect(inRow: Int32(sel.rowIndex),
@@ -10848,7 +10907,9 @@ class SequencerViewModel {
             ))
         }
 
+        let oldRows = rows
         setRows(newRows)
+        followSelection(from: oldRows)
         // Overlay positions are display-row indices.
         if collab.role != .none { refreshCollabOverlay() }
     }

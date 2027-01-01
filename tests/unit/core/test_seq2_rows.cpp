@@ -12,6 +12,7 @@
 #include "render/EffectLayer.h"
 #include "render/Element.h"
 #include "render/HeadlessRenderContext.h"
+#include "render/SequenceCommands.h"
 #include "render/SequenceElements.h"
 
 #include <pugixml.hpp>
@@ -597,4 +598,55 @@ TEST_CASE("AddMissingModelsToSequence adds the parent of a submodel", "[seq2][ro
     CHECK(se.GetElementCount() == 1);
     se.AddMissingModelsToSequence("");
     CHECK(se.GetElementCount() == 1);
+}
+
+TEST_CASE("FindLayerRow finds submodel, strand and timing layers", "[seq2][rows][undo]") {
+    RowFixture f;
+    f.se.PopulateRowInformation();
+    const auto rowOf = [&f](EffectLayer* layer, int was) {
+        const LayerLocator loc = LocatorOf(layer);
+        return f.se.FindLayerRow(loc.element, loc.layer, was, [&f](int row) { return f.se.GetEffectLayer(row); });
+    };
+    EffectLayer* sub = f.mat->GetSubModel("Sub")->GetEffectLayer(0);
+    EffectLayer* strand = f.mat->GetStrand(1)->GetEffectLayer(0);
+    EffectLayer* words = f.t2->GetEffectLayer(1);
+    for (EffectLayer* layer : { sub, strand, words }) {
+        const int handle = rowOf(layer, 0);
+        CHECK(handle >= SequenceElements::FIRST_LAYER_HANDLE);
+        CHECK(f.se.GetLayerFromHandle(handle) == layer);
+    }
+
+    f.mat->ShowSubModels(true);
+    f.mat->ShowStrands(true);
+    f.t2->SetCollapsed(false);
+    f.se.PopulateRowInformation();
+    for (EffectLayer* layer : { sub, strand, words }) {
+        const int row = rowOf(layer, 0);
+        REQUIRE(row >= 0);
+        REQUIRE(row < f.se.GetRowInformationSize());
+        CHECK(f.se.GetEffectLayer(row) == layer);
+    }
+
+    f.se.SetModelRowFilter([](const std::string&) { return false; });
+    f.se.PopulateRowInformation();
+    CHECK(rowOf(strand, 0) >= SequenceElements::FIRST_LAYER_HANDLE);
+}
+
+TEST_CASE("FindLayerRow keeps the row an edit was made on when two rows show the layer", "[seq2][rows][undo]") {
+    RowFixture f;
+    EffectLayer* line = f.line->GetEffectLayer(0);
+    f.grp->ShowStrands(true);
+    f.se.PopulateRowInformation();
+    std::vector<int> shown;
+    for (int r = 0; r < f.se.GetRowInformationSize(); ++r) {
+        if (f.se.GetEffectLayer(r) == line) shown.push_back(r);
+    }
+    REQUIRE(shown.size() == 2);
+    const LayerLocator loc = LocatorOf(line);
+    const auto rowOf = [&](int was) {
+        return f.se.FindLayerRow(loc.element, loc.layer, was, [&f](int row) { return f.se.GetEffectLayer(row); });
+    };
+    CHECK(rowOf(shown[0]) == shown[0]);
+    CHECK(rowOf(shown[1]) == shown[1]);
+    CHECK(rowOf(0) == shown[0]);
 }

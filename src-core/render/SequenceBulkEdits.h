@@ -13,10 +13,13 @@
 // Whole-sequence edit tools shared by the desktop and iPad menus. Each
 // records its changes as commands, as one undo step named by `label`.
 
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 class SequenceElements;
+class Effect;
 class EffectLayer;
 class ModelElement;
 
@@ -40,3 +43,30 @@ bool ShiftEffects(SequenceElements& seq, int ms, bool includeTiming, bool select
 // where every node (strand) carries an identical On or Color Wash effect over
 // the same time. Returns the number of effects promoted.
 int PromoteNodeEffects(SequenceElements& seq, ModelElement* element, const std::string& label = "Promote Node Effects");
+
+// Where a preset goes: a grid row and the time of the preset's earliest
+// effect. `effect`, if any, is on that row and is replaced by the preset.
+struct PresetTarget {
+    int row = 0;
+    int startMS = 0;
+    Effect* effect = nullptr;
+};
+
+struct PresetApplyResult {
+    int added = 0; // effects added
+    // Per model, the time range that was changed, so has to be rendered now
+    // and after an undo or redo. Empty if nothing changed.
+    std::map<std::string, std::pair<int, int>> changed;
+};
+
+// Replaces each target's effect with the effects of a preset (`data`, in
+// CopyFormat1, saved by xLights `version`). They are added unlocked, with the
+// settings of an older version brought up to date. Without usingLayers they
+// keep their rows relative to the target's row; with it they all go on the
+// target row's element, each on the layer it was saved from (layers are added
+// as needed). `rowLayers` holds the layer of every grid row as it is before
+// the edit. A target whose effect is locked, or may not be deleted, is left as
+// it is and gets no preset, and the other targets' effects that would overlap
+// it are left out. An effect listed more than once counts once.
+PresetApplyResult ApplyPreset(SequenceElements& seq, const std::string& data, const std::string& version, const std::vector<EffectLayer*>& rowLayers,
+                              const std::vector<PresetTarget>& targets, bool usingLayers, const std::string& label = "Apply Preset");

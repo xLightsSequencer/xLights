@@ -9,6 +9,7 @@
  **************************************************************/
 
 #include <cassert>
+#include <cstdlib>
 #include <limits>
 
 #include <algorithm>
@@ -103,6 +104,7 @@ void SequenceElements::Clear() {
     // while the close runs detached) walks freed memory.
     mVisibleRowInformation.clear();
     mRowInformation.clear();
+    _layerHandles.clear();
     ClearAllViews();
     mSelectedRanges.clear();
     undo_mgr.Clear();
@@ -216,6 +218,73 @@ EffectLayer* SequenceElements::GetEffectLayer(const Row_Information_Struct *s) c
         }
         return me->GetNodeLayer(s->nodeIndex);
     }
+}
+
+std::vector<SequenceElements::EffectPlace> SequenceElements::FindEffectPlaces(
+    const std::vector<EffectPlace>& places, const std::function<EffectLayer*(int)>& layerForRow) {
+    std::vector<EffectPlace> found(places.size());
+    std::unordered_map<SeqObjectId, std::vector<size_t>> moved;
+    const int rows = GetRowInformationSize();
+    for (size_t p = 0; p < places.size(); ++p) {
+        const EffectPlace& was = places[p];
+        found[p].uid = was.uid;
+        if (was.uid == kNoSeqObjectId) continue;
+        if (was.row >= 0 && was.row < rows && GetRowInformation(was.row)->nestDepth == was.nestDepth) {
+            EffectLayer* layer = layerForRow(was.row);
+            if (layer != nullptr && was.index >= 0 && was.index < layer->GetEffectCount() &&
+                layer->GetEffect(was.index)->GetUid() == was.uid) {
+                found[p] = was;
+                continue;
+            }
+        }
+        moved[was.uid].push_back(p);
+    }
+    if (moved.empty()) return found;
+
+    for (int r = 0; r < rows; ++r) {
+        EffectLayer* layer = layerForRow(r);
+        if (layer == nullptr) continue;
+        const int depth = GetRowInformation(r)->nestDepth;
+        for (int i = 0; i < layer->GetEffectCount(); ++i) {
+            auto it = moved.find(layer->GetEffect(i)->GetUid());
+            if (it == moved.end()) continue;
+            for (size_t p : it->second) {
+                const EffectPlace& was = places[p];
+                EffectPlace& best = found[p];
+                const auto rank = [&was](int row, int nestDepth) {
+                    return std::make_pair(nestDepth != was.nestDepth, std::abs(row - was.row));
+                };
+                if (best.row < 0 || rank(r, depth) < rank(best.row, best.nestDepth)) {
+                    best.row = r;
+                    best.index = i;
+                    best.nestDepth = depth;
+                }
+            }
+        }
+    }
+    return found;
+}
+
+int SequenceElements::FindLayerRow(SeqObjectId element, SeqObjectId layer, int wasRow,
+                                   const std::function<EffectLayer*(int)>& layerForRow) {
+    const EffectLayer* target = FindLayer(*this, { element, layer });
+    if (target == nullptr) return -1;
+    const int rows = GetRowInformationSize();
+    if (wasRow >= 0 && wasRow < rows && layerForRow(wasRow) == target) return wasRow;
+    for (int r = 0; r < rows; ++r) {
+        if (layerForRow(r) == target) return r;
+    }
+    const auto key = std::make_pair(element, layer);
+    auto it = std::find(_layerHandles.begin(), _layerHandles.end(), key);
+    if (it == _layerHandles.end()) it = _layerHandles.insert(it, key);
+    return FIRST_LAYER_HANDLE + static_cast<int>(it - _layerHandles.begin());
+}
+
+EffectLayer* SequenceElements::GetLayerFromHandle(int row) const {
+    if (row < FIRST_LAYER_HANDLE) return nullptr;
+    const size_t i = static_cast<size_t>(row - FIRST_LAYER_HANDLE);
+    if (i >= _layerHandles.size()) return nullptr;
+    return FindLayer(*this, { _layerHandles[i].first, _layerHandles[i].second });
 }
 
 EffectLayer* SequenceElements::GetEffectLayer(int row) {

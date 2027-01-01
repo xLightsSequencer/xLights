@@ -129,6 +129,11 @@ class UndoManager
         // The document changed outside undo/redo (recorded or not): drops
         // the redo history, which no longer applies to it.
         void DocumentEdited();
+        // For a host that orders the steps recorded here among undo steps of
+        // its own (the iPad app): set while it undoes or redoes any of them.
+        // The edits that makes only step through its history, so they leave
+        // the redo steps here valid.
+        void SetHostReplaying(bool replaying) { mHostReplaying = replaying; }
         bool IsReplaying() const { return mReplayDepth > 0; }
         // Whether undoing (or redoing) the next step needs the render stopped
         // first, so a host can stop it before the replay, where waiting may
@@ -180,6 +185,7 @@ class UndoManager
         IUndoRedirect* mRedirect = nullptr;
         IUndoReplayListener* mReplayListener = nullptr;
         int mReplayDepth = 0;
+        bool mHostReplaying = false;
         uint64_t mHistorySerial = 0;
         unsigned int mStepSerial = 0;
 

@@ -694,12 +694,7 @@ extension SequencerViewModel {
         let locs = s.currentLocationsOfLocalSelection()
         var newSet = Set<EffectSelection>()
         for l in locs {
-            guard l.rowIndex >= 0, l.rowIndex < rows.count else { continue }
-            let row = rows[l.rowIndex]
-            guard l.effectIndex >= 0, l.effectIndex < row.effects.count else { continue }
-            let e = row.effects[l.effectIndex]
-            newSet.insert(EffectSelection(rowIndex: l.rowIndex, effectIndex: l.effectIndex,
-                                          name: e.name, startTimeMS: e.startTimeMS, endTimeMS: e.endTimeMS))
+            if let sel = effectSelection(rowIndex: l.rowIndex, effectIndex: l.effectIndex) { newSet.insert(sel) }
         }
         if newSet.isEmpty {
             clearSelection()

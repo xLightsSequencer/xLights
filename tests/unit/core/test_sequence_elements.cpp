@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -1033,3 +1034,229 @@ TEST_CASE("UndoManager undo of steps for a vanished element is harmless", "[sequ
     SUCCEED();
 }
 
+namespace {
+// The place of an effect as a UI notes it when the effect is selected.
+SequenceElements::EffectPlace PlaceOf(SequenceElements& se, const Effect* e, int row) {
+    EffectLayer* layer = se.GetEffectLayer(row);
+    for (int i = 0; i < layer->GetEffectCount(); ++i) {
+        if (layer->GetEffect(i) == e) return { e->GetUid(), row, i, se.GetRowInformation(row)->nestDepth };
+    }
+    FAIL("the effect is not on that row");
+    return {};
+}
+
+SequenceElements::EffectPlace FindAgain(SequenceElements& se, const SequenceElements::EffectPlace& was) {
+    auto now = se.FindEffectPlaces({ was }, [&se](int row) { return se.GetEffectLayer(row); });
+    REQUIRE(now.size() == 1);
+    return now[0];
+}
+} // namespace
+
+TEST_CASE("FindEffectPlaces follows an effect when timing tracks come and go", "[sequence][elements][selection]") {
+    SeqFixture f;
+    Add(f.Model("A")->AddEffectLayer(), "On", 0, 1000);
+    Effect* selected = Add(f.Model("B")->AddEffectLayer(), "Bars", 0, 1000);
+    Add(f.Model("C")->AddEffectLayer(), "Fire", 0, 1000);
+    f.se.PopulateRowInformation();
+    const auto was = PlaceOf(f.se, selected, 1);
+    CHECK(FindAgain(f.se, was).row == 1);
+
+    f.Timing("Beats")->AddEffectLayer();
+    f.se.PopulateRowInformation();
+    const auto added = FindAgain(f.se, was);
+    CHECK(added.row == 2);
+    CHECK(added.index == 0);
+    CHECK(f.se.GetEffectLayer(added.row)->GetEffect(added.index) == selected);
+
+    f.se.DeleteElement("Beats");
+    f.se.PopulateRowInformation();
+    CHECK(FindAgain(f.se, added).row == 1);
+}
+
+TEST_CASE("FindEffectPlaces follows an effect to another index and drops deleted ones", "[sequence][elements][selection]") {
+    SeqFixture f;
+    EffectLayer* layer = f.Model("A")->AddEffectLayer();
+    Effect* first = Add(layer, "On", 2000, 3000);
+    Effect* second = Add(layer, "Bars", 4000, 5000);
+    f.se.PopulateRowInformation();
+    const std::vector<SequenceElements::EffectPlace> was = { PlaceOf(f.se, first, 0), PlaceOf(f.se, second, 0), {} };
+    Add(layer, "Fire", 0, 1000);
+    CHECK(FindAgain(f.se, was[0]).index == 1);
+    CHECK(FindAgain(f.se, was[1]).index == 2);
+    layer->RemoveEffect(1);
+    const auto now = f.se.FindEffectPlaces(was, [&f](int row) { return f.se.GetEffectLayer(row); });
+    REQUIRE(now.size() == 3);
+    CHECK(now[0].row == -1);
+    CHECK(now[0].index == -1);
+    CHECK(now[1].row == 0);
+    CHECK(now[1].index == 1);
+    CHECK(now[1].uid == second->GetUid());
+    CHECK(now[2].row == -1);
+}
+
+TEST_CASE("FindEffectPlaces drops an effect on a collapsed layer", "[sequence][elements][selection]") {
+    SeqFixture f;
+    auto* a = f.Model("A");
+    Effect* top = Add(a->AddEffectLayer(), "On", 0, 1000);
+    Effect* lower = Add(a->AddEffectLayer(), "Bars", 0, 1000);
+    Add(f.Model("B")->AddEffectLayer(), "Fire", 0, 1000);
+    f.se.PopulateRowInformation();
+    const auto topWas = PlaceOf(f.se, top, 0);
+    const auto lowerWas = PlaceOf(f.se, lower, 1);
+    a->SetCollapsed(true);
+    f.se.PopulateRowInformation();
+    CHECK(FindAgain(f.se, topWas).row == 0);
+    CHECK(FindAgain(f.se, lowerWas).row == -1);
+}
+
+TEST_CASE("FindEffectPlaces prefers the row of the same depth, then the nearest", "[sequence][elements][selection]") {
+    SeqFixture f;
+    Effect* e = Add(f.Model("A")->AddEffectLayer(), "On", 0, 1000);
+    f.Model("B")->AddEffectLayer();
+    f.Model("C")->AddEffectLayer();
+    f.Model("D")->AddEffectLayer();
+    f.se.PopulateRowInformation();
+    EffectLayer* shown = f.se.GetEffectLayer(0);
+    f.se.GetRowInformation(1)->nestDepth = 1;
+    const auto onRows = [&](std::vector<int> rows, int wasRow, int depth) {
+        return f.se.FindEffectPlaces({ { e->GetUid(), wasRow, 0, depth } }, [&, rows](int row) {
+            return std::find(rows.begin(), rows.end(), row) != rows.end() ? shown : nullptr;
+        })[0].row;
+    };
+    CHECK(onRows({ 1, 3 }, 1, 0) == 3);
+    CHECK(onRows({ 1, 3 }, 3, 1) == 1);
+    CHECK(onRows({ 0, 3 }, 2, 0) == 3);
+    CHECK(onRows({ 0, 3 }, 1, 0) == 0);
+}
+
+namespace {
+int RowOf(SequenceElements& se, const LayerLocator& loc, int wasRow) {
+    return se.FindLayerRow(loc.element, loc.layer, wasRow, [&se](int row) { return se.GetEffectLayer(row); });
+}
+} // namespace
+
+TEST_CASE("FindLayerRow follows a layer when timing tracks come and go", "[sequence][elements][undo]") {
+    SeqFixture f;
+    f.Model("A")->AddEffectLayer();
+    EffectLayer* edited = f.Model("B")->AddEffectLayer();
+    f.Model("C")->AddEffectLayer();
+    f.se.PopulateRowInformation();
+    const LayerLocator loc = LocatorOf(edited);
+    CHECK(RowOf(f.se, loc, 1) == 1);
+    CHECK(RowOf(f.se, loc, 0) == 1);
+    CHECK(RowOf(f.se, loc, -1) == 1);
+    CHECK(RowOf(f.se, loc, 99) == 1);
+
+    f.Timing("Beats")->AddEffectLayer();
+    f.se.PopulateRowInformation();
+    REQUIRE(RowOf(f.se, loc, 1) == 2);
+    CHECK(f.se.GetEffectLayer(2) == edited);
+
+    f.se.DeleteElement("Beats");
+    f.se.PopulateRowInformation();
+    CHECK(RowOf(f.se, loc, 2) == 1);
+}
+
+TEST_CASE("FindLayerRow gives a handle for a layer that no row shows", "[sequence][elements][undo]") {
+    SeqFixture f;
+    auto* a = f.Model("A");
+    a->AddEffectLayer();
+    EffectLayer* second = a->AddEffectLayer();
+    EffectLayer* third = a->AddEffectLayer();
+    auto* b = f.Model("B");
+    EffectLayer* other = b->AddEffectLayer();
+    f.se.PopulateRowInformation();
+
+    a->SetCollapsed(true);
+    f.se.PopulateRowInformation();
+    REQUIRE(f.se.GetEffectLayer(1) == other);
+    const int h2 = RowOf(f.se, LocatorOf(second), 1);
+    const int h3 = RowOf(f.se, LocatorOf(third), 2);
+    CHECK(h2 >= SequenceElements::FIRST_LAYER_HANDLE);
+    CHECK(h3 >= SequenceElements::FIRST_LAYER_HANDLE);
+    CHECK(h2 != h3);
+    CHECK(f.se.GetLayerFromHandle(h2) == second);
+    CHECK(f.se.GetLayerFromHandle(h3) == third);
+    CHECK(f.se.GetRowInformation(h2) == nullptr);
+    CHECK(RowOf(f.se, LocatorOf(second), 1) == h2);
+    CHECK(RowOf(f.se, LocatorOf(second), h2) == h2);
+
+    b->SetVisible(false);
+    f.se.PopulateRowInformation();
+    const int hb = RowOf(f.se, LocatorOf(other), 1);
+    CHECK(f.se.GetLayerFromHandle(hb) == other);
+
+    a->SetCollapsed(false);
+    f.se.PopulateRowInformation();
+    CHECK(RowOf(f.se, LocatorOf(second), h2) == 1);
+    CHECK(f.se.GetLayerFromHandle(h2) == second);
+}
+
+TEST_CASE("FindLayerRow finds nothing once the layer or its element is gone", "[sequence][elements][undo]") {
+    SeqFixture f;
+    auto* a = f.Model("A");
+    a->AddEffectLayer();
+    const LayerLocator lower = LocatorOf(a->AddEffectLayer());
+    const LayerLocator b = LocatorOf(f.Model("B")->AddEffectLayer());
+    a->SetCollapsed(true);
+    f.se.PopulateRowInformation();
+    const int handle = RowOf(f.se, lower, 1);
+    REQUIRE(f.se.GetLayerFromHandle(handle) != nullptr);
+
+    a->RemoveEffectLayer(1);
+    f.se.PopulateRowInformation();
+    CHECK(RowOf(f.se, lower, 1) == -1);
+    CHECK(f.se.GetLayerFromHandle(handle) == nullptr);
+
+    f.se.DeleteElement("B");
+    f.se.PopulateRowInformation();
+    CHECK(RowOf(f.se, b, 1) == -1);
+    CHECK(RowOf(f.se, {}, 0) == -1);
+}
+
+TEST_CASE("Only numbers FindLayerRow handed out are layer handles", "[sequence][elements][undo]") {
+    SeqFixture f;
+    auto* a = f.Model("A");
+    a->AddEffectLayer();
+    EffectLayer* lower = a->AddEffectLayer();
+    f.se.PopulateRowInformation();
+    for (int row : { -1, 0, 1, 2, SequenceElements::FIRST_LAYER_HANDLE - 1, SequenceElements::FIRST_LAYER_HANDLE,
+                     std::numeric_limits<int>::max(), std::numeric_limits<int>::min() }) {
+        CHECK(f.se.GetLayerFromHandle(row) == nullptr);
+    }
+    a->SetCollapsed(true);
+    f.se.PopulateRowInformation();
+    const int handle = RowOf(f.se, LocatorOf(lower), 1);
+    REQUIRE(f.se.GetLayerFromHandle(handle) == lower);
+    CHECK(f.se.GetLayerFromHandle(handle + 1) == nullptr);
+    f.se.Clear();
+    CHECK(f.se.GetLayerFromHandle(handle) == nullptr);
+}
+
+TEST_CASE("An effect put back on a hidden layer leaves the shown rows alone", "[sequence][elements][undo]") {
+    SeqFixture f;
+    auto* a = f.Model("A");
+    a->AddEffectLayer();
+    EffectLayer* lower = a->AddEffectLayer();
+    Effect* e = Add(lower, "Bars", 0, 1000);
+    EffectLayer* other = f.Model("B")->AddEffectLayer();
+    Add(other, "Fire", 2000, 3000);
+    f.se.PopulateRowInformation();
+    const LayerLocator loc = LocatorOf(lower);
+    const SeqObjectId uid = e->GetUid();
+
+    auto& exec = f.se.GetCommandExecutor();
+    REQUIRE(exec.DeleteEffect(e, false));
+    a->SetCollapsed(true);
+    f.se.PopulateRowInformation();
+    REQUIRE(f.se.GetEffectLayer(1) == other);
+
+    EffectLayer* target = f.se.GetLayerFromHandle(RowOf(f.se, loc, 1));
+    REQUIRE(target == lower);
+    Effect* back = exec.AddEffect(target, "Bars", "", "", 0, 1000, 0, false, false, uid);
+    REQUIRE(back != nullptr);
+    CHECK(back->GetUid() == uid);
+    CHECK(lower->GetEffectFromUid(uid) == back);
+    REQUIRE(other->GetEffectCount() == 1);
+    CHECK(other->GetEffect(0)->GetEffectName() == "Fire");
+}
