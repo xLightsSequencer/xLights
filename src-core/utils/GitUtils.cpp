@@ -62,7 +62,6 @@ void GitUtils::SetFolder(std::string folder)
 		m_folderInGit = false;
 		return;
 	}
-	m_filesInGit.clear();
 	m_localBranch.clear();
 	m_remoteBranch.clear();
 	m_folderInGit = checkIfFolderIsInGit();
@@ -124,15 +123,92 @@ bool GitUtils::AddFile(std::string const& filePath)
 		return false;
 	}
 
-	//create list and don't re-add files
-	if (m_filesInGit.find(filePath) != m_filesInGit.end()) {
+	// Always re-run "git add" - it's idempotent, and a file that was staged
+	// in a previous commit still needs re-staging here if it changed since
+	// (a one-time "don't re-add" cache would silently skip restaging a
+	// changed file on a later commit).
+	RunGitCommandInFolder(fmt::format("git add \"{}\"", filePath));
+	// git add produces no output on success
+	return true;
+}
+
+bool GitUtils::InitRepo()
+{
+	if (!m_hasGit) {
+		return false;
+	}
+	if (m_folderInGit) {
 		return true;
 	}
-	m_filesInGit.insert(filePath);
 
-	std::string cmd = fmt::format("cd \"{}\" && git add \"{}\"", m_folder, filePath);
-	std::string output = RunGitCommand(cmd);
-	// git add produces no output on success
+	RunGitCommandInFolder("git init");
+	m_folderInGit = checkIfFolderIsInGit();
+	if (m_folderInGit) {
+		m_hash = CalcShortHash();
+	}
+	return m_folderInGit;
+}
+
+bool GitUtils::CommitAll(std::string const& message) const
+{
+	if (!m_folderInGit) {
+		return false;
+	}
+
+	// Does NOT stage anything itself (no "git add -A") - callers decide what
+	// gets staged first (e.g. xLightsFrame::OnGitCommit stages only files
+	// under its 100MB limit via AddFile()). This just commits whatever is
+	// already staged.
+	std::string staged = RunGitCommandInFolder("git status --short");
+	if (staged.empty()) {
+		return false;
+	}
+
+	std::string escaped = message;
+	for (auto& c : escaped) {
+		if (c == '"') c = '\'';
+	}
+	std::string cmd = fmt::format(
+		"git -c user.name=\"xLights\" -c user.email=\"xlights@noreply.local\" commit -m \"{}\"", escaped);
+	std::string output = RunGitCommandInFolder(cmd);
+	return output.find("nothing to commit") == std::string::npos;
+}
+
+bool GitUtils::Push(std::string& outOutput) const
+{
+	outOutput.clear();
+	if (!m_folderInGit) {
+		outOutput = "Not a git repository.";
+		return false;
+	}
+
+	// git writes its normal progress/result text to stderr, not stdout -
+	// redirect so RunGitCommand (which only captures stdout) actually sees it.
+	outOutput = RunGitCommandInFolder("git push 2>&1");
+
+	if (outOutput.find("fatal:") != std::string::npos ||
+		outOutput.find("error:") != std::string::npos ||
+		outOutput.find("rejected") != std::string::npos) {
+		return false;
+	}
+	return true;
+}
+
+bool GitUtils::Pull(std::string& outOutput) const
+{
+	outOutput.clear();
+	if (!m_folderInGit) {
+		outOutput = "Not a git repository.";
+		return false;
+	}
+
+	outOutput = RunGitCommandInFolder("git pull 2>&1");
+
+	if (outOutput.find("fatal:") != std::string::npos ||
+		outOutput.find("error:") != std::string::npos ||
+		outOutput.find("CONFLICT") != std::string::npos) {
+		return false;
+	}
 	return true;
 }
 

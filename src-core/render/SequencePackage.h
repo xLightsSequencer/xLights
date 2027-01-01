@@ -72,6 +72,13 @@ class SequencePackage {
         virtual ~SequencePackage();
         void Extract();
         void FindRGBEffectsFile();
+        // For a plain `.xsq` import where FindRGBEffectsFile()'s walk-up didn't
+        // find xlights_rgbeffects.xml (donor nested deeper, or elsewhere
+        // entirely), let the caller point directly at the file the user chose
+        // (e.g. via a file-picker fallback). Re-indexes source media from its
+        // folder. Returns false (no state changed) if the file doesn't exist
+        // or doesn't parse.
+        bool LoadRGBEffectsFile(const std::filesystem::path& rgbEffectsPath);
         bool IsValid() const;
         bool IsPkg();
         bool HasMedia() const;

@@ -398,6 +398,24 @@ void SequencePackage::FindRGBEffectsFile()
 {
     std::filesystem::path showDir = _xsqFile.parent_path();
     std::filesystem::path rgbEffectsPath = showDir / "xlights_rgbeffects.xml";
+    // Some donor sequences are nested a few folders below the actual show
+    // root - e.g. exported sets commonly lay out as
+    // "<ShowRoot>/Sequences/<SequenceName>/<SequenceName>.xsq", which puts
+    // xlights_rgbeffects.xml three levels above the .xsq. Walk up a few more
+    // ancestors before giving up, stopping at the first one that has it.
+    constexpr int MAX_LEVELS_UP = 4;
+    std::filesystem::path probeDir = showDir;
+    for (int level = 0; !FileExists(rgbEffectsPath.string()) && level < MAX_LEVELS_UP; ++level) {
+        std::filesystem::path parent = probeDir.parent_path();
+        if (parent.empty() || parent == probeDir)
+            break;
+        probeDir = parent;
+        std::filesystem::path candidate = probeDir / "xlights_rgbeffects.xml";
+        if (FileExists(candidate.string())) {
+            showDir = probeDir;
+            rgbEffectsPath = candidate;
+        }
+    }
     if (FileExists(rgbEffectsPath.string())) {
         pugi::xml_document rgbEffects;
         if (rgbEffects.load_file(rgbEffectsPath.string().c_str())) {
@@ -413,6 +431,24 @@ void SequencePackage::FindRGBEffectsFile()
     _xsqName = _xsqFile.stem().string();
     IndexSourceMediaFiles(showDir);
     InitDefaultImportOptions();
+}
+
+bool SequencePackage::LoadRGBEffectsFile(const std::filesystem::path& rgbEffectsPath)
+{
+    if (!FileExists(rgbEffectsPath.string()))
+        return false;
+
+    pugi::xml_document rgbEffects;
+    if (!rgbEffects.load_file(rgbEffectsPath.string().c_str()))
+        return false;
+
+    _xlEffects = rgbEffectsPath;
+    _rgbEffects = std::move(rgbEffects);
+    _hasRGBEffects = true;
+
+    IndexSourceMediaFiles(rgbEffectsPath.parent_path());
+    InitDefaultImportOptions();
+    return true;
 }
 
 bool SequencePackage::IsValid() const

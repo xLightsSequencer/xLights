@@ -540,7 +540,13 @@ static std::string FixFileImpl(const std::string& showDir, const std::string& fi
     // resolved against those directories rather than the process CWD, which is
     // arbitrary and could bind to an unrelated same-named file.
     const bool rooted = IsAbsoluteOrRootedPath(file);
-    if (rooted && FileExists(file, false)) return file;
+    // This is the fast path almost every call takes (the stored path still
+    // resolves), so it must go through the memo rather than a raw FileExists:
+    // adjustSettings/loadFiles run once per effect INSTANCE, and a sequence
+    // with thousands of instances referencing a few hundred distinct files
+    // (or a batch render of many such sequences) otherwise re-answers the
+    // same existence question per instance instead of per file.
+    if (rooted && CachedFileExists(file)) return file;
     auto meshPos = file.find("/meshobjects/");
     if (meshPos != std::string::npos) {
         return GetResourcesDir() + file.substr(meshPos);
