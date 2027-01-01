@@ -2540,6 +2540,10 @@ typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
 - (uint64_t)effectUidForRow:(int)rowIndex atIndex:(int)effectIndex NS_SWIFT_NAME(effectUid(forRow:at:));
 // Where the effect with that id is now, as @[row, index], or nil when it is gone.
 - (nullable NSArray<NSNumber*>*)locationOfEffectUid:(uint64_t)uid NS_SWIFT_NAME(location(ofEffectUid:));
+// The same for a whole selection. `places` holds @[uid, row, index, nest depth]
+// of each effect as it was; the answer holds @[row, index] for each, in the same
+// order, with -1 for an effect that is gone or not shown.
+- (NSArray<NSArray<NSNumber*>*>*)locationsOfEffects:(NSArray<NSArray<NSNumber*>*>*)places NS_SWIFT_NAME(locations(ofEffects:));
 
 // Effect settings for selected effect
 - (NSDictionary<NSString*, NSString*>*)effectSettingsForRow:(int)rowIndex atIndex:(int)effectIndex;

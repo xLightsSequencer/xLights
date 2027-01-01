@@ -951,7 +951,10 @@ struct SequencerGridV2View: View {
             .onChange(of: timeline.pixelsPerMS) { _, newPPMS in
                 viewModel.refreshWaveformForZoom(pixelsPerMS: newPPMS)
             }
-            .onChange(of: viewModel.selectedEffect) { _, sel in
+            .onChange(of: viewModel.selectedEffect) { old, sel in
+                // Rows added or hidden above it: don't scroll the user away.
+                if let old, let sel, old.uid == sel.uid,
+                   old.startTimeMS == sel.startTimeMS, old.endTimeMS == sel.endTimeMS { return }
                 scrollSelectionIntoView(
                     sel,
                     viewportWidth: geo.size.width - metrics.rowHeaderWidth,
