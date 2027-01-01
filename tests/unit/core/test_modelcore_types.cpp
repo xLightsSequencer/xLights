@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <fstream>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -105,6 +106,120 @@ TEST_CASE("Matrix string count changes keep the pixel and strand totals", "[mode
     auto* s = f.As<MatrixModel>(R"(<model name="S" DisplayAs="Matrix" StartChannel="1" NumStrings="2" NodesPerString="6" StrandsPerString="3"/>)");
     CHECK_FALSE(s->ChangeStringCount(4, msg));
     CHECK(msg == "Stand Count (6) is not divisible by 4");
+}
+
+TEST_CASE("Matrix sized before its strings are set splits the final size evenly", "[modelcore][matrix]") {
+    ShowFixture f;
+    // the size and string count of a newly drawn matrix
+    auto* m = f.As<MatrixModel>(R"(<model name="M" DisplayAs="Matrix" StartChannel="1" NumStrings="16" NodesPerString="50" StrandsPerString="1"/>)");
+    m->SetMatrixSize(100, 32);
+    m->SetMatrixPorts(3);
+    m->Setup();
+    CHECK(m->GetMatrixWidth() == 100);
+    CHECK(m->GetMatrixHeight() == 32);
+    CHECK(m->GetNodeCount() == 3200);
+    REQUIRE(m->UsesStartNodes());
+    CHECK(m->GetMatrixStartNode(0) == 1);
+    CHECK(m->GetMatrixStartNode(1) == 1001);
+    CHECK(m->GetMatrixStartNode(2) == 2101);
+    CHECK(m->GetNode(999)->StringNum == 0);
+    CHECK(m->GetNode(1000)->StringNum == 1);
+    CHECK(m->GetNode(2100)->StringNum == 2);
+
+    // an even split needs no start nodes
+    m->SetMatrixPorts(4);
+    m->Setup();
+    CHECK_FALSE(m->UsesStartNodes());
+    CHECK(m->GetMatrixStartNode(1) == 801);
+    CHECK(m->GetNodeCount() == 3200);
+}
+
+TEST_CASE("Matrix loads uneven start nodes as one zig-zag", "[modelcore][matrix]") {
+    ShowFixture f;
+    auto* m = f.As<MatrixModel>(R"(<model name="M" DisplayAs="Matrix" StartChannel="1" NumStrings="2" NodesPerString="4" StrandsPerString="1" MatrixStrands="3" MatrixStrandPixels="4" NodeStart1="1" NodeStart2="7"/>)");
+    REQUIRE(m->UsesStartNodes());
+    CHECK(m->GetNodeCount() == 12);
+    CHECK(m->GetNode(5)->StringNum == 0);
+    CHECK(m->GetNode(6)->StringNum == 1);
+    CHECK(m->GetNode(6)->ActChan == 18);
+    std::vector<int> xs;
+    for (auto& c : Cells(m)) xs.push_back(c.first);
+    CHECK(xs == std::vector<int>{ 0, 1, 2, 3, 3, 2, 1, 0, 0, 1, 2, 3 });
+}
+
+TEST_CASE("Matrix with unequal ports becomes a custom model", "[modelcore][matrix]") {
+    using Starts = std::vector<MatrixModel::PortStart>;
+    ShowFixture f;
+    auto* m = f.As<MatrixModel>(R"(<model name="M" DisplayAs="Matrix" StartChannel="1" NumStrings="1" NodesPerString="12" StrandsPerString="4"/>)");
+    auto build = [&](const Starts& starts) { return std::unique_ptr<Model>(m->CreateCustomModel(starts)); };
+    auto grid = [](const std::unique_ptr<Model>& c) { return dynamic_cast<CustomModel&>(*c).GetData()[0]; };
+    using Grid = std::vector<std::vector<int>>;
+
+    // every port from the left: 1, 1 and 2 rows
+    auto c = build({ { 1, false }, { 4, false }, { 7, false } });
+    REQUIRE(c != nullptr);
+    CHECK(grid(c) == Grid{ { 1, 2, 3 }, { 4, 5, 6 }, { 7, 8, 9 }, { 12, 11, 10 } });
+    CHECK(c->GetName() == "M");
+    CHECK(c->GetNodeCount() == 12);
+    CHECK(c->GetIndivStartNodesCount() == 3);
+    CHECK(c->GetIndivStartNode(1) == 4);
+    CHECK(c->GetIndivStartNode(2) == 7);
+
+    // port 1 at the bottom, fed from the right
+    c = build({ { 7, true }, { 1, false } });
+    REQUIRE(c != nullptr);
+    CHECK(grid(c) == Grid{ { 7, 8, 9 }, { 12, 11, 10 }, { 3, 2, 1 }, { 4, 5, 6 } });
+    CHECK(c->GetIndivStartNode(1) == 7);
+
+    // a port that starts partway along a row takes what is left of it
+    c = build({ { 1, false }, { 5, false } });
+    REQUIRE(c != nullptr);
+    CHECK(grid(c) == Grid{ { 1, 2, 3 }, { 5, 6, 4 }, { 9, 8, 7 }, { 10, 11, 12 } });
+    c = build({ { 1, false }, { 5, true } });
+    REQUIRE(c != nullptr);
+    CHECK(grid(c) == Grid{ { 1, 2, 3 }, { 6, 5, 4 }, { 7, 8, 9 }, { 12, 11, 10 } });
+
+    // a vertical matrix counts down the columns
+    m->SetVertical(true);
+    m->SetMatrixSize(3, 2);
+    m->Setup();
+    c = build({ { 1, false }, { 3, true } });
+    REQUIRE(c != nullptr);
+    CHECK(grid(c) == Grid{ { 1, 4, 5 }, { 2, 3, 6 } });
+
+    CHECK(build({ { 1, false }, { 1, false } }) == nullptr); // shared start
+    CHECK(build({ { 2, false } }) == nullptr);               // nothing covers pixel 1
+    CHECK(build({ { 1, false }, { 7, false } }) == nullptr); // past the end
+    CHECK(build({}) == nullptr);
+}
+
+TEST_CASE("Matrix gives every port the same lights where it can", "[modelcore][matrix]") {
+    ShowFixture f;
+    auto* m = f.As<MatrixModel>(R"(<model name="M" DisplayAs="Matrix" StartChannel="1" NumStrings="1" NodesPerString="200" StrandsPerString="10"/>)");
+    m->SetMatrixPorts(8); // 25 each, partway along the rows
+    m->Setup();
+    REQUIRE(m->UsesStartNodes());
+    CHECK(m->GetNodeCount() == 200);
+    CHECK(m->GetMatrixStartNode(1) == 26);
+    CHECK(m->GetMatrixStartNode(7) == 176);
+    m->SetMatrixPorts(20); // more ports than rows
+    m->Setup();
+    CHECK(m->GetNodeCount() == 200);
+    CHECK(m->GetMatrixStartNode(19) == 191);
+
+    CHECK(MatrixModel::CanSplitEqually(800, 4));
+    CHECK(MatrixModel::CanSplitEqually(800, 1));
+    CHECK_FALSE(MatrixModel::CanSplitEqually(800, 3));
+    CHECK_FALSE(MatrixModel::CanSplitEqually(2, 4));
+    auto starts = MatrixModel::DefaultPortStarts(16, 50, 3);
+    REQUIRE(starts.size() == 3);
+    CHECK(starts[1].pixel == 251);
+    CHECK(starts[2].pixel == 501);
+    CHECK(MatrixModel::ArePortStartsValid(starts, 800));
+    starts = MatrixModel::DefaultPortStarts(2, 10, 4); // more ports than rows
+    REQUIRE(starts.size() == 4);
+    CHECK(starts[1].pixel == 6);
+    CHECK(MatrixModel::ArePortStartsValid(starts, 20));
 }
 
 TEST_CASE("Matrix settings check flags uneven strands", "[modelcore][matrix]") {

@@ -12,6 +12,9 @@
 
 #include "Model.h"
 
+#include <string>
+#include <vector>
+
 class MatrixModel : public ModelWithScreenLocation<BoxedScreenLocation>
 {
     public:
@@ -48,12 +51,45 @@ class MatrixModel : public ModelWithScreenLocation<BoxedScreenLocation>
         void SetNoZigZag(bool val) { _noZigZag = val; }
         void SetVertical(bool val) { _vMatrix = val; }
 
+        // Width/Height/ports editing for plain matrices. Uneven port splits are
+        // stored as per-port start nodes over one continuous zig-zag.
+        [[nodiscard]] bool SupportsStartNodes() const;
+        [[nodiscard]] bool UsesStartNodes() const;
+        [[nodiscard]] int GetMatrixStrands() const;
+        [[nodiscard]] int GetMatrixStrandPixels() const;
+        [[nodiscard]] int GetMatrixWidth() const { return _vMatrix ? GetMatrixStrands() : GetMatrixStrandPixels(); }
+        [[nodiscard]] int GetMatrixHeight() const { return _vMatrix ? GetMatrixStrandPixels() : GetMatrixStrands(); }
+        [[nodiscard]] int GetMatrixStartNode(int port) const;
+        void SetMatrixSize(int width, int height);
+        void SetMatrixPorts(int ports);
+        void SetMatrixStartNode(int port, int node);
+        void SetStartNodeGeometry(int strands, int strandPixels) { _strandCount = strands; _strandPixels = strandPixels; }
+        [[nodiscard]] const std::string StartNodeAttrName(int idx) const override { return "NodeStart" + std::to_string(idx + 1); }
+
+        // Where a port feeds in: its first pixel, counted from 1 along the rows
+        // from the top (columns from the left if vertical), and whether it
+        // enters at the right (bottom) end.
+        struct PortStart {
+            int pixel = 1;
+            bool farEnd = false;
+        };
+        static constexpr int MAX_CUSTOM_MODEL_PORTS = 100;
+        [[nodiscard]] static bool CanSplitEqually(int pixels, int ports);
+        [[nodiscard]] static std::vector<PortStart> DefaultPortStarts(int strands, int strandPixels, int ports);
+        [[nodiscard]] static bool ArePortStartsValid(const std::vector<PortStart>& starts, int pixels);
+        // A custom model of this size and place, for ports with
+        // different numbers of pixels. Each port zig-zags on from its start until the next port's.
+        // Null if the starts aren't valid; the caller owns the result.
+        [[nodiscard]] Model* CreateCustomModel(const std::vector<PortStart>& starts) const;
+
     protected:
         virtual void InitModel() override;
+        virtual void SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString) override;
         void InitSingleChannelModel();
 
         void InitVMatrix(int firstExportStrand = 0);
         void InitHMatrix();
+        void InitStartNodeMatrix();
     
         int _numStrings = 1;
         int _nodesPerString = 1;
@@ -62,4 +98,12 @@ class MatrixModel : public ModelWithScreenLocation<BoxedScreenLocation>
         bool _alternateNodes = false;
         bool _noZigZag = false;
     private:
+        void ApplyGeometry(int strands, int strandPixels);
+        void ResetStartNodesEvenly();
+        void ClampStartNodes();
+        void SyncLegacyCounts();
+        void DropStartNodesIfEven();
+
+        int _strandCount = 0;
+        int _strandPixels = 0;
 };

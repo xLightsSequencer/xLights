@@ -71,6 +71,7 @@
 #include "models/ModelImages.h"
 #include "models/SubModel.h"
 #include "models/PolyLineModel.h"
+#include "models/MatrixModel.h"
 #include "models/ModelGroup.h"
 #include "models/ViewObject.h"
 #include "models/RulerObject.h"
@@ -113,6 +114,7 @@
 
 #include "layout/LayoutUtils.h"
 #include "layout/ReplaceModelDialog.h"
+#include "layout/NewMatrixDialog.h"
 #include "layout/ControllerListPanel.h"
 #include "shared/utils/TreeListColumnVisibility.h"
 #include "shared/utils/BitmapCache.h"
@@ -7257,6 +7259,34 @@ void LayoutPanel::CancelNewModel()
     xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "CancelNewModel");
 }
 
+// Swaps the matrix being placed for a custom model wired as the prompt asked.
+// Everything that points at the matrix moves over before it is freed.
+void LayoutPanel::ReplaceNewMatrixWithCustom(MatrixModel& matrix, const NewMatrixDialog& dlg)
+{
+    xlights->GetOutputModelManager()->DisableASAPWork(true);
+    Model* custom = matrix.CreateCustomModel(dlg.GetPortStarts());
+    xlights->GetOutputModelManager()->DisableASAPWork(false);
+    if (custom == nullptr) {
+        spdlog::error("LayoutPanel: could not make a custom model from the new matrix '{}'.", matrix.GetName());
+        return;
+    }
+    custom->Selected(true);
+    custom->GetBaseObjectScreenLocation().SetActiveHandleToDefault();
+    custom->GetBaseObjectScreenLocation().SetAxisTool(handles::Tool::Translate);
+    if (highlightedBaseObject == &matrix) {
+        highlightedBaseObject = custom;
+    }
+    if (selectedBaseObject == &matrix) {
+        _propertyAdapter.reset();
+        selectedBaseObject = custom;
+    }
+    if (modelPreview->GetAdditionalModel() == &matrix) {
+        modelPreview->SetAdditionalModel(custom);
+    }
+    _newModel = custom;
+    delete &matrix;
+}
+
 void LayoutPanel::FinalizeModel()
 {
     xlights->AddTraceMessage("In LayoutPanel::FinalizeModel");
@@ -7487,6 +7517,22 @@ void LayoutPanel::FinalizeModel()
             if (b->GetState() == 1)
             {
                 _lastXlightsModel = "";
+            }
+        }
+        if (b != nullptr && b->GetModelType() == "Matrix") {
+            if (auto* matrix = dynamic_cast<MatrixModel*>(_newModel)) {
+                NewMatrixDialog dlg(this);
+                if (dlg.ShowModal() == wxID_OK && _newModel == matrix) {
+                    dlg.SaveAsDefaults();
+                    matrix->SetVertical(dlg.IsVertical());
+                    // Size first: the string split is worked out from the final size.
+                    matrix->SetMatrixSize(dlg.GetMatrixWidth(), dlg.GetMatrixHeight());
+                    matrix->SetMatrixPorts(dlg.WantsCustomModel() ? 1 : dlg.GetStrings());
+                    matrix->Setup();
+                    if (dlg.WantsCustomModel()) {
+                        ReplaceNewMatrixWithCustom(*matrix, dlg);
+                    }
+                }
             }
         }
         xlights->AddTraceMessage("LayoutPanel::FinalizeModel Adding the model.");

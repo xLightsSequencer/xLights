@@ -67,6 +67,8 @@ class ModelPreview;
 class BaseObject;
 class Model;
 class ModelSet;
+class MatrixModel;
+class NewMatrixDialog;
 class ModelGroup;
 class ModelPropertyAdapter;
 class ViewObjectPropertyAdapter;
@@ -924,6 +926,7 @@ class LayoutPanel: public wxPanel
         void SetCurrentLayoutGroup(const std::string& group);
         void UpdateAddObjectButton();
         void FinalizeModel();
+        void ReplaceNewMatrixWithCustom(MatrixModel& matrix, const NewMatrixDialog& dlg);
         void ExitModelDrawMode();
         void CancelNewModel();
         void SelectBaseObject3D();

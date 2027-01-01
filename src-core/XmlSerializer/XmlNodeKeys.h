@@ -67,6 +67,8 @@ namespace XmlNodeKeys {
     constexpr auto NodesPerStringAttribute   = "NodesPerString";
     constexpr auto LightsPerNodeAttribute    = "LightsPerNode";
     constexpr auto StrandsPerStringAttribute = "StrandsPerString";
+    constexpr auto MatrixStrandsAttribute    = "MatrixStrands";
+    constexpr auto MatrixStrandPixelsAttribute = "MatrixStrandPixels";
 
     // Arches
     constexpr auto NumArchesAttribute        = "NumArches";

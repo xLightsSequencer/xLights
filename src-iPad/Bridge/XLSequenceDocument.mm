@@ -6830,6 +6830,29 @@ static void repointSequenceFaceReferences(iPadRenderContext* ctx,
     return YES;
 }
 
+- (BOOL)convertMatrixToCustomModel:(NSString*)modelName
+                        portPixels:(NSArray<NSNumber*>*)pixels
+                       portFarEnds:(NSArray<NSNumber*>*)farEnds {
+    if ([self refusesLayoutEdit]) return NO;
+    if (!_context || !_context->HasModelManager() || !modelName) return NO;
+    if (pixels.count == 0 || pixels.count != farEnds.count) return NO;
+    auto& mgr = _context->GetModelManager();
+    const std::string name = modelName.UTF8String;
+    auto* matrix = dynamic_cast<MatrixModel*>(mgr[name]);
+    if (!matrix || matrix->IsFromBase()) return NO;
+    std::vector<MatrixModel::PortStart> starts;
+    for (NSUInteger i = 0; i < pixels.count; ++i) {
+        starts.push_back({ pixels[i].intValue, farEnds[i].boolValue ? true : false });
+    }
+    if (!_context->AbortRender(5000)) return NO;
+    Model* custom = matrix->CreateCustomModel(starts);
+    if (!custom) return NO;
+    mgr.ReplaceModel(name, custom);
+    _context->MarkLayoutModelDirty(name);
+    [self recalcModelStartChannels];
+    return YES;
+}
+
 - (BOOL)clearDimmingCurveOnModel:(NSString*)modelName {
     if ([self refusesLayoutEdit]) return NO;
     if (!_context || !_context->HasModelManager() || !modelName) return NO;
@@ -8849,6 +8872,27 @@ static void BuildMatrixProps(MatrixModel* m, NSMutableArray* out) {
                                  m->HasAlternateNodes())];
     [out addObject:MakeBoolProp(@"NoZig", @"Don't Zig Zag",
                                  m->IsNoZigZag())];
+    if (m->SupportsStartNodes()) {
+        // Mirrors MatrixPropertyAdapter::AddSizeProperties.
+        [out addObject:MakeIntProp(@"MatrixWidth", @"Width",
+                                    m->GetMatrixWidth(), 1, 10000)];
+        [out addObject:MakeIntProp(@"MatrixHeight", @"Height",
+                                    m->GetMatrixHeight(), 1, 10000)];
+        const int ports = m->GetNumMatrixStrings();
+        [out addObject:MakeIntProp(@"MatrixStringCount", @"Number of ports",
+                                    ports, 1, 10000)];
+        const int total = std::max(1, m->GetMatrixWidth() * m->GetMatrixHeight());
+        for (int i = 0; ports > 1 && i < ports; ++i) {
+            NSString* nm = [NSString stringWithUTF8String:m->StartNodeAttrName(i).c_str()];
+            NSMutableDictionary* d = MakeIntProp([NSString stringWithFormat:@"MatrixStartNode%d", i], nm,
+                                                 m->GetMatrixStartNode(i), 1, total);
+            d[@"enabled"] = @(i > 0);
+            [out addObject:d];
+        }
+        [out addObject:MakeEnumProp(@"MatrixStart", @"Starting Location",
+                                     EncodeStartCorner(m), StartCornerOptions())];
+        return;
+    }
     [out addObject:MakeIntProp(@"MatrixStringCount", @"# Strings",
                                 m->GetNumPhysicalStrings(), 1, 10000)];
     NSString* lpsLabel = m->IsSingleNode() ? @"Lights/String" : @"Nodes/String";
@@ -10948,10 +10992,25 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         BOOL v = asBool(&ok); if (!ok) return NO;
         auto* mat = dynamic_cast<MatrixModel*>(m);
         if (mat && mat->IsNoZigZag() != (v?true:false)) { mat->SetNoZigZag(v); changed = YES; }
+    } else if (k == "MatrixWidth" || k == "MatrixHeight") {
+        int v = asInt(&ok); if (!ok) return NO;
+        auto* mat = dynamic_cast<MatrixModel*>(m);
+        if (!mat || !mat->SupportsStartNodes()) return NO;
+        const int w = k == "MatrixWidth" ? v : mat->GetMatrixWidth();
+        const int h = k == "MatrixHeight" ? v : mat->GetMatrixHeight();
+        if (w != mat->GetMatrixWidth() || h != mat->GetMatrixHeight()) { mat->SetMatrixSize(w, h); changed = YES; }
+    } else if (k.starts_with("MatrixStartNode")) {
+        int v = asInt(&ok); if (!ok) return NO;
+        auto* mat = dynamic_cast<MatrixModel*>(m);
+        if (!mat || !mat->SupportsStartNodes()) return NO;
+        const int idx = (int)std::strtol(k.c_str() + std::string("MatrixStartNode").size(), nullptr, 10);
+        if (mat->GetMatrixStartNode(idx) != v) { mat->SetMatrixStartNode(idx, v); changed = YES; }
     } else if (k == "MatrixStringCount") {
         int v = asInt(&ok); if (!ok) return NO;
         auto* mat = dynamic_cast<MatrixModel*>(m);
-        if (mat && mat->GetNumPhysicalStrings() != v) { mat->SetNumMatrixStrings(v); changed = YES; }
+        if (mat && mat->SupportsStartNodes()) {
+            if (mat->GetNumMatrixStrings() != v) { mat->SetMatrixPorts(v); changed = YES; }
+        } else if (mat && mat->GetNumPhysicalStrings() != v) { mat->SetNumMatrixStrings(v); changed = YES; }
     } else if (k == "MatrixLightCount") {
         int v = asInt(&ok); if (!ok) return NO;
         auto* mat = dynamic_cast<MatrixModel*>(m);
