@@ -14,6 +14,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (scott)                 Controllers: an Upload Status column and property show when a controller needs uploading
                                  again because the layout or its settings changed. Changes made on the controller itself
                                  are not seen. MCP/automation: getControllers reports it as uploadStatus
+    -enh (cybercop23)            The backup at startup runs in the background, so a show opens sooner
     -enh (cybercop23)            Faces: a node range face can now have a default outline state ("State as outline"),
                                  which new Faces effects turn on automatically
     -enh (cybercop23)            MCP/automation: setFace takes stateOutline, getFaces reports it, and a Faces effect added

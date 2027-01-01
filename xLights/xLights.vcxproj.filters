@@ -645,6 +645,7 @@
     <ClCompile Include="..\src-ui-wx\shared\utils\DragColoursBitmapButton.cpp" />
     <ClCompile Include="..\src-core\utils\ShowGuid.cpp" />
     <ClCompile Include="..\src-core\utils\ShowAutosave.cpp" />
+    <ClCompile Include="..\src-core\utils\BackgroundBackup.cpp" />
     <ClCompile Include="..\src-core\utils\ShowFileGuard.cpp" />
     <ClCompile Include="..\src-core\utils\ShowFileMerge.cpp" />
     <ClCompile Include="..\src-core\utils\ShowSaveMerge.cpp" />
@@ -2608,6 +2609,7 @@
     <ClInclude Include="..\src-core\utils\SpecialOptions.h" />
     <ClInclude Include="..\src-core\utils\ShowGuid.h" />
     <ClInclude Include="..\src-core\utils\ShowAutosave.h" />
+    <ClInclude Include="..\src-core\utils\BackgroundBackup.h" />
     <ClInclude Include="..\src-core\utils\ShowFileGuard.h" />
     <ClInclude Include="..\src-core\utils\ShowFileMerge.h" />
     <ClInclude Include="..\src-core\utils\ShowSaveMerge.h" />
