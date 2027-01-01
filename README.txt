@@ -25,6 +25,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  or controller address
     -enh (AGFazio)               Import Effects: moving heads sequenced with DMX effects can be converted to Moving Head
                                  effects aimed for your own heads, with their dimmer, shutter and color rows
+    -bug (ryanbuzzanca)          Poly Line: with a drop pattern and evenly spread lights the drops
+                                 start at the first point again, as before 2026.20. A single drop
+                                 hung from the middle of the line. Such a model renders differently
+                                 than in 2026.20 to 2026.25 (#7797)
     -bug (AGFazio)               Import Effects: long model names no longer squeeze the Map To column until it can't be read
     -bug (AGFazio)               Moving heads with a colour wheel: the preview no longer applies the dimmer twice, which drew
                                  dimmed beams too dark
