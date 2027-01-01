@@ -34,6 +34,7 @@
 
 #include "xLightsMain.h"
 #include "xLightsApp.h"
+#include "utils/GitUtils.h"
 #include "layout/ControllerListPanel.h"
 #include "layout/LayoutPanel.h"
 #include "render/SequenceFile.h"
@@ -715,6 +716,14 @@ bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
         ReportLoadStatus(_("Backing up show folder..."), 90);
         DoBackup(false, true);
         spdlog::debug("Backup completed.");
+    }
+
+    if (!_renderMode) {
+        // Point GitUtils at the show folder for the rest of this session -
+        // the File > Git menu (see BuildGitMenu/OnGitMenu in xLightsMain.cpp)
+        // reads this to decide what to show (Init vs Commit/Push/Pull) and
+        // to run its commands against the right folder.
+        GitUtils::Instance().SetFolder(CurrentDir.ToStdString());
     }
 
     if (std::find(mediaDirectories.begin(), mediaDirectories.end(), CurrentDir) == mediaDirectories.end()) {

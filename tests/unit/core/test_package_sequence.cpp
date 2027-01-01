@@ -630,6 +630,65 @@ TEST_CASE("Plain sequence import indexes media in the source show folder", "[imp
     CHECK(pkg.GetTempDir().empty());
 }
 
+TEST_CASE("Plain sequence import finds rgbeffects several levels up a nested donor .xsq", "[impexp][package][plain]") {
+    // Mirrors a layout real exported sets use: "<ShowRoot>/Sequences/<SequenceName>/<SequenceName>.xsq",
+    // which puts xlights_rgbeffects.xml three directories above the .xsq.
+    TempDir root;
+    TempDir show;
+    root.Write("xlights_rgbeffects.xml", kRgbEffects);
+    fs::create_directories(root.path / "Sequences" / "My Song");
+    auto xsq = root.Write("Sequences/My Song/My Song.xsq", XsqDoc(""));
+    fs::create_directories(root.path / "Media");
+    root.Write("Media/clip.mp4", "VIDEO");
+    SequencePackage pkg(xsq, show.path.string(), (show.path / "new.xsq").string(), nullptr);
+    CHECK_FALSE(pkg.IsPkg());
+    pkg.FindRGBEffectsFile();
+    CHECK(pkg.HasRGBEffects());
+    // Media indexing should also run against the corrected (ShowRoot) folder,
+    // not the immediate ("My Song") folder the .xsq itself sits in.
+    CHECK(pkg.HasMedia());
+}
+
+TEST_CASE("Plain sequence import does not walk past an unrelated ancestor rgbeffects", "[impexp][package][plain]") {
+    // A donor nested deeper than the walk-up limit should not pick up some
+    // other show's xlights_rgbeffects.xml several folders further up.
+    TempDir root;
+    TempDir show;
+    root.Write("xlights_rgbeffects.xml", kRgbEffects);
+    fs::create_directories(root.path / "a" / "b" / "c" / "d" / "e");
+    auto xsq = root.Write("a/b/c/d/e/seq.xsq", XsqDoc(""));
+    SequencePackage pkg(xsq, show.path.string(), (show.path / "new.xsq").string(), nullptr);
+    pkg.FindRGBEffectsFile();
+    CHECK_FALSE(pkg.HasRGBEffects());
+}
+
+TEST_CASE("LoadRGBEffectsFile lets a caller point directly at a layout file the walk-up missed", "[impexp][package][plain]") {
+    TempDir root;
+    TempDir show;
+    root.Write("xlights_rgbeffects.xml", kRgbEffects);
+    fs::create_directories(root.path / "a" / "b" / "c" / "d" / "e");
+    auto xsq = root.Write("a/b/c/d/e/seq.xsq", XsqDoc(""));
+    fs::create_directories(root.path / "Media");
+    root.Write("Media/clip.mp4", "VIDEO");
+    SequencePackage pkg(xsq, show.path.string(), (show.path / "new.xsq").string(), nullptr);
+    pkg.FindRGBEffectsFile();
+    REQUIRE_FALSE(pkg.HasRGBEffects());
+
+    CHECK(pkg.LoadRGBEffectsFile(root.path / "xlights_rgbeffects.xml"));
+    CHECK(pkg.HasRGBEffects());
+    CHECK(pkg.HasMedia());
+}
+
+TEST_CASE("LoadRGBEffectsFile fails without touching state when the file doesn't exist", "[impexp][package][plain]") {
+    TempDir src;
+    TempDir show;
+    auto xsq = src.Write("seq.xsq", XsqDoc(""));
+    SequencePackage pkg(xsq, show.path.string(), "x", nullptr);
+    pkg.FindRGBEffectsFile();
+    CHECK_FALSE(pkg.LoadRGBEffectsFile(src.path / "not_there.xml"));
+    CHECK_FALSE(pkg.HasRGBEffects());
+}
+
 TEST_CASE("Plain sequence import without rgbeffects still indexes media", "[impexp][package][plain]") {
     TempDir src;
     TempDir show;

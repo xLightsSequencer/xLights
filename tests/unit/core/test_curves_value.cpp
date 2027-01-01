@@ -482,6 +482,57 @@ TEST_CASE("ValueCurve Flip Parabolic swaps its type", "[curves][valuecurve]") {
     CHECK(vc.GetType() == "Parabolic Down");
 }
 
+TEST_CASE("ValueCurve Flip mirrors levels within the slider's range", "[curves][valuecurve]") {
+    struct Range {
+        float min;
+        float max;
+        float a;
+        float b;
+        float c;
+    };
+    const Range ranges[] = { { 0, 100, 20, 60, 90 }, { -100, 100, -50, 75, 10 }, { 1, 100, 1, 100, 40 }, { 180, 3600, 180, 900, 3600 }, { -1, 100, -1, 50, 100 } };
+
+    for (const auto& r : ranges) {
+        INFO("range " << r.min << " to " << r.max);
+        for (const char* type : { "Ramp", "Saw Tooth", "Square", "Random", "Ramp Up/Down", "Ramp Up/Down Hold", "Flat" }) {
+            INFO(type);
+            const std::string t = type;
+            auto vc = MakeActive(t, r.min, r.max, r.a, r.b, t == "Ramp Up/Down" ? r.c : 20.0f);
+            vc.Flip();
+            CHECK_THAT(vc.GetParameter1(), WithinAbs(r.min + r.max - r.a, 1e-3));
+            if (t != "Flat") {
+                CHECK_THAT(vc.GetParameter2(), WithinAbs(r.min + r.max - r.b, 1e-3));
+            }
+            if (t == "Ramp Up/Down") {
+                CHECK_THAT(vc.GetParameter3(), WithinAbs(r.min + r.max - r.c, 1e-3));
+            }
+            vc.Flip();
+            CHECK_THAT(vc.GetParameter1(), WithinAbs(r.a, 1e-3));
+            if (t != "Flat") {
+                CHECK_THAT(vc.GetParameter2(), WithinAbs(r.b, 1e-3));
+            }
+        }
+        for (const char* type : { "Parabolic Down", "Parabolic Up" }) {
+            INFO(type);
+            auto vc = MakeActive(type, r.min, r.max, 20, r.b);
+            vc.Flip();
+            CHECK_THAT(vc.GetParameter2(), WithinAbs(r.min + r.max - r.b, 1e-3));
+            vc.Flip();
+            CHECK(vc.GetType() == type);
+            CHECK_THAT(vc.GetParameter2(), WithinAbs(r.b, 1e-3));
+        }
+    }
+}
+
+TEST_CASE("ValueCurve Flip keeps the hold length of Ramp Up/Down Hold", "[curves][valuecurve]") {
+    for (float min : { 0.0f, -100.0f }) {
+        INFO("min " << min);
+        auto vc = MakeActive("Ramp Up/Down Hold", min, 100, 0, 100, 20);
+        vc.Flip();
+        CHECK_THAT(vc.GetParameter3(), WithinAbs(20.0, 1e-4));
+    }
+}
+
 TEST_CASE("ValueCurve Custom with multiple cycles repeats the shape", "[curves][valuecurve]") {
     ValueCurve vc("ID_X", 0, 100, "Custom", 1);
     vc.SetValueAt(0.0f, 0.0f);
