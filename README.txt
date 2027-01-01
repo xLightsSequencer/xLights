@@ -11,6 +11,7 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2027.01  January ??, 2027
+    -change (cybercop23)         Faces effect: a model with no face lights nothing, instead of some random pixels
     -bug (derwin12)              Automation: runScript runs Python scripts. It treated every file as Lua,
                                  so a .py file failed
     -bug (getjboards)            Value Curve: Flip gave the wrong levels on a slider that does not start at 0, such as
