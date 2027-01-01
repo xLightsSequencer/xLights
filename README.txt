@@ -28,6 +28,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (AGFazio)               Import Effects: long model names no longer squeeze the Map To column until it can't be read
     -bug (AGFazio)               Moving heads with a colour wheel: the preview no longer applies the dimmer twice, which drew
                                  dimmed beams too dark
+    -bug (ryanbuzzanca)          Importing a singing face onto a singing prop uses the prop's own
+                                 face, not a picture face (#7359, #7630, #7716)
     -enh (ryanbuzzanca)          New sequence wizard: new pictures, the default frame rate marked,
                                  what Done makes, and the length of an animation or effect sequence
     -bug (ryanbuzzanca)          Sequence Settings: the frame rate was cut to a whole number. 33 ms

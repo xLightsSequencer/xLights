@@ -136,7 +136,7 @@
 										<object class="wxCheckBox" name="ID_CHECKBOX_IMPORT_FACES_SEQ" variable="CheckBox_ImportFacesToSequence" member="yes">
 											<label>Store matrix face definitions in the sequence</label>
 											<checked>1</checked>
-											<tooltip>When on, Matrix (image) face definitions on the imported models are stored in this sequence (with images embedded) instead of being added to the mapped models in your layout. Node/Coro faces are unaffected.</tooltip>
+											<tooltip>When on, Matrix (image) face definitions on the imported models are stored in this sequence (with images embedded) instead of being added to the mapped models in your layout. Node/Coro faces are unaffected, and a model that has only those keeps its own.</tooltip>
 										</object>
 										<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 										<border>5</border>

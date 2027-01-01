@@ -31,9 +31,89 @@
 #include <spdlog/fmt/fmt.h>
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <list>
+#include <optional>
 #include <regex>
+
+// The render style "Convert render style" gives an effect that goes onto a group.
+static std::string PerModelStyle(const std::string& style)
+{
+    if (style.empty()) {
+        return "Per Model Default";
+    }
+    if (style == "Per Preview" || style == "Default" || style == "Single Line") {
+        return "Per Model " + style;
+    }
+    return style;
+}
+
+// The props a Faces effect with this render style draws a face on, each by itself.
+// Empty for a group drawn as one picture, where only picture faces show.
+static std::list<Model*> PropsWithAFace(Model* model, std::string style)
+{
+    auto* group = dynamic_cast<ModelGroup*>(model);
+    if (group == nullptr) {
+        return { model };
+    }
+    if (style.empty() || style == "Default") {
+        style = group->GetDefaultBufferStyle();
+    }
+    if (!StartsWith(style, "Per Model")) {
+        return {};
+    }
+    if (EndsWith(style, "Deep")) {
+        return group->GetFlatModels(false, true);
+    }
+    std::list<Model*> props;
+    for (Model* m : group->ActiveModels()) {
+        if (m != nullptr) {
+            props.push_back(m);
+        }
+    }
+    return props;
+}
+
+// A prop with faces of its own, none of them pictures (singing bulbs, node ranges),
+// keeps them on import. Returns the face to use there: the one the renderer falls back
+// to when the prop has no `face`, so that a picture face of that name in the sequence
+// is not used instead. No value: the target can use a picture face.
+static std::optional<std::string> OwnFace(Model* target, const std::string& style, const std::string& face)
+{
+    std::optional<std::string> own;
+    if (target == nullptr) {
+        return own;
+    }
+    for (const Model* prop : PropsWithAFace(target, style)) {
+        const auto& faces = prop->GetFaceInfo();
+        if (faces.empty() || std::any_of(faces.begin(), faces.end(), [](const auto& f) {
+                auto type = f.second.find("Type");
+                return type != f.second.end() && type->second == "Matrix";
+            })) {
+            return std::nullopt;
+        }
+        std::string name = face;
+        // "Default" is the prop's first face already, "Rendered" needs no definition
+        if (!face.empty() && face != "Default" && face != "Rendered" && !faces.contains(face)) {
+            // the same order as FacesEffect::RenderFaces
+            if (face == "Coro" && faces.contains("SingleNode")) {
+                name = "SingleNode";
+            } else if (face == "SingleNode" && faces.contains("Coro")) {
+                name = "Coro";
+            } else {
+                auto first = std::find_if(faces.begin(), faces.end(), [](const auto& f) { return !f.first.empty(); });
+                if (first != faces.end()) {
+                    name = first->first;
+                }
+            }
+        }
+        // props of a group with different faces: each its first one
+        own = (!own.has_value() || *own == name) ? name : "Default";
+    }
+    return own;
+}
 
 void MapXLightsEffects(EffectLayer* target, EffectLayer* src,
                        std::vector<EffectLayer*>& mapped, bool eraseExisting,
@@ -49,7 +129,18 @@ void MapXLightsEffects(EffectLayer* target, EffectLayer* src,
         Effect* ef = src->GetEffect(x);
         if (!target->HasEffectsInTimeRange(ef->GetStartTimeMS(), ef->GetEndTimeMS())) {
             std::string settingsStr;
-            if (xsqPkg.HasMedia() && xsqPkg.GetImportOptions()->IsImportActive()) {
+            std::optional<std::string> ownFace;
+            if (ef->GetEffectIndex() == EffectManager::eff_FACES) {
+                RenderContext* rc = target->GetParentElement()->GetSequenceElements()->GetRenderContext();
+                std::string style = ef->GetSettings().Get("B_CHOICE_BufferStyle", "");
+                ownFace = OwnFace(rc != nullptr ? rc->GetModel(target->GetParentElement()->GetModelName()) : nullptr,
+                                  convertRender ? PerModelStyle(style) : style,
+                                  ef->GetSettings().Get("E_CHOICE_Faces_FaceDefinition", ""));
+            }
+            if (ownFace.has_value()) {
+                // no face or image to bring in
+                settingsStr = ef->GetSettingsAsString();
+            } else if (xsqPkg.HasMedia() && xsqPkg.GetImportOptions()->IsImportActive()) {
                 // attempt to import it and fix settings
                 settingsStr = xsqPkg.FixAndImportMedia(ef, target);
             } else {
@@ -88,7 +179,11 @@ void MapXLightsEffects(EffectLayer* target, EffectLayer* src,
                 auto& tm = target->GetParentElement()->GetSequenceElements()->GetSequenceMedia();
                 tm.CopyEmbeddedMedia(sm, settings.Get(mediaKey, ""));
             }
-            if (ef->GetEffectIndex() == EffectManager::eff_FACES) {
+            if (ownFace.has_value()) {
+                if (!ownFace->empty()) {
+                    settings["E_CHOICE_Faces_FaceDefinition"] = *ownFace;
+                }
+            } else if (ef->GetEffectIndex() == EffectManager::eff_FACES) {
                 // Sequence-level face definitions travel inside the .xsq, so
                 // they can be imported even from a plain (non-package) .xsq.
                 // Copy the definition the source actually rendered - model
@@ -156,12 +251,7 @@ void MapXLightsEffects(EffectLayer* target, EffectLayer* src,
                     auto mg = dynamic_cast<const ModelGroup*>(m);
                     if (mg != nullptr) {
                         if (convertRender) {
-                            auto buffer = settings.Get("B_CHOICE_BufferStyle", "");
-                            if (buffer == "Per Preview" || buffer == "Default" || buffer == "Single Line") {
-                                settings["B_CHOICE_BufferStyle"] = "Per Model " + buffer;
-                            } else if (buffer.empty()) {
-                                settings["B_CHOICE_BufferStyle"] = "Per Model Default";
-                            }
+                            settings["B_CHOICE_BufferStyle"] = PerModelStyle(settings.Get("B_CHOICE_BufferStyle", ""));
                         }
                         // so is it a per preview render buffer
                         auto rb = settings.Get("B_CHOICE_BufferStyle", "");

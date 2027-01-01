@@ -32,6 +32,22 @@ const SequenceFaces::FaceDefinition* SequenceFaces::GetFace(const std::string& n
     return it == _faces.end() ? nullptr : &it->second;
 }
 
+std::vector<std::string> SequenceFaces::GetFaceNames(const FaceMap& modelFaces, const SequenceFaces* sequenceFaces)
+{
+    std::vector<std::string> names;
+    for (const auto& [name, def] : modelFaces) {
+        names.push_back(name);
+    }
+    if (sequenceFaces != nullptr) {
+        for (const auto& [name, def] : sequenceFaces->GetFaces()) {
+            if (!modelFaces.contains(name)) {
+                names.push_back(name);
+            }
+        }
+    }
+    return names;
+}
+
 void SequenceFaces::SetFace(const std::string& name, const FaceDefinition& def)
 {
     XL_SEQ_MUTATION("SequenceFaces::SetFace");
