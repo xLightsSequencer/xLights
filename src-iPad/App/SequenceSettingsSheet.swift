@@ -225,6 +225,8 @@ private struct InfoTab: View {
         ) { storedPath in
             _ = viewModel.document.setMediaFilePath(storedPath)
             currentMediaPath = storedPath
+            viewModel.sequenceSettingsChangedByCommand()
+            if viewModel.document.audioLengthMS() > 0 { viewModel.dropAudioNotReadBanner() }
             if overwriteTags {
                 let title = viewModel.document.audioTitle()
                 let artist = viewModel.document.audioArtist()

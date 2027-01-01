@@ -28,6 +28,24 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (AGFazio)               Import Effects: long model names no longer squeeze the Map To column until it can't be read
     -bug (AGFazio)               Moving heads with a colour wheel: the preview no longer applies the dimmer twice, which drew
                                  dimmed beams too dark
+    -enh (ryanbuzzanca)          New sequence wizard: new pictures, the default frame rate marked,
+                                 what Done makes, and the length of an animation or effect sequence
+    -bug (ryanbuzzanca)          Sequence Settings: the frame rate was cut to a whole number. 33 ms
+                                 showed 30 fps, now 30.3 fps
+    -bug (ryanbuzzanca)          New sequence wizard: with Master View as the Default View in
+                                 Preferences, a new sequence had no models. Now it has all of them
+    -bug (ryanbuzzanca)          New sequence wizard: without readable audio, or with less than one
+                                 frame, it could make a sequence that can't be saved
+    -bug (ryanbuzzanca)          New sequence wizard: Change... on the Info / Media tab tried to
+                                 save and reopen the sequence. Now it only sets the frame rate
+    -enh (ryanbuzzanca)          iPad - New sequence wizard: the desktop's pictures, and any frame
+                                 interval from 10 to 1000 ms, also for a musical sequence
+    -bug (ryanbuzzanca)          iPad - A new musical sequence was always 30 seconds long. Now it is
+                                 as long as its audio file
+    -bug (ryanbuzzanca)          iPad - New sequence wizard: a huge duration closed the app. Now the
+                                 longest is one hour
+    -bug (ryanbuzzanca)          iPad - Sequence Settings: an audio file chosen from the show folder
+                                 was only loaded when the sequence was opened again
 
 
 2026.25  December 30, 2026

@@ -18,6 +18,9 @@
 //*)
 
 #include <wx/artprov.h>
+#include <wx/dcclient.h>
+#include <wx/dcgraph.h>
+#include <wx/graphics.h>
 #include <wx/numdlg.h>
 #include <wx/filedlg.h>
 #include <wx/filename.h>
@@ -29,8 +32,12 @@
 #include <wx/bookctrl.h>
 #include <wx/statbox.h>
 #include <wx/statbmp.h>
+#ifdef __WXGTK__
+#include <gtk/gtk.h>
+#endif
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <initializer_list>
 #include <list>
@@ -58,6 +65,7 @@
 #include "render/SequenceElements.h"
 #include "render/SequencePackage.h"
 #include "shared/utils/wxUtilities.h"
+#include "utils/SequencerDialogHelpers.h"
 
 
 //(*IdInit(SeqSettingsDialog)
@@ -124,7 +132,6 @@ const wxWindowID SeqSettingsDialog::ID_BUTTON_Reimport = wxNewId();
 const wxWindowID SeqSettingsDialog::ID_PANEL4 = wxNewId();
 const wxWindowID SeqSettingsDialog::ID_NOTEBOOK_Seq_Settings = wxNewId();
 const wxWindowID SeqSettingsDialog::ID_STATICTEXT_Warning = wxNewId();
-const wxWindowID SeqSettingsDialog::ID_STATICTEXT_Info = wxNewId();
 const wxWindowID SeqSettingsDialog::ID_STATICTEXT_Warn_No_Media = wxNewId();
 const wxWindowID SeqSettingsDialog::ID_BUTTON_CANCEL = wxNewId();
 const wxWindowID SeqSettingsDialog::ID_BUTTON_Close = wxNewId();
@@ -133,28 +140,7 @@ const wxWindowID SeqSettingsDialog::ID_BUTTON_SetDefaultTiming = wxNewId();
 //*)
 
 const long SeqSettingsDialog::ID_GRID_TIMING = wxNewId();
-const long SeqSettingsDialog::ID_BITMAPBUTTON_Wiz_Music = wxNewId();
-const long SeqSettingsDialog::ID_BITMAPBUTTON_Wiz_Anim = wxNewId();
-const long SeqSettingsDialog::ID_BITMAPBUTTON_Wiz_Effect = wxNewId();
-const long SeqSettingsDialog::ID_BITMAPBUTTON_25ms = wxNewId();
-const long SeqSettingsDialog::ID_BITMAPBUTTON_50ms = wxNewId();
-const long SeqSettingsDialog::ID_BITMAPBUTTON_Custom = wxNewId();
-const long SeqSettingsDialog::ID_BUTTON_DefaultTiming = wxNewId();
 const long SeqSettingsDialog::ID_PANEL_Wizard = wxNewId();
-
-const long SeqSettingsDialog::ID_BITMAPBUTTON_lor = wxNewId();
-const long SeqSettingsDialog::ID_BITMAPBUTTON_vixen = wxNewId();
-const long SeqSettingsDialog::ID_BITMAPBUTTON_gled = wxNewId();
-const long SeqSettingsDialog::ID_BITMAPBUTTON_hls = wxNewId();
-const long SeqSettingsDialog::ID_BITMAPBUTTON_lynx = wxNewId();
-const long SeqSettingsDialog::ID_BITMAPBUTTON_xlights = wxNewId();
-const long SeqSettingsDialog::ID_BITMAPBUTTON_quick_start = wxNewId();
-const long SeqSettingsDialog::ID_BUTTON_skip_import = wxNewId();
-const long SeqSettingsDialog::ID_BUTTON_edit_metadata = wxNewId();
-const long SeqSettingsDialog::ID_BUTTON_import_timings = wxNewId();
-const long SeqSettingsDialog::ID_BUTTON_wizard_done = wxNewId();
-const long SeqSettingsDialog::ID_CHOICE_Models = wxNewId();
-const long SeqSettingsDialog::ID_BUTTON_models_next = wxNewId();
 
 const long SeqSettingsDialog::ID_PANEL_Audio = wxNewId();
 const long SeqSettingsDialog::ID_LISTCTRL_AudioTracks = wxNewId();
@@ -187,6 +173,236 @@ private:
     DataLayer* layer;
 };
 
+namespace
+{
+    // White text is easy to read on all of them.
+    const wxColour WIZARD_RED(0xC6, 0x28, 0x28);
+    const wxColour WIZARD_GREEN(0x1D, 0x86, 0x46);
+    const wxColour WIZARD_BLUE(0x1F, 0x5F, 0xBF);
+
+    void NameForScreenReaders(wxWindow* window, const wxString& name)
+    {
+#ifdef __WXGTK__
+        g_object_set(gtk_widget_get_accessible(window->GetHandle()), "accessible-name", static_cast<const char*>(name.utf8_str()), nullptr);
+#else
+        window->SetAccessibleName(name);
+#endif
+    }
+
+    void SetFontAndSize(wxStaticText* text, const wxFont& font)
+    {
+        text->SetFont(font);
+        // GTK still has the size for the old font here
+        wxSize size = text->GetBestSize();
+        size.IncTo(text->GetTextExtent(text->GetLabelText()));
+        text->SetMinSize(size);
+    }
+
+    // A choice of the wizard: a picture, a name in bold and a short line that says what it is for. It is a real
+    // button, for the keyboard and for screen readers, that shows a drawing of itself for each of its states.
+    class WizardButton : public wxBitmapButton
+    {
+    public:
+        // Without a colour it is plain, like a button of the system.
+        WizardButton(wxWindow* parent, const wxString& icon, const wxString& name, const wxString& note, const wxColour& colour, const wxString& badge) :
+            wxBitmapButton(parent, wxID_ANY, wxBitmapBundle(), wxDefaultPosition, wxDefaultSize, wxBORDER_NONE | wxBU_EXACTFIT),
+            _picture(wxArtProvider::GetBitmapBundle(icon, wxART_BUTTON)),
+            _name(name),
+            _note(note),
+            _badge(badge),
+            _colour(colour)
+        {
+            const wxString words = name + "\n" + note + (badge.empty() ? badge : "\n" + badge);
+            SetLabel(words); // not shown
+            NameForScreenReaders(this, words);
+#ifdef __WXGTK__
+            GTKApplyCssStyle("* { background: none; border: none; box-shadow: none; outline: none; padding: 0; min-width: 0; min-height: 0; }");
+#endif
+            EnableVisibleFocus(false); // the drawing has a frame for it
+            InvalidateBestSize();
+
+            auto redraw = [this](wxEvent& event) {
+                // macOS still names this button as the one with the focus while it loses it
+                if (event.GetEventType() == wxEVT_SET_FOCUS || event.GetEventType() == wxEVT_KILL_FOCUS) {
+                    _focused = event.GetEventType() == wxEVT_SET_FOCUS;
+                }
+                Draw();
+                event.Skip();
+            };
+            Bind(wxEVT_SIZE, redraw);
+            Bind(wxEVT_SET_FOCUS, redraw);
+            Bind(wxEVT_KILL_FOCUS, redraw);
+            Bind(wxEVT_SYS_COLOUR_CHANGED, redraw);
+            Bind(wxEVT_DPI_CHANGED, redraw);
+        }
+
+        static constexpr int MARGIN = 4; // room for the frame of the keyboard focus
+
+#ifdef __WXMSW__
+        // For Enter, Windows looks up the default button by its id. It does not find one that wx gave a negative id
+        // (wxID_ANY), and then sends the command even when the button is switched off.
+        bool MSWCommand(WXUINT param, WXWORD id) override
+        {
+            return IsEnabled() && wxBitmapButton::MSWCommand(param, id);
+        }
+#endif
+
+    protected:
+        wxSize DoGetBestSize() const override
+        {
+            wxInfoDC dc(const_cast<WizardButton*>(this));
+            const Text text = LayOut(dc, FromDIP(WIDTH));
+            return wxSize(std::max(FromDIP(WIDTH), text.right), std::max(FromDIP(58), text.nameSize.y + text.noteSize.y + FromDIP(16)) + FromDIP(2 * MARGIN));
+        }
+
+    private:
+        static constexpr int WIDTH = 394;
+
+        struct Text
+        {
+            wxString name;
+            wxString note;
+            wxSize nameSize;
+            wxSize noteSize;
+            wxSize badgeSize;
+            int right; // where the button must end to have room for it
+        };
+
+        wxFont NameFont() const { return GetFont().Bold().Scaled(1.15f); }
+        wxFont BadgeFont() const { return GetFont().Bold().Scaled(0.92f); }
+
+        // Puts the words on as many lines as they need in a button of this width.
+        Text LayOut(wxReadOnlyDC& dc, int width) const
+        {
+            Text text;
+            int right = FromDIP(MARGIN + 12);
+            if (!_badge.empty()) {
+                dc.SetFont(BadgeFont());
+                text.badgeSize = dc.GetTextExtent(_badge) + FromDIP(wxSize(18, 5));
+                right += text.badgeSize.x + FromDIP(8);
+            }
+            const int left = FromDIP(MARGIN + 86);
+            auto fold = [&](const wxString& words, const wxFont& font, wxSize& size) {
+                dc.SetFont(font);
+                wxString lines, line;
+                for (const wxString& word : wxSplit(words, ' ', '\0')) {
+                    const wxString longer = line.empty() ? word : line + " " + word;
+                    if (line.empty() || dc.GetTextExtent(longer).x <= width - left - right) {
+                        line = longer;
+                    } else {
+                        lines += line + "\n";
+                        line = word;
+                    }
+                }
+                lines += line;
+                size = dc.GetMultiLineTextExtent(lines);
+                return lines;
+            };
+            text.name = fold(_name, NameFont(), text.nameSize);
+            text.note = fold(_note, GetFont(), text.noteSize);
+            text.right = left + std::max(text.nameSize.x, text.noteSize.x) + right;
+            return text;
+        }
+
+        void Draw()
+        {
+            if (GetClientSize().x < FromDIP(WIDTH) / 2) {
+                return; // before the first layout
+            }
+#ifdef __WXMSW__
+            // Windows fills the corners, and the page of a notebook has a colour of its own
+            if (const auto* book = dynamic_cast<wxNotebook*>(GetGrandParent()); book != nullptr) {
+                SetBackgroundColour(book->GetThemeBackgroundColour());
+            }
+#endif
+            SetBitmapLabel(DrawState(State_Normal));
+            SetBitmapCurrent(DrawState(State_Current));
+            SetBitmapPressed(DrawState(State_Pressed));
+        }
+
+        bool ShowsFocus() const
+        {
+            // On macOS no button can have the focus without the system setting for keyboard navigation. Return still
+            // presses the default one.
+            const auto* window = dynamic_cast<wxTopLevelWindow*>(wxGetTopLevelParent(const_cast<WizardButton*>(this)));
+            return _focused || (!AcceptsFocus() && window != nullptr && window->GetDefaultItem() == this);
+        }
+
+        wxBitmap DrawState(State state) const
+        {
+            const wxColour window = wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW);
+            const wxColour text = _colour.IsOk() ? *wxWHITE : wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT);
+            const bool dark = IsDarkMode();
+            const int step = state == State_Pressed ? 2 : state == State_Current ? 1 : 0;
+            const wxColour fill = _colour.IsOk() ? _colour.ChangeLightness(100 - 9 * step) : window.ChangeLightness(dark ? 110 + 5 * step : 100 - 5 * step);
+            const wxColour edge = _colour.IsOk() ? fill : window.ChangeLightness(dark ? 135 : 77);
+
+            // The bitmap says its scale, and its size is a whole one at 100 %: then no system scales it again
+            const double scale = ToPhys(FromDIP(96)) / 96.0;
+            const wxSize size = FromDIP(ToDIP(GetClientSize()));
+            const wxSize pixels = ToPhys(size);
+            wxImage image(pixels);
+            image.InitAlpha();
+            std::fill_n(image.GetAlpha(), pixels.x * pixels.y, 0);
+            {
+                wxGraphicsContext* gc = wxGraphicsContext::Create(image);
+#ifdef __WXMSW__
+                // Text in a picture has the scaling of the main screen; this window can be on another one
+                wxDouble dpi = 0;
+                gc->GetDPI(nullptr, &dpi);
+                gc->SetContentScaleFactor(GetDPI().y / dpi);
+#endif
+                gc->EnableOffset(false); // the numbers below are the exact edges
+                gc->Scale(double(pixels.x) / size.x, double(pixels.y) / size.y);
+                wxGCDC dc(gc);
+                const wxRect plate = wxRect(size).Deflate(FromDIP(MARGIN));
+                if (ShowsFocus()) {
+                    const int width = FromDIP(2);
+                    gc->SetPen(wxPen(wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT), width));
+                    gc->SetBrush(*wxTRANSPARENT_BRUSH);
+                    gc->DrawRoundedRectangle(width / 2.0, width / 2.0, size.x - width, size.y - width, FromDIP(12));
+                }
+                const int width = FromDIP(1);
+                gc->SetPen(wxPen(edge, width));
+                gc->SetBrush(wxBrush(fill));
+                gc->DrawRoundedRectangle(plate.x + width / 2.0, plate.y + width / 2.0, plate.width - width, plate.height - width, FromDIP(9));
+
+                const wxSize picture = FromDIP(wxSize(64, 48));
+                gc->DrawBitmap(_picture.GetBitmap(ToPhys(picture)), plate.x + FromDIP(10), plate.y + (plate.height - picture.y) / 2, picture.x, picture.y);
+
+                const Text words = LayOut(dc, size.x);
+                wxRect rect(wxPoint(plate.x + FromDIP(86), plate.y + (plate.height - words.nameSize.y - words.noteSize.y) / 2), words.nameSize);
+                dc.SetTextForeground(text);
+                dc.SetFont(NameFont());
+                dc.DrawLabel(words.name, rect);
+                rect = wxRect(rect.GetBottomLeft() + wxPoint(0, 1), words.noteSize);
+                dc.SetFont(GetFont());
+                dc.DrawLabel(words.note, rect);
+
+                if (!_badge.empty()) {
+                    const wxRect badge = wxRect(wxPoint(plate.GetRight() + 1 - FromDIP(12) - words.badgeSize.x, plate.y), words.badgeSize).CentreIn(plate, wxVERTICAL);
+                    gc->SetPen(*wxTRANSPARENT_PEN);
+                    gc->SetBrush(*wxWHITE_BRUSH);
+                    gc->DrawRoundedRectangle(badge.x, badge.y, badge.width, badge.height, badge.height / 2.0);
+                    dc.SetTextForeground(wxColour(0x22, 0x22, 0x22));
+                    dc.SetFont(BadgeFont());
+                    dc.DrawLabel(_badge, badge, wxALIGN_CENTER);
+                }
+            }
+            wxBitmap bitmap(image, 32, scale);
+            bitmap.SetScaleFactor(scale); // on Windows the line above ignores it
+            return bitmap;
+        }
+
+        wxBitmapBundle _picture;
+        wxString _name;
+        wxString _note;
+        wxString _badge;
+        wxColour _colour;
+        bool _focused = false;
+    };
+}
+
 SeqSettingsDialog::SeqSettingsDialog(wxWindow* parent, SequenceFile* file_to_handle_, SequenceElements *se, const std::list<std::string>& media_dirs, const wxString& warning, const wxString& defaultView, bool wizard_active_, const std::string& media, uint32_t durationMS) :
     xml_file(file_to_handle_),
     sequenceElements(se),
@@ -198,28 +414,7 @@ SeqSettingsDialog::SeqSettingsDialog(wxWindow* parent, SequenceFile* file_to_han
 {
     _plog = nullptr;
     Button_WizardDone = nullptr;
-    BitmapButton_quick_start = nullptr;
-
-    musical_seq = wxArtProvider::GetBitmapBundle("xlART_musical_seq", wxART_BUTTON);
-    musical_seq_pressed = wxArtProvider::GetBitmapBundle("xlART_musical_seq_pressed", wxART_BUTTON);
-    animation_seq = wxArtProvider::GetBitmapBundle("xlART_animation_seq", wxART_BUTTON);
-    animation_seq_pressed = wxArtProvider::GetBitmapBundle("xlART_animation_seq_pressed", wxART_BUTTON);
-    effect_seq = wxArtProvider::GetBitmapBundle("xlART_effect_seq", wxART_BUTTON);
-    effect_seq_pressed = wxArtProvider::GetBitmapBundle("xlART_effect_seq_pressed", wxART_BUTTON);
-    time_25ms = wxArtProvider::GetBitmapBundle("xlART_time_25ms", wxART_BUTTON);
-    time_25ms_pressed = wxArtProvider::GetBitmapBundle("xlART_time_25ms_pressed", wxART_BUTTON);
-    time_50ms = wxArtProvider::GetBitmapBundle("xlART_time_50ms", wxART_BUTTON);
-    time_50ms_pressed = wxArtProvider::GetBitmapBundle("xlART_time_50ms_pressed", wxART_BUTTON);
-    time_custom = wxArtProvider::GetBitmapBundle("xlART_time_custom", wxART_BUTTON);
-    time_custom_pressed = wxArtProvider::GetBitmapBundle("xlART_time_custom_pressed", wxART_BUTTON);
-    lightorama = wxArtProvider::GetBitmapBundle("xlART_lightorama", wxART_BUTTON);
-    vixen = wxArtProvider::GetBitmapBundle("xlART_vixen", wxART_BUTTON);
-    glediator = wxArtProvider::GetBitmapBundle("xlART_glediator", wxART_BUTTON);
-    hls = wxArtProvider::GetBitmapBundle("xlART_hls", wxART_BUTTON);
-    lynx = wxArtProvider::GetBitmapBundle("xlART_lynx", wxART_BUTTON);
-    xlights_logo = wxArtProvider::GetBitmapBundle("xlART_xlights_logo", wxART_BUTTON);
-    quick_start = wxArtProvider::GetBitmapBundle("xlART_quick_start", wxART_BUTTON);
-    quick_start_pressed = wxArtProvider::GetBitmapBundle("xlART_quick_start_pressed", wxART_BUTTON);
+    Button_QuickStart = nullptr;
 
     //(*Initialize(SeqSettingsDialog)
     wxFlexGridSizer* FlexGridSizer10;
@@ -469,12 +664,6 @@ SeqSettingsDialog::SeqSettingsDialog(wxWindow* parent, SequenceFile* file_to_han
     wxFont StaticText_WarningFont(wxDEFAULT,wxFONTFAMILY_DEFAULT,wxFONTSTYLE_NORMAL,wxFONTWEIGHT_BOLD,false,wxEmptyString,wxFONTENCODING_DEFAULT);
     StaticText_Warning->SetFont(StaticText_WarningFont);
     FlexGridSizer1->Add(StaticText_Warning, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    StaticText_Info = new wxStaticText(this, ID_STATICTEXT_Info, _("Show Info Here"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT_Info"));
-    StaticText_Info->Hide();
-    StaticText_Info->SetForegroundColour(wxColour(43,149,213));
-    wxFont StaticText_InfoFont(wxDEFAULT,wxFONTFAMILY_DEFAULT,wxFONTSTYLE_NORMAL,wxFONTWEIGHT_BOLD,false,wxEmptyString,wxFONTENCODING_DEFAULT);
-    StaticText_Info->SetFont(StaticText_InfoFont);
-    FlexGridSizer1->Add(StaticText_Info, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
     StaticText_Warn_No_Media = new wxStaticText(this, ID_STATICTEXT_Warn_No_Media, _("Choose a media file, or change the sequence type to Animation."), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT_Warn_No_Media"));
     StaticText_Warn_No_Media->Hide();
     StaticText_Warn_No_Media->SetForegroundColour(wxColour(255,0,0));
@@ -534,7 +723,6 @@ SeqSettingsDialog::SeqSettingsDialog(wxWindow* parent, SequenceFile* file_to_han
 
     StaticText_Warning->SetForegroundColour(RedOrLightRed());
     StaticText_Warn_No_Media->SetForegroundColour(RedOrLightRed());
-    StaticText_Info->SetForegroundColour(CyanOrBlue());
 
     StaticText_DurationProblem = new wxStaticText(PanelInfo, wxID_ANY, wxEmptyString);
     StaticText_DurationProblem->SetForegroundColour(RedOrLightRed());
@@ -713,7 +901,8 @@ SeqSettingsDialog::SeqSettingsDialog(wxWindow* parent, SequenceFile* file_to_han
     RenderModeChoice->SetStringSelection(xml_file->GetRenderMode());
     PopulateAudioTrackList();
 
-    if (!defaultView.IsEmpty()) {
+    // The wizard does not offer the master view: it has no models until another view or all models are put in it
+    if (!defaultView.IsEmpty() && !(wizard_active && defaultView == "Master View")) {
         if (xLightsParent->GetViewsManager()->GetViewIndex(defaultView) != -1) {
             selected_view = defaultView;
         }
@@ -731,9 +920,28 @@ SeqSettingsDialog::SeqSettingsDialog(wxWindow* parent, SequenceFile* file_to_han
     Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent& event) {
         if (event.GetKeyCode() == WXK_ESCAPE && IsEditingInPlace()) {
             event.DoAllowNextEvent();
-        } else {
-            event.Skip();
+            return;
         }
+#ifdef __WXOSX__
+        // There Return presses the default button, even when another one has the focus. Without the system setting
+        // for keyboard navigation no button can have it: the page has the focus and Return does nothing.
+        if (wizard_active && (event.GetKeyCode() == WXK_RETURN || event.GetKeyCode() == WXK_NUMPAD_ENTER) &&
+            !event.HasAnyModifiers()) {
+            wxWindow* const focus = FindFocus();
+            if (auto* button = dynamic_cast<wxButton*>(dynamic_cast<wxPanel*>(focus) != nullptr ? GetDefaultItem() : focus);
+                button != nullptr && button->IsThisEnabled()) {
+                // A key that is held down must not run through the next pages.
+                if (event.IsAutoRepeat()) {
+                    return;
+                }
+                wxCommandEvent click(wxEVT_BUTTON, button->GetId());
+                click.SetEventObject(button);
+                button->Command(click);
+                return;
+            }
+        }
+#endif
+        event.Skip();
     });
     ValidateWindow();
     Notebook_Seq_Settings->Bind(wxEVT_NOTEBOOK_PAGE_CHANGED, &SeqSettingsDialog::OnNotebook_Seq_SettingsPageChanged, this);
@@ -827,209 +1035,300 @@ bool SeqSettingsDialog::IsEditingInPlace() const
     return false;
 }
 
-void SeqSettingsDialog::RemoveWizard()
+// Clears the wizard and puts a heading and maybe a help text on it. Returns the column for the choices.
+wxSizer* SeqSettingsDialog::StartWizardPage(const wxString& heading, const wxString& help)
 {
-    /*Disconnect(ID_BITMAPBUTTON_Wiz_Music,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnBitmapButton_Wiz_MusicClick);
-    Disconnect(ID_BITMAPBUTTON_Wiz_Anim,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnBitmapButton_Wiz_AnimClick);
-    Disconnect(ID_BITMAPBUTTON_25ms,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnBitmapButton_25msClick);
-    Disconnect(ID_BITMAPBUTTON_50ms,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnBitmapButton_50msClick);
-    Disconnect(ID_BITMAPBUTTON_100ms,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnBitmapButton_100msClick);*/
-    Notebook_Seq_Settings->RemovePage(0);
+    Button_QuickStart = nullptr;
+    Button_WizardDone = nullptr;
+    _wizardDoneHint = nullptr;
+    _wizardDuration = nullptr;
+    for (wxWindow* old : Panel_Wizard->GetChildren()) {
+        // Destroyed later: this runs in the click of one of them. A hidden one is already on its way out.
+        if (old->IsShown()) {
+            old->Hide();
+            CallAfter([old] { old->Destroy(); });
+        }
+    }
+
+    const int width = FromDIP(386); // two logos of the import page
+    const int side = FromDIP(WizardButton::MARGIN); // the other things on a page line up with the drawn buttons
+    auto* column = new wxBoxSizer(wxVERTICAL);
+    column->SetMinSize(width + 2 * side, -1);
+    AddWizardHeading(column, heading);
+    if (!help.empty()) {
+        auto* text = new wxStaticText(Panel_Wizard, wxID_ANY, help);
+        text->Wrap(width);
+        column->Add(text, 0, wxLEFT | wxRIGHT, side);
+        column->AddSpacer(FromDIP(12));
+    }
+
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(column, 0, wxALL | wxALIGN_CENTER_HORIZONTAL, FromDIP(20));
+    Panel_Wizard->SetSizer(sizer);
+    return column;
+}
+
+void SeqSettingsDialog::AddWizardHeading(wxSizer* page, const wxString& heading)
+{
+    auto* title = new wxStaticText(Panel_Wizard, wxID_ANY, heading);
+    SetFontAndSize(title, title->GetFont().Bold().Scaled(1.4f));
+    page->Add(title, 0, wxLEFT | wxRIGHT, FromDIP(WizardButton::MARGIN));
+    page->AddSpacer(FromDIP(6));
+}
+
+wxButton* SeqSettingsDialog::AddWizardButton(wxSizer* page, const wxString& picture, const wxString& name, const wxString& note, const wxColour& colour, const wxString& badge)
+{
+    auto* button = new WizardButton(Panel_Wizard, "xlART_wizard_" + picture, name, note, colour, badge);
+    page->Add(button, 0, wxEXPAND);
+    return button;
+}
+
+// mainButton is the one that Enter presses.
+void SeqSettingsDialog::FinishWizardPage(wxButton* mainButton)
+{
+    _wizardMainButton = mainButton;
+    mainButton->SetDefault();
+    ValidateWindow();
+    Panel_Wizard->Layout();
     Fit();
+    Refresh();
+    // Later, because an import comes back from another page, and the dialog may not be shown yet
+    CallAfter([this] {
+        if (_wizardMainButton && _wizardMainButton->IsShownOnScreen()) {
+            if (_wizardMainButton->IsThisEnabled()) {
+                _wizardMainButton->SetFocus();
+            } else if (_wizardDuration != nullptr) {
+                // The page opened with a wrong length, for example the 0 of a damaged song
+                _wizardDuration->SetFocus();
+                _wizardDuration->SelectAll();
+            } else {
+                Notebook_Seq_Settings->SetFocus(); // the arrow keys lead to the other tabs
+            }
+        }
+    });
 }
 
 void SeqSettingsDialog::WizardPage1()
 {
-    BitmapButton_quick_start = nullptr;
     Panel_Wizard = new wxPanel(Notebook_Seq_Settings, ID_PANEL_Wizard, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL_Wizard"));
     Notebook_Seq_Settings->InsertPage(0, Panel_Wizard, _("Wizard"), true);
-    GridBagSizerWizard = new wxGridBagSizer(0, 1);
-    GridBagSizerWizard->AddGrowableCol(0);
-    GridBagSizerWizard->AddGrowableRow(0);
-    GridBagSizerWizard->AddGrowableRow(2);
-    GridBagSizerWizard->Add(0, 0, wxGBPosition(0, 0), wxDefaultSpan, wxEXPAND, 0);
-    GridSizerWizButtons = new wxGridSizer(0, 1, 10, 0);
-    BitmapButton_Wiz_Music = new FlickerFreeBitmapButton(Panel_Wizard, ID_BITMAPBUTTON_Wiz_Music, musical_seq, wxDefaultPosition, wxDefaultSize, wxNO_BORDER, wxDefaultValidator, _T("ID_BITMAPBUTTON_Wiz_Music"));
-    BitmapButton_Wiz_Music->SetBitmapPressed(musical_seq_pressed);
-    GridSizerWizButtons->Add(BitmapButton_Wiz_Music, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    BitmapButton_Wiz_Anim = new FlickerFreeBitmapButton(Panel_Wizard, ID_BITMAPBUTTON_Wiz_Anim, animation_seq, wxDefaultPosition, wxDefaultSize, wxNO_BORDER, wxDefaultValidator, _T("ID_BITMAPBUTTON_Wiz_Anim"));
-    BitmapButton_Wiz_Anim->SetBitmapPressed(animation_seq_pressed);
-    GridSizerWizButtons->Add(BitmapButton_Wiz_Anim, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    BitmapButton_Wiz_Effect = new FlickerFreeBitmapButton(Panel_Wizard, ID_BITMAPBUTTON_Wiz_Effect, effect_seq, wxDefaultPosition, wxDefaultSize, wxNO_BORDER, wxDefaultValidator, _T("ID_BITMAPBUTTON_Wiz_Effect"));
-    BitmapButton_Wiz_Effect->SetBitmapPressed(effect_seq_pressed);
-    GridSizerWizButtons->Add(BitmapButton_Wiz_Effect, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    GridBagSizerWizard->Add(GridSizerWizButtons, wxGBPosition(1, 0), wxDefaultSpan, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    GridBagSizerWizard->Add(0, 0, wxGBPosition(2, 0), wxDefaultSpan, wxEXPAND, 0);
-    Panel_Wizard->SetSizer(GridBagSizerWizard);
-    Panel_Wizard->Layout();
-    Connect(ID_BITMAPBUTTON_Wiz_Music,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnBitmapButton_Wiz_MusicClick);
-    Connect(ID_BITMAPBUTTON_Wiz_Anim,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnBitmapButton_Wiz_AnimClick);
-    Connect(ID_BITMAPBUTTON_Wiz_Effect,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnBitmapButton_Wiz_EffectClick);
+
+    wxSizer* page = StartWizardPage(_("What kind of sequence?"), _("For a musical sequence you choose the audio file next."));
+    auto* music = AddWizardButton(page, "musical", _("Musical sequence"), _("Lights in time with a song"), WIZARD_RED);
+    music->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnWizardMusicClick, this);
+    AddWizardButton(page, "animation", _("Animation"), _("No music, a length you choose"), WIZARD_GREEN)->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnWizardAnimationClick, this);
+    AddWizardButton(page, "effect", _("Effect sequence"), _("An overlay to play over other sequences"), WIZARD_BLUE)->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnWizardEffectClick, this);
+    FinishWizardPage(music);
 }
 
 void SeqSettingsDialog::WizardPage2()
 {
-    BitmapButton_quick_start = nullptr;
-    GridBagSizerWizard->Clear(true);
-    GridBagSizerWizard->Add(0, 0, wxGBPosition(0, 0), wxDefaultSpan, wxEXPAND, 0);
-    GridSizerWizButtons = new wxGridSizer(0, 1, 10, 0);
-    wxButton* defaultTiming = nullptr;
-    if (const int ms = GetDefaultSeqTimingMS(); ms > 0) {
-        defaultTiming = new wxButton(Panel_Wizard, ID_BUTTON_DefaultTiming, wxString::Format(_("Default (%d ms / %d fps)"), ms, 1000 / ms));
-        defaultTiming->SetFont(wxFont(16, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD));
-        // GTK measures a label with the font it was made with, so the text needs a new label
-        defaultTiming->SetLabel(defaultTiming->GetLabel());
-        defaultTiming->SetToolTip(_("The frame interval saved with Set Default in Sequence Settings"));
-        GridSizerWizButtons->Add(defaultTiming, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-        Connect(ID_BUTTON_DefaultTiming, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&SeqSettingsDialog::OnButton_DefaultTimingClick);
+    wxSizer* page = nullptr;
+    if (xml_file->GetSequenceType() == "Media") {
+        page = StartWizardPage(_("Frame rate"), _("A higher frame rate looks smoother but makes larger files."));
+    } else {
+        page = StartWizardPage(_("Duration"));
+        AddWizardDuration(page);
+        page->AddSpacer(FromDIP(14));
+        AddWizardHeading(page, _("Frame rate"));
     }
-    BitmapButton_25ms = new FlickerFreeBitmapButton(Panel_Wizard, ID_BITMAPBUTTON_25ms, time_25ms, wxDefaultPosition, wxDefaultSize, wxNO_BORDER, wxDefaultValidator, _T("ID_BITMAPBUTTON_25ms"));
-    BitmapButton_25ms->SetBitmapPressed(time_25ms_pressed);
-    GridSizerWizButtons->Add(BitmapButton_25ms, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    BitmapButton_50ms = new FlickerFreeBitmapButton(Panel_Wizard, ID_BITMAPBUTTON_50ms, time_50ms, wxDefaultPosition, wxDefaultSize, wxNO_BORDER, wxDefaultValidator, _T("ID_BITMAPBUTTON_50ms"));
-    BitmapButton_50ms->SetBitmapPressed(time_50ms_pressed);
-    GridSizerWizButtons->Add(BitmapButton_50ms, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    BitmapButton_Custom = new FlickerFreeBitmapButton(Panel_Wizard, ID_BITMAPBUTTON_Custom, time_custom, wxDefaultPosition, wxDefaultSize, wxNO_BORDER, wxDefaultValidator, _T("ID_BITMAPBUTTON_Custom"));
-    BitmapButton_Custom->SetBitmapPressed(time_custom_pressed);
-    GridSizerWizButtons->Add(BitmapButton_Custom, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    GridBagSizerWizard->Add(GridSizerWizButtons, wxGBPosition(1, 0), wxDefaultSpan, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    GridBagSizerWizard->Add(0, 0, wxGBPosition(2, 0), wxDefaultSpan, wxEXPAND, 0);
-    Panel_Wizard->SetSizer(GridBagSizerWizard);
+    wxButton* mainButton = nullptr;
+    const int defaultMS = GetDefaultSeqTimingMS();
+    const int markedMS = SequencerDialogs::WizardDefaultFrameRate(defaultMS);
+    auto addRate = [&](const wxString& picture, int ms, const wxString& name, const wxString& note, const wxColour& colour) {
+        auto* button = AddWizardButton(page, picture, name, note, colour, ms == markedMS ? _("Default") : wxString());
+        if (ms == markedMS) {
+            mainButton = button;
+        }
+        return button;
+    };
+    auto rateText = [](int ms) { return wxString::Format(_("%s fps (%d ms)"), SequencerDialogs::FramesPerSecondText(ms), ms); };
+    addRate("fps40", 25, rateText(25), _("For smooth movement"), WIZARD_RED)->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ChooseWizardTiming(25); });
+    addRate("fps20", 50, rateText(50), _("Good for most sequences"), WIZARD_GREEN)->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ChooseWizardTiming(50); });
+    addRate("custom", 0, _("Custom..."),
+            markedMS == 0 ? wxString::Format(_("%s, or any other"), rateText(defaultMS)) : _("Any frame interval from 10 to 1000 ms"),
+            WIZARD_BLUE)->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnWizardCustomTimingClick, this);
+    page->AddSpacer(FromDIP(10));
+    _wizardDoneHint = new wxBoxSizer(wxHORIZONTAL);
+    page->Add(_wizardDoneHint, 0, wxLEFT | wxRIGHT, FromDIP(WizardButton::MARGIN + 2));
+    ValidateWindow();
+    FillWizardDoneHint();
+    FinishWizardPage(mainButton);
+}
+
+// A musical sequence is as long as its audio. The others are asked for their length, in a second view of the field on
+// the Info / Media tab.
+void SeqSettingsDialog::AddWizardDuration(wxSizer* page)
+{
+    const wxString name = _("Duration (seconds)");
+    TextCtrl_Xml_Seq_Duration->ChangeValue(SequencerDialogs::WizardDurationText(ToStdString(TextCtrl_Xml_Seq_Duration->GetValue())));
+    auto* row = new wxBoxSizer(wxHORIZONTAL);
+    row->Add(new wxStaticText(Panel_Wizard, wxID_ANY, name), 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
+    _wizardDuration = new wxTextCtrl(Panel_Wizard, wxID_ANY, TextCtrl_Xml_Seq_Duration->GetValue(), wxDefaultPosition, wxDefaultSize, wxTE_RIGHT);
+    _wizardDuration->SetMinSize(wxSize(std::max(FromDIP(86), _wizardDuration->GetSizeFromText("00000.000").x), -1));
+    NameForScreenReaders(_wizardDuration, name);
+    _wizardDuration->Bind(wxEVT_TEXT, &SeqSettingsDialog::OnWizardDurationText, this);
+    row->Add(_wizardDuration, 0, wxALIGN_CENTER_VERTICAL);
+    page->Add(row, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(WizardButton::MARGIN));
+}
+
+void SeqSettingsDialog::OnWizardDurationText(wxCommandEvent& event)
+{
+    const wxString text = _wizardDuration->GetValue();
+    const auto before = WizardDoneMakes();
+    TextCtrl_Xml_Seq_Duration->ChangeValue(text);
+    ValidateWindow();
+    if (WizardDoneMakes() != before) {
+        RefreshWizardDoneHint();
+    }
+    // At once, for the other tabs. More than an hour is stored after the question, on the way to the next page.
+    if (Button_Close->IsThisEnabled() && wxAtof(text) <= 3600) {
+        UpdateSequenceTiming();
+    }
+}
+
+SequencerDialogs::WizardDone SeqSettingsDialog::WizardDoneMakes() const
+{
+    return SequencerDialogs::WhatWizardDoneMakes(xml_file->GetSequenceType(), ToStdString(TextCtrl_Xml_Seq_Duration->GetValue()),
+                                                 xml_file->GetFrameMS(), !xml_file->GetMediaFile().empty(), selected_view);
+}
+
+void SeqSettingsDialog::RefreshWizardDoneHint()
+{
+    FillWizardDoneHint();
     Panel_Wizard->Layout();
-
-    Connect(ID_BITMAPBUTTON_25ms,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnBitmapButton_25msClick);
-    Connect(ID_BITMAPBUTTON_50ms,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnBitmapButton_50msClick);
-    Connect(ID_BITMAPBUTTON_Custom,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnBitmapButton_CustomClick);
-
-    StaticText_Info->SetLabelText("This option defines the smallest division in the sequence. \nHigher FPS options result in larger file sizes.  If you're not sure choose 20fps.");
-    StaticText_Info->Show();
     Fit();
-    Refresh();
-    if (defaultTiming != nullptr) defaultTiming->SetFocus();
+}
+
+// Says what the Done at the bottom of the dialog makes of the sequence without any more choices, or why it is off.
+void SeqSettingsDialog::FillWizardDoneHint()
+{
+    using SequencerDialogs::WizardDone;
+    const wxString frameRate = SequencerDialogs::FramesPerSecondText(xml_file->GetFrameMS());
+    const int width = FromDIP(350);
+    wxString icon = "ready";
+    wxString first = _("In a hurry? Click <b>Done</b> to create the sequence now");
+    wxString second;
+    switch (WizardDoneMakes()) {
+    case WizardDone::NoAudio:
+        icon = "problem";
+        first = _("The audio file could not be read.");
+        second = _("Choose another one on the Info / Media tab.");
+        break;
+    case WizardDone::NoAudioFile:
+        icon = "problem";
+        first = _("A musical sequence needs an audio file.");
+        second = _("Choose one on the Info / Media tab.");
+        break;
+    case WizardDone::WrongDuration:
+        icon = "problem";
+        first = _("Enter a duration of at least 0.05 seconds.");
+        second = _("Use a point for decimals, such as 45.5.");
+        break;
+    case WizardDone::ShorterThanFrame:
+        icon = "problem";
+        first = _("The sequence is shorter than one frame.");
+        second = _wizardDuration == nullptr ? _("Choose a higher frame rate.")
+                                            : wxString::Format(_("Enter at least %s s, or choose a higher frame rate."), SequencerDialogs::WizardSecondsText(xml_file->GetFrameMS()));
+        break;
+    case WizardDone::NoModels:
+        second = wxString::Format(_("with %s fps."), frameRate);
+        break;
+    case WizardDone::AllModels:
+        second = wxString::Format(_("with %s fps and all models."), frameRate);
+        break;
+    case WizardDone::View:
+        second = wxString::Format(_("with %s fps and the view \"%s\"."), frameRate,
+                                  wxControl::Ellipsize(selected_view, wxInfoDC(Panel_Wizard), wxELLIPSIZE_END, width - FromDIP(20), wxELLIPSIZE_FLAGS_NONE));
+        break;
+    }
+
+    _wizardDoneHint->Clear(true);
+    auto* picture = new wxStaticBitmap(Panel_Wizard, wxID_ANY, wxArtProvider::GetBitmapBundle("xlART_wizard_" + icon, wxART_OTHER, wxSize(26, 26)));
+    auto* top = new wxStaticText(Panel_Wizard, wxID_ANY, wxEmptyString);
+    if (icon == "problem") {
+        // A bold font, not bold words: macOS measures those as if they were not bold and cuts off the end.
+        top->SetLabel(first);
+        SetFontAndSize(top, top->GetFont().Bold());
+    } else {
+        top->SetLabelMarkup(first);
+        top->SetMinSize(top->GetBestSize() + wxSize(FromDIP(8), 0)); // the same, but with only one bold word
+    }
+    NameForScreenReaders(top, top->GetLabelText()); // Windows draws bold words itself and reads out nothing
+    auto* bottom = new wxStaticText(Panel_Wizard, wxID_ANY, wxControl::EscapeMnemonics(second));
+    bottom->Wrap(width);
+    auto* text = new wxBoxSizer(wxVERTICAL);
+    text->Add(top);
+    text->Add(bottom);
+    _wizardDoneHint->Add(picture, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
+    _wizardDoneHint->Add(text, 0, wxALIGN_CENTER_VERTICAL);
 }
 
 void SeqSettingsDialog::WizardPage3()
 {
-    BitmapButton_quick_start = nullptr;
-    GridBagSizerWizard->Clear(true);
-    GridBagSizerWizard->Add(0, 0, wxGBPosition(0, 0), wxDefaultSpan, wxEXPAND, 0);
-    GridSizerWizButtons = new wxGridSizer(0, 1, 5, 10);
-    wxStaticText* StaticText_Page3Optional = new wxStaticText(Panel_Wizard, wxID_ANY, _("Select a View:"), wxDefaultPosition, wxDefaultSize, 0, _T(""));
-    wxFont Page3OptionalFont(14,wxFONTFAMILY_DEFAULT,wxFONTSTYLE_NORMAL,wxFONTWEIGHT_BOLD);
-    StaticText_Page3Optional->SetFont(Page3OptionalFont);
-    GridSizerWizButtons->Add(StaticText_Page3Optional, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 0);
-	ModelsChoice = new wxChoice(Panel_Wizard, ID_CHOICE_Models, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_Models"));
-	ModelsChoice->Append(_("All Models"));
-	ModelsChoice->Append(_("Empty"));
-	auto views = xLightsParent->GetViewsManager()->GetViews();
-    for(auto it = views.begin(); it != views.end(); ++it)
-    {
+    wxSizer* page = StartWizardPage(_("View"), _("The view sets which models the new sequence starts with."));
+
+    auto* row = new wxBoxSizer(wxHORIZONTAL);
+    row->Add(new wxStaticText(Panel_Wizard, wxID_ANY, _("Start with:")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
+    ModelsChoice = new wxChoice(Panel_Wizard, wxID_ANY);
+    ModelsChoice->Append(_("All Models"));
+    ModelsChoice->Append(_("Empty"));
+    auto views = xLightsParent->GetViewsManager()->GetViews();
+    for (auto it = views.begin(); it != views.end(); ++it) {
         // dont add the master view
-        if ((*it)->GetName() != "Master View")
-        {
+        if ((*it)->GetName() != "Master View") {
             ModelsChoice->Append((*it)->GetName());
         }
     }
-	ModelsChoice->SetSelection(0);
+    ModelsChoice->SetSelection(0);
     if (selected_view != "All Models") {
         ModelsChoice->SetStringSelection(selected_view);
     }
-	GridSizerWizButtons->Add(ModelsChoice, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-    BitmapButton_quick_start = new FlickerFreeBitmapButton(Panel_Wizard, ID_BITMAPBUTTON_quick_start, quick_start, wxDefaultPosition, wxDefaultSize, wxNO_BORDER, wxDefaultValidator, _T("ID_BITMAPBUTTON_quick_start"));
-    BitmapButton_quick_start->SetBitmapPressed(quick_start_pressed);
-    GridSizerWizButtons->Add(BitmapButton_quick_start, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    ModelsChoiceNext = new wxButton(Panel_Wizard, ID_BUTTON_models_next, _("More Options >>"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_models_next"));
-    GridSizerWizButtons->Add(ModelsChoiceNext, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    wxFont SkipImportFont(16,wxFONTFAMILY_DEFAULT,wxFONTSTYLE_NORMAL,wxFONTWEIGHT_BOLD);
-    ModelsChoiceNext->SetFont(SkipImportFont);
-    GridBagSizerWizard->Add(GridSizerWizButtons, wxGBPosition(1, 0), wxDefaultSpan, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    GridBagSizerWizard->Add(0, 0, wxGBPosition(2, 0), wxDefaultSpan, wxEXPAND, 0);
-    Panel_Wizard->SetSizer(GridBagSizerWizard);
-    Panel_Wizard->Layout();
+    ModelsChoice->Bind(wxEVT_CHOICE, &SeqSettingsDialog::OnViewSelect, this);
+    row->Add(ModelsChoice, 1, wxALIGN_CENTER_VERTICAL);
+    page->Add(row, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(WizardButton::MARGIN));
+    page->AddSpacer(FromDIP(10));
 
-    Connect(ID_BUTTON_models_next,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnButton_ModelsChoiceNext);
-    Connect(ID_BITMAPBUTTON_quick_start,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnBitmapButton_quick_startClick);
-    ModelsChoice->Connect(wxEVT_CHOICE, (wxObjectEventFunction)&SeqSettingsDialog::OnViewSelect, NULL, this);
-
-    StaticText_Info->SetLabelText("This option is used to select which models will populate the master view. \nPress Quick Start to begin sequencing and skip option steps.");
-    StaticText_Info->Show();
+    Button_QuickStart = AddWizardButton(page, "quickstart", _("Quick Start"), _("Create the sequence now"), WIZARD_GREEN);
+    Button_QuickStart->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnButton_QuickStartClick, this);
+    AddWizardButton(page, "more", _("More Options"), _("First import data, edit metadata or add timings"))->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnButton_ModelsChoiceNext, this);
+    FinishWizardPage(Button_QuickStart);
 }
 
 void SeqSettingsDialog::WizardPage4()
 {
-    BitmapButton_quick_start = nullptr;
-    GridBagSizerWizard->Clear(true);
-    GridBagSizerWizard->Add(0, 0, wxGBPosition(0, 0), wxDefaultSpan, wxEXPAND, 0);
-    wxStaticText* StaticText_Page3Optional = new wxStaticText(Panel_Wizard, wxID_ANY, _("Import Data (Optional):"), wxDefaultPosition, wxDefaultSize, 0, _T(""));
-    wxFont Page3OptionalFont(12,wxFONTFAMILY_DEFAULT,wxFONTSTYLE_NORMAL,wxFONTWEIGHT_BOLD);
-    StaticText_Page3Optional->SetFont(Page3OptionalFont);
-    GridSizerWizButtons = new wxGridSizer(0, 2, 5, 10);
-    GridSizerWizButtons->Add(StaticText_Page3Optional, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 0);
-    GridSizerWizButtons->Add(50,1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 0);
-    BitmapButton_lor = new FlickerFreeBitmapButton(Panel_Wizard, ID_BITMAPBUTTON_lor, lightorama, wxDefaultPosition, wxDefaultSize, wxNO_BORDER, wxDefaultValidator, _T("ID_BITMAPBUTTON_lor"));
-    GridSizerWizButtons->Add(BitmapButton_lor, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    BitmapButton_hls = new FlickerFreeBitmapButton(Panel_Wizard, ID_BITMAPBUTTON_hls, hls, wxDefaultPosition, wxDefaultSize, wxNO_BORDER, wxDefaultValidator, _T("ID_BITMAPBUTTON_hls"));
-    GridSizerWizButtons->Add(BitmapButton_hls, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    BitmapButton_xlights = new FlickerFreeBitmapButton(Panel_Wizard, ID_BITMAPBUTTON_xlights, xlights_logo, wxDefaultPosition, wxDefaultSize, wxNO_BORDER, wxDefaultValidator, _T("ID_BITMAPBUTTON_xlights"));
-    GridSizerWizButtons->Add(BitmapButton_xlights, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    BitmapButton_vixen = new FlickerFreeBitmapButton(Panel_Wizard, ID_BITMAPBUTTON_vixen, vixen, wxDefaultPosition, wxDefaultSize, wxNO_BORDER, wxDefaultValidator, _T("ID_BITMAPBUTTON_vixen"));
-    GridSizerWizButtons->Add(BitmapButton_vixen, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    BitmapButton_gled = new FlickerFreeBitmapButton(Panel_Wizard, ID_BITMAPBUTTON_gled, glediator, wxDefaultPosition, wxDefaultSize, wxNO_BORDER, wxDefaultValidator, _T("ID_BITMAPBUTTON_gled"));
-    GridSizerWizButtons->Add(BitmapButton_gled, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    BitmapButton_lynx = new FlickerFreeBitmapButton(Panel_Wizard, ID_BITMAPBUTTON_lynx, lynx, wxDefaultPosition, wxDefaultSize, wxNO_BORDER, wxDefaultValidator, _T("ID_BITMAPBUTTON_lynx"));
-    GridSizerWizButtons->Add(BitmapButton_lynx, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    GridSizerWizButtons->Add(185,30,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    Button_SkipImport = new wxButton(Panel_Wizard, ID_BUTTON_skip_import, _("Skip >>"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_skip_import"));
-    GridSizerWizButtons->Add(Button_SkipImport, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    wxFont SkipImportFont(16,wxFONTFAMILY_DEFAULT,wxFONTSTYLE_NORMAL,wxFONTWEIGHT_BOLD);
-    Button_SkipImport->SetFont(SkipImportFont);
-    GridBagSizerWizard->Add(GridSizerWizButtons, wxGBPosition(1, 0), wxDefaultSpan, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    GridBagSizerWizard->Add(0, 0, wxGBPosition(2, 0), wxDefaultSpan, wxEXPAND, 0);
-    Panel_Wizard->SetSizer(GridBagSizerWizard);
-    Panel_Wizard->Layout();
-    Connect(ID_BITMAPBUTTON_lor,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnBitmapButton_lorClick);
-    Connect(ID_BITMAPBUTTON_vixen,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnBitmapButton_vixenClick);
-    Connect(ID_BITMAPBUTTON_gled,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnBitmapButton_gledClick);
-    Connect(ID_BITMAPBUTTON_hls,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnBitmapButton_hlsClick);
-    Connect(ID_BITMAPBUTTON_lynx,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnBitmapButton_lynxClick);
-    Connect(ID_BITMAPBUTTON_xlights,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnBitmapButton_xlightsClick);
-    Connect(ID_BUTTON_skip_import,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnButton_skip_importClick);
-    StaticText_Info->Hide();
+    wxSizer* page = StartWizardPage(_("Import data"), _("Optional. Adds an imported sequence as a data layer."));
+
+    auto* programs = new wxGridSizer(2, FromDIP(wxSize(8, 8)));
+    auto addProgram = [&](const wxString& art, const wxString& name, void (SeqSettingsDialog::*handler)(wxCommandEvent&)) {
+        auto* button = new wxBitmapButton(Panel_Wizard, wxID_ANY, wxArtProvider::GetBitmapBundle(art, wxART_BUTTON));
+        NameForScreenReaders(button, name);
+        button->SetToolTip(name);
+        button->Bind(wxEVT_BUTTON, handler, this);
+        programs->Add(button, 0, wxEXPAND);
+    };
+    addProgram("xlART_lightorama", "Light-O-Rama", &SeqSettingsDialog::OnBitmapButton_lorClick);
+    addProgram("xlART_hls", "HLS", &SeqSettingsDialog::OnBitmapButton_hlsClick);
+    addProgram("xlART_xlights_logo", "xLights", &SeqSettingsDialog::OnBitmapButton_xlightsClick);
+    addProgram("xlART_vixen", "Vixen", &SeqSettingsDialog::OnBitmapButton_vixenClick);
+    addProgram("xlART_glediator", "Glediator", &SeqSettingsDialog::OnBitmapButton_gledClick);
+    addProgram("xlART_lynx", "Lynx Conductor", &SeqSettingsDialog::OnBitmapButton_lynxClick);
+    page->Add(programs, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(WizardButton::MARGIN));
+    page->AddSpacer(FromDIP(10));
+
+    auto* skip = AddWizardButton(page, "skip", _("Skip"), _("Go on without importing"));
+    skip->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnButton_skip_importClick, this);
+    FinishWizardPage(skip);
 }
 
 void SeqSettingsDialog::WizardPage5()
 {
-    BitmapButton_quick_start = nullptr;
-    GridBagSizerWizard->Clear(true);
-    GridBagSizerWizard->Add(0, 0, wxGBPosition(0, 0), wxDefaultSpan, wxEXPAND, 0);
-    wxStaticText* StaticText_Page3Optional = new wxStaticText(Panel_Wizard, wxID_ANY, _("Other Optional Tasks:"), wxDefaultPosition, wxDefaultSize, 0, _T(""));
-    wxFont Page3OptionalFont(12,wxFONTFAMILY_DEFAULT,wxFONTSTYLE_NORMAL,wxFONTWEIGHT_BOLD);
-    StaticText_Page3Optional->SetFont(Page3OptionalFont);
-    GridSizerWizButtons = new wxGridSizer(0, 2, 5, 10);
-    GridSizerWizButtons->Add(StaticText_Page3Optional, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 0);
-    GridSizerWizButtons->Add(50,1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 0);
-    Button_EditMetadata = new wxButton(Panel_Wizard, ID_BUTTON_edit_metadata, _("Edit Metadata"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_edit_metadata"));
-    GridSizerWizButtons->Add(Button_EditMetadata, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    GridSizerWizButtons->Add(30,1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 0);
-    Button_ImportTimings = new wxButton(Panel_Wizard, ID_BUTTON_import_timings, _("Import Timings"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_import_timings"));
-    GridSizerWizButtons->Add(Button_ImportTimings, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    GridSizerWizButtons->Add(30,1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 0);
-    GridSizerWizButtons->Add(30,1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 0);
-    GridSizerWizButtons->Add(30,1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 0);
-    GridSizerWizButtons->Add(30,1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 0);
-    Button_WizardDone = new wxButton(Panel_Wizard, ID_BUTTON_wizard_done, _("Done >>"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_wizard_done"));
-    GridSizerWizButtons->Add(Button_WizardDone, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    wxFont LargerFont(16,wxFONTFAMILY_DEFAULT,wxFONTSTYLE_NORMAL,wxFONTWEIGHT_BOLD);
-    Button_EditMetadata->SetFont(LargerFont);
-    Button_ImportTimings->SetFont(LargerFont);
-    Button_WizardDone->SetFont(LargerFont);
-    GridBagSizerWizard->Add(GridSizerWizButtons, wxGBPosition(1, 0), wxDefaultSpan, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    GridBagSizerWizard->Add(0, 0, wxGBPosition(2, 0), wxDefaultSpan, wxEXPAND, 0);
-    Panel_Wizard->SetSizer(GridBagSizerWizard);
-    Panel_Wizard->Layout();
-    Connect(ID_BUTTON_edit_metadata,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnButton_EditMetadataClick);
-    Connect(ID_BUTTON_import_timings,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnButton_ImportTimingsClick);
-    Connect(ID_BUTTON_wizard_done,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&SeqSettingsDialog::OnButton_Button_WizardDoneClick);
+    wxSizer* page = StartWizardPage(_("Other tasks"), _("Optional. You can also do these later in Sequence Settings."));
+    AddWizardButton(page, "metadata", _("Edit Metadata"), _("Song, artist, author and more"))->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnButton_EditMetadataClick, this);
+    AddWizardButton(page, "timings", _("Import Timings"), _("Add timing tracks"))->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnButton_ImportTimingsClick, this);
+    Button_WizardDone = AddWizardButton(page, "done", _("Done"), _("Create the sequence"), WIZARD_GREEN);
+    Button_WizardDone->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnButton_Button_WizardDoneClick, this);
+    FinishWizardPage(Button_WizardDone);
 }
 
 void SeqSettingsDialog::AddTimingCell(const wxString& name)
@@ -1089,6 +1388,30 @@ void SeqSettingsDialog::OnNotebook_Seq_SettingsPageChanged(wxBookCtrlEvent& even
         return; // from a notebook inside one of the pages
     }
     SetHash();
+    if (wizard_active) {
+        ValidateWindow();
+    }
+    if (_wizardMainButton) {
+        // Not a button on a page that is hidden
+        (event.GetSelection() == 0 ? _wizardMainButton.get() : Button_Close)->SetDefault();
+        // Later: the notebook still has to show the page. The tabs keep the focus while the arrow keys walk through them.
+        CallAfter([this] {
+            if (_wizardMainButton && _wizardMainButton->IsShownOnScreen() && _wizardMainButton->IsThisEnabled() && !Notebook_Seq_Settings->HasFocus()) {
+                _wizardMainButton->SetFocus();
+            }
+        });
+    }
+    if (_wizardDoneHint != nullptr && event.GetSelection() == 0) {
+        // The other tabs can change the type, the audio file and the length
+        if ((_wizardDuration != nullptr) == (xml_file->GetSequenceType() == "Media")) {
+            WizardPage2();
+        } else {
+            if (_wizardDuration != nullptr) {
+                _wizardDuration->ChangeValue(TextCtrl_Xml_Seq_Duration->GetValue());
+            }
+            RefreshWizardDoneHint();
+        }
+    }
     // Expand the media tree groups when the Media tab becomes visible.  We can't
     // do this during Populate() because GTK's FindNode() asserts if Expand() is
     // called before the widget is shown on screen.
@@ -1179,8 +1502,7 @@ void SeqSettingsDialog::SetTimingDisplay(const wxString& timing)
 {
     int ms = wxAtoi(timing);
     if (ms > 0) {
-        int fps = 1000 / ms;
-        TextCtrl_SeqTiming->SetValue(wxString::Format("%s / %d fps", timing, fps));
+        TextCtrl_SeqTiming->SetValue(wxString::Format("%s / %s fps", timing, SequencerDialogs::FramesPerSecondText(ms)));
     } else {
         TextCtrl_SeqTiming->SetValue(timing);
     }
@@ -1189,17 +1511,22 @@ void SeqSettingsDialog::SetTimingDisplay(const wxString& timing)
 bool SeqSettingsDialog::UpdateSequenceTiming()
 {
     double duration = wxAtof(TextCtrl_Xml_Seq_Duration->GetValue());
-    if (duration < 0.05) duration = 0.05;
+    // The length of audio is not typed and stays as it is
+    if (duration < 0.05 && xml_file->GetSequenceType() != "Media") duration = 0.05;
 
     bool cont = true;
-    if ((long)(duration * 1000.0) != xml_file->GetSequenceDurationMS()) {
+    if (std::lround(duration * 1000.0) != xml_file->GetSequenceDurationMS()) {
         if (duration > 3600) {
             if (wxMessageBox("Are you sure you want a sequence longer than an hour. This will consume a large amount of memory and is likely to crash xLights.", "Excessively long sequence detected.", wxYES_NO, this) == wxNO) {
                 cont = false;
             }
         }
         if (cont) {
-            xml_file->SetSequenceDuration(TextCtrl_Xml_Seq_Duration->GetValue());
+            if (wizard_active) {
+                xml_file->SetSequenceDuration(duration);
+            } else {
+                xml_file->SetSequenceDuration(TextCtrl_Xml_Seq_Duration->GetValue());
+            }
             xLightsParent->UpdateSequenceLength();
             xLightsParent->SetSequenceEnd(xml_file->GetSequenceDurationMS());
         }
@@ -2028,30 +2355,25 @@ void SeqSettingsDialog::MediaChooser()
     }
 }
 
-void SeqSettingsDialog::OnBitmapButton_Wiz_MusicClick(wxCommandEvent& event)
+void SeqSettingsDialog::OnWizardMusicClick(wxCommandEvent& event)
 {
+    const std::string typeBefore = xml_file->GetSequenceType();
     Choice_Xml_Seq_Type->SetSelection(0);
     xml_file->SetSequenceType("Media");
     ProcessSequenceType();
-    BitmapButton_Wiz_Music->Hide();
-    BitmapButton_Wiz_Anim->Hide();
-    BitmapButton_Wiz_Effect->Hide();
     CheckBox_Overwrite_Tags->SetValue(true);
     MediaChooser();
-    if (TextCtrl_Xml_Media_File->GetValue().empty()) {
-        // Cancelled: stay on the choice of what to make.
-        BitmapButton_Wiz_Music->Show();
-        BitmapButton_Wiz_Anim->Show();
-        BitmapButton_Wiz_Effect->Show();
-        Panel_Wizard->Layout();
-        ValidateWindow();
+    if (xml_file->GetMediaFile().empty()) {
+        // Cancelled: stay on the choice of what to make, and Done still makes what it did before.
+        Choice_Xml_Seq_Type->SetSelection(Choice_Xml_Seq_Type->FindString(typeBefore));
+        xml_file->SetSequenceType(typeBefore);
+        ProcessSequenceType();
         return;
     }
     WizardPage2();
-    ValidateWindow();
 }
 
-void SeqSettingsDialog::OnBitmapButton_Wiz_AnimClick(wxCommandEvent& event)
+void SeqSettingsDialog::OnWizardAnimationClick(wxCommandEvent& event)
 {
     Choice_Xml_Seq_Type->SetSelection(1);
     xLightsParent->ReleaseAudio(xml_file->GetMedia());
@@ -2062,10 +2384,9 @@ void SeqSettingsDialog::OnBitmapButton_Wiz_AnimClick(wxCommandEvent& event)
     xLightsParent->SetSequenceEnd(xml_file->GetSequenceDurationMS());
     ProcessSequenceType();
     WizardPage2();
-    ValidateWindow();
 }
 
-void SeqSettingsDialog::OnBitmapButton_Wiz_EffectClick(wxCommandEvent& event)
+void SeqSettingsDialog::OnWizardEffectClick(wxCommandEvent& event)
 {
     Choice_Xml_Seq_Type->SetSelection(Choice_Xml_Seq_Type->FindString("Effect"));
     xLightsParent->ReleaseAudio(xml_file->GetMedia());
@@ -2075,22 +2396,10 @@ void SeqSettingsDialog::OnBitmapButton_Wiz_EffectClick(wxCommandEvent& event)
     xml_file->SetSequenceDuration(defaultDur);
     xLightsParent->SetSequenceEnd(xml_file->GetSequenceDurationMS());
     ProcessSequenceType();
-    selected_view = "Empty";
     WizardPage2();
-    ValidateWindow();
 }
 
-void SeqSettingsDialog::OnBitmapButton_25msClick(wxCommandEvent& event)
-{
-    ChooseWizardTiming(25);
-}
-
-void SeqSettingsDialog::OnBitmapButton_50msClick(wxCommandEvent& event)
-{
-    ChooseWizardTiming(50);
-}
-
-void SeqSettingsDialog::OnBitmapButton_CustomClick(wxCommandEvent& event)
+void SeqSettingsDialog::OnWizardCustomTimingClick(wxCommandEvent& event)
 {
     CustomTimingDialog dialog(this);
     if (const int ms = GetDefaultSeqTimingMS(); ms > 0) {
@@ -2104,12 +2413,21 @@ void SeqSettingsDialog::OnBitmapButton_CustomClick(wxCommandEvent& event)
     ChooseWizardTiming(dialog.GetValue());
 }
 
-void SeqSettingsDialog::OnButton_DefaultTimingClick(wxCommandEvent& event)
+void SeqSettingsDialog::ChooseWizardTiming(int ms)
 {
-    ChooseWizardTiming(GetDefaultSeqTimingMS());
+    if (_wizardDuration != nullptr && !UpdateSequenceTiming()) {
+        return;
+    }
+    SetWizardTiming(ms);
+    if (!Button_Close->IsThisEnabled()) {
+        // Shorter than one frame: stay here, the line below the frame rates says it
+        RefreshWizardDoneHint();
+        return;
+    }
+    AdvanceAfterTiming();
 }
 
-void SeqSettingsDialog::ChooseWizardTiming(int ms)
+void SeqSettingsDialog::SetWizardTiming(int ms)
 {
     const std::string timing = std::to_string(ms) + " ms";
     xml_file->SetSequenceTiming(timing);
@@ -2117,7 +2435,7 @@ void SeqSettingsDialog::ChooseWizardTiming(int ms)
         xml_file->GetMedia()->SetFrameInterval(ms);
     }
     SetTimingDisplay(timing);
-    AdvanceAfterTiming();
+    ValidateWindow();
 }
 
 void SeqSettingsDialog::AdvanceAfterTiming()
@@ -2177,7 +2495,7 @@ void SeqSettingsDialog::OnBitmapButton_xlightsClick(wxCommandEvent& event)
     Notebook_Seq_Settings->SetSelection(0);
 }
 
-void SeqSettingsDialog::OnBitmapButton_quick_startClick(wxCommandEvent& event)
+void SeqSettingsDialog::OnButton_QuickStartClick(wxCommandEvent& event)
 {
     if (UpdateSequenceTiming()) {
         EndModal(wxID_OK);
@@ -2229,6 +2547,16 @@ void SeqSettingsDialog::OnCheckBox1Click(wxCommandEvent& event)
 
 void SeqSettingsDialog::OnButton_ModifyTimingClick(wxCommandEvent& event)
 {
+    if (wizard_active) {
+        // Nothing to save, close or move yet: the sequence is still being made
+        CustomTimingDialog dialog(this);
+        dialog.SetTiming(xml_file->GetFrameMS());
+        if (dialog.ShowModal() == wxID_OK) {
+            SetWizardTiming(dialog.GetValue());
+        }
+        return;
+    }
+
     if (wxMessageBox("Are you sure?  Modifying the timing interval will cause the sequence to be Saved, Closed, then Re-Opened.  Effects will be moved to the nearest interval", "Are you sure?", wxYES_NO | wxCENTER, this) == wxNO)
     {
         return;
@@ -2295,6 +2623,22 @@ void SeqSettingsDialog::ValidateWindow()
     else if (duration > 3600.0) {
         problem = "Longer than an hour: xLights can run out of memory and crash.";
     }
+    bool canChooseRate = ok;
+    if (wizard_active) {
+        using SequencerDialogs::WizardDone;
+        const WizardDone done = WizardDoneMakes();
+        ok = SequencerDialogs::WizardCanCreate(done);
+        canChooseRate = ok || done == WizardDone::ShorterThanFrame;
+        if (done == WizardDone::NoAudioFile) {
+            problem = _("A musical sequence needs an audio file.");
+        } else if (done == WizardDone::NoAudio) {
+            problem = _("The audio file could not be read.");
+        } else if (done == WizardDone::WrongDuration) {
+            problem = _("Enter at least 0.05 seconds, with a point for decimals (45.5).");
+        } else if (done == WizardDone::ShorterThanFrame) {
+            problem = wxString::Format(_("Shorter than one frame (%d ms)."), xml_file->GetFrameMS());
+        }
+    }
     StaticText_DurationProblem->SetLabelText(problem);
     if (StaticText_DurationProblem->IsShown() == problem.empty()) {
         StaticText_DurationProblem->Show(!problem.empty());
@@ -2303,7 +2647,16 @@ void SeqSettingsDialog::ValidateWindow()
 
     if (Button_WizardDone != nullptr) Button_WizardDone->Enable(ok);
     Button_Close->Enable(ok);
-    if (BitmapButton_quick_start != nullptr) BitmapButton_quick_start->Enable(ok);
+    if (Button_QuickStart != nullptr) Button_QuickStart->Enable(ok);
+    if (_wizardDoneHint != nullptr) {
+        // The frame rates lead to the next page or create the sequence. The line below them says what is wrong.
+        // A higher one can make room for a frame.
+        for (wxWindow* window : Panel_Wizard->GetChildren()) {
+            if (dynamic_cast<wxButton*>(window) != nullptr) {
+                window->Enable(canChooseRate);
+            }
+        }
+    }
 }
 
 void SeqSettingsDialog::OnButton_EmailSendClick(wxCommandEvent& event)
