@@ -11,7 +11,8 @@ import UniformTypeIdentifiers
 //      or a configured media folder); Animation / Effect ask for
 //      a duration + frame rate.
 //   3. Save — pick a destination under the show folder. Presents
-//      the system Save window with a suggested filename.
+//      the system Save window with a suggested filename, and asks
+//      before saving outside the show.
 //
 // On completion the view model's `newSequence(...)` call creates
 // the on-disk `.xsq` via the bridge and hands off to the normal
@@ -31,6 +32,8 @@ struct NewSequenceWizardView: View {
     @State private var durationSeconds: Double = 30
     @State private var frameMS: Int = 50
     @State private var showingSavePicker = false
+    /// Picked outside the show folder; waits for the user's answer.
+    @State private var outsideURL: URL? = nil
     @State private var errorMessage: String? = nil
     @State private var isCreating = false
 
@@ -110,6 +113,21 @@ struct NewSequenceWizardView: View {
             } message: {
                 Text(errorMessage ?? "")
             }
+            .alert("Save Outside Show Folder?",
+                   isPresented: Binding(
+                    // Once the Save window has closed.
+                    get: { outsideURL != nil && !showingSavePicker },
+                    set: { if !$0 { outsideURL = nil } }
+                   ),
+                   presenting: outsideURL) { url in
+                Button("Choose Another Place", role: .cancel) {
+                    discard(url)
+                    showSaveWindow()
+                }
+                Button("Save Here") { finishWizard(with: url) }
+            } message: { _ in
+                Text("The sequence will be saved outside the show folder and configured media folders. \(SequencerViewModel.outsideShowWarning)")
+            }
             .fileImporter(isPresented: $pickingMediaFile,
                           allowedContentTypes: [.audio]) { result in
                 if case .success(let url) = result {
@@ -127,7 +145,11 @@ struct NewSequenceWizardView: View {
                 try? FileManager.default.removeItem(at: placeholderURL)
             }) {
                 SaveLocationPicker(file: placeholderURL, directory: showFolderURL) { url in
-                    finishWizard(with: url.path)
+                    if viewModel.isOutsideShow(url.path) {
+                        outsideURL = url
+                    } else {
+                        finishWizard(with: url)
+                    }
                 }
             }
         }
@@ -334,16 +356,27 @@ struct NewSequenceWizardView: View {
         case .content:
             step = .save
         case .save:
-            // The Save window moves an empty placeholder to the location
-            // the user picks; finishWizard then has the bridge build the
-            // sequence there.
-            do {
-                try Data().write(to: placeholderURL)
-                showingSavePicker = true
-            } catch {
-                errorMessage = error.localizedDescription
-            }
+            showSaveWindow()
         }
+    }
+
+    /// The Save window moves an empty placeholder to the location the user
+    /// picks; finishWizard then has the bridge build the sequence there.
+    private func showSaveWindow() {
+        do {
+            try Data().write(to: placeholderURL)
+            showingSavePicker = true
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Takes back the empty placeholder the Save window put at `url`.
+    private func discard(_ url: URL) {
+        if (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize == 0 {
+            try? FileManager.default.removeItem(at: url)
+        }
+        url.stopAccessingSecurityScopedResource()
     }
 
     private var placeholderURL: URL {
@@ -371,7 +404,7 @@ struct NewSequenceWizardView: View {
         }
     }
 
-    private func finishWizard(with path: String) {
+    private func finishWizard(with url: URL) {
         let durationMS: Int
         switch type {
         case .musical:
@@ -390,13 +423,15 @@ struct NewSequenceWizardView: View {
                 mediaPath: mediaPath,
                 durationMS: durationMS,
                 frameMS: frameMS,
-                savePath: path)
+                savePath: url.path)
             switch outcome {
             case .created:
                 dismiss()
             case .busy:
+                discard(url)
                 errorMessage = "Another sequence or the show folder is still loading. Try again when it finishes."
             case .failed:
+                discard(url)
                 errorMessage = "The sequence couldn't be created at the selected location. Check file permissions and try again."
             }
         }
@@ -405,7 +440,8 @@ struct NewSequenceWizardView: View {
 
 /// The system Save window, opened in `directory`. SwiftUI's `.fileExporter`
 /// can't do that: on iPadOS it ignores `.fileDialogDefaultDirectory` and opens
-/// wherever a file was last picked or saved.
+/// wherever a file was last picked or saved. Until something has been saved in
+/// `directory`, iPadOS can still show a folder above it.
 private struct SaveLocationPicker: UIViewControllerRepresentable {
     let file: URL
     let directory: URL?
