@@ -11,7 +11,9 @@
 #include "FontManager.h"
 #include "../../include/xLightsFontImages.h"
 
+#include <algorithm>
 #include <cstdlib>
+#include <cstring>
 
 #define FONT_BITMAP_COLUMNS 8
 #define FONT_BITMAP_ROWS 16
@@ -55,6 +57,72 @@ void xlFont::GatherInfo() {
             index++;
         }
     }
+}
+
+std::vector<std::pair<int, int>> xlFont::GetPixels(const LatinGlyph& glyph) const {
+    std::vector<std::pair<int, int>> res;
+    const int ch = (unsigned char)glyph.base;
+    const int x0 = (ch % FONT_BITMAP_COLUMNS) * (char_width + 1) + 1;
+    const int y0 = (ch / FONT_BITMAP_COLUMNS) * (char_height + 1) + 1;
+    const int width = GetCharWidth(ch);
+    for (int x = 0; x < width; x++) {
+        for (int y = 0; y < char_height; y++) {
+            if (x0 + x < image.GetWidth() && y0 + y < image.GetHeight() &&
+                image.GetRed(x0 + x, y0 + y) == 255 && image.GetGreen(x0 + x, y0 + y) == 255 && image.GetBlue(x0 + x, y0 + y) == 255) {
+                res.emplace_back(x, y);
+            }
+        }
+    }
+    // the letters of the Vertical fonts lie on their side
+    if (glyph.mark == 0 || rotated || res.empty()) {
+        return res;
+    }
+
+    const char* rows = ""; // '/' between rows
+    switch (glyph.mark) {
+    case '`': rows = "#./.#"; break;
+    case '\'': rows = ".#/#."; break;
+    case '^': rows = ".#./#.#"; break;
+    case '"': rows = "#.#"; break;
+    case '~': rows = ".#.#/#.#."; break;
+    case 'o': rows = ".#./#.#/.#."; break;
+    case ',': rows = ".#/#."; break;
+    default: return res;
+    }
+
+    if (glyph.mark != ',' && (glyph.base == 'i' || glyph.base == 'j')) {
+        // the accent takes the place of the dot; the capitals-only fonts have none
+        auto lit = [&res](int row) { return std::any_of(res.begin(), res.end(), [row](const auto& p) { return p.second == row; }); };
+        int row = 0;
+        while (row < char_height && !lit(row)) row++;
+        while (row < char_height && lit(row)) row++;
+        while (row < char_height && !lit(row)) row++;
+        if (row < char_height) {
+            res.erase(std::remove_if(res.begin(), res.end(), [row](const auto& p) { return p.second < row; }), res.end());
+        }
+    }
+
+    int left = char_width, right = 0, top = char_height, bottom = 0;
+    for (const auto& [x, y] : res) {
+        left = std::min(left, x);
+        right = std::max(right, x);
+        top = std::min(top, y);
+        bottom = std::max(bottom, y);
+    }
+    const int scale = char_height >= 15 ? 2 : 1;
+    const char* slash = strchr(rows, '/');
+    const int cols = slash == nullptr ? (int)strlen(rows) : (int)(slash - rows);
+    const int count = ((int)strlen(rows) + 1) / (cols + 1);
+    const int mx = (left + right + 1 - cols * scale) / 2;
+    const int my = glyph.mark == ',' ? bottom + 1 : top - 1 - count * scale;
+    for (int r = 0; r < count * scale; r++) {
+        for (int c = 0; c < cols * scale; c++) {
+            if (rows[(r / scale) * (cols + 1) + c / scale] == '#') {
+                res.emplace_back(mx + c, my + r);
+            }
+        }
+    }
+    return res;
 }
 
 FontManager::FontManager() {
@@ -102,6 +170,7 @@ void FontManager::init() {
             if (dash != std::string::npos) {
                 fonts[i]->SetCapsHeight(std::strtol(names[i].c_str(), nullptr, 10));
             }
+            fonts[i]->SetRotated(names[i].find("Vertical") != std::string::npos);
         }
 
         initialized = true;
@@ -144,9 +213,10 @@ xlFont* FontManager::get_font(const std::string& font_name) {
 int FontManager::get_length(xlFont* font, const std::string& text) {
     if (text.empty()) return 0;
     int length = 0;
-    for (size_t i = 0; i < text.length(); i++) {
-        char ascii = text[i];
-        length += font->GetCharWidth(ascii);
-    }
+    ForEachLatinGlyph(text, [&](const LatinGlyph& g) {
+        if (g.base != 0) {
+            length += font->GetCharWidth(g.base);
+        }
+    });
     return length;
 }

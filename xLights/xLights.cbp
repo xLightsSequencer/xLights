@@ -1869,6 +1869,7 @@
 		<Unit filename="../src-core/utils/ip_utils.h" />
 		<Unit filename="../src-core/utils/nanosvg_xl.h" />
 		<Unit filename="../src-core/utils/string_utils.cpp" />
+		<Unit filename="../src-core/utils/LatinGlyphs.h" />
 		<Unit filename="../src-core/utils/string_utils.h" />
 		<Unit filename="../src-core/utils/ZipUtils.cpp" />
 		<Unit filename="../src-core/utils/ZipUtils.h" />

@@ -1584,7 +1584,10 @@ void TextEffect::RenderXLText(Effect* effect, const SettingsMap& settings, Rende
     int PreOffsetLeft = OffsetLeft;
     int PreOffsetTop = OffsetTop;
 
-    AddMotions(OffsetLeft, OffsetTop, settings, buffer, text.size(), endx, endy, pixelOffsets, PreOffsetLeft, PreOffsetTop, max_line_length, char_width, char_height, vertical, rotate_90, lines.size(), font->GetCapsHeight());
+    int text_length = 0;
+    ForEachLatinGlyph(text, [&text_length](const LatinGlyph&) { text_length++; });
+
+    AddMotions(OffsetLeft, OffsetTop, settings, buffer, text_length, endx, endy, pixelOffsets, PreOffsetLeft, PreOffsetTop, max_line_length, char_width, char_height, vertical, rotate_90, lines.size(), font->GetCapsHeight());
 
     if (rotate_90) {
         OffsetLeft += buffer.BufferWi / 2 - font->GetCapsHeight() / 2;
@@ -1614,7 +1617,12 @@ void TextEffect::RenderXLText(Effect* effect, const SettingsMap& settings, Rende
     if (!lines.empty()) {
         int curPos = 0;
         for (size_t line_idx = 0; line_idx < lines.size(); line_idx++) {
-            const std::string& line = lines[line_idx];
+            std::vector<LatinGlyph> line;
+            ForEachLatinGlyph(lines[line_idx], [&line](const LatinGlyph& g) {
+                if (g.base != 0) {
+                    line.push_back(g);
+                }
+            });
             int line_offset_left = OffsetLeft - line_lengths[line_idx] / 2;
             if (rotate_90 || vertical) {
                 line_offset_left = OffsetLeft;
@@ -1624,13 +1632,13 @@ void TextEffect::RenderXLText(Effect* effect, const SettingsMap& settings, Rende
                 OffsetTop = InitialOffsetTop;
             }
 
-            for (int i = 0; i < (int)line.length(); i++) {
+            for (int i = 0; i < (int)line.size(); i++) {
                 buffer.palette.GetColor(curPos % num_colors, c);
-                if ((perWord && line[i] == ' ' && i + 1 < (int)line.size() && line[i + 1] != ' ') ||
-                    (!perWord && line[i] != ' ')) {
+                if ((perWord && line[i].base == ' ' && i + 1 < (int)line.size() && line[i + 1].base != ' ') ||
+                    (!perWord && line[i].base != ' ')) {
                     curPos++;
                 }
-                char ascii = line[i];
+                char ascii = line[i].base;
                 int x_start_corner = (ascii % 8) * (char_width + 1) + 1;
                 int y_start_corner = (ascii / 8) * (char_height + 1) + 1;
 
@@ -1664,25 +1672,15 @@ void TextEffect::RenderXLText(Effect* effect, const SettingsMap& settings, Rende
                 if (rotate_90 && up) {
                     OffsetTop -= actual_width;
                 }
-                for (int w = 0; w < actual_width; w++) {
-                    int x_pos = x_start_corner + w;
-                    for (int y_pos = y_start_corner; y_pos < y_start_corner + char_height; y_pos++) {
-                        if (x_pos >= 0 && x_pos < image->GetWidth() && y_pos >= 0 && y_pos < image->GetHeight()) {
-                            int red = image->GetRed(x_pos, y_pos);
-                            int green = image->GetGreen(x_pos, y_pos);
-                            int blue = image->GetBlue(x_pos, y_pos);
-                            if (red == 255 && green == 255 && blue == 255) {
-                                if (rotate_90) {
-                                    if (up) {
-                                        buffer.SetPixel(y_pos - y_start_corner + line_offset_left, (buffer.BufferHt - 1) - (actual_width - 1 - x_pos + x_start_corner + OffsetTop), c, false);
-                                    } else {
-                                        buffer.SetPixel(char_height - 1 - y_pos + y_start_corner + line_offset_left, (buffer.BufferHt - 1) - (x_pos - x_start_corner + OffsetTop), c, false);
-                                    }
-                                } else {
-                                    buffer.SetPixel(x_pos - x_start_corner + char_offset_left, buffer.BufferHt - (y_pos - y_start_corner + OffsetTop) - 1, c, false);
-                                }
-                            }
+                for (const auto& [x, y] : font->GetPixels(line[i])) {
+                    if (rotate_90) {
+                        if (up) {
+                            buffer.SetPixel(y + line_offset_left, (buffer.BufferHt - 1) - (actual_width - 1 - x + OffsetTop), c, false);
+                        } else {
+                            buffer.SetPixel(char_height - 1 - y + line_offset_left, (buffer.BufferHt - 1) - (x + OffsetTop), c, false);
                         }
+                    } else {
+                        buffer.SetPixel(x + char_offset_left, buffer.BufferHt - (y + OffsetTop) - 1, c, false);
                     }
                 }
                 if (vertical) {

@@ -2010,6 +2010,7 @@ xcopy /Y /I "$(SolutionDir)..\resources\html\*.*" "$(TargetDir)html\"
     <ClInclude Include="..\src-ui-wx\app-shell\SplashDialog.h" />
     <ClInclude Include="..\src-ui-wx\model\StartChannelDialog.h" />
     <ClInclude Include="..\src-ui-wx\model\StrandNodeNamesDialog.h" />
+    <ClInclude Include="..\src-core\utils\LatinGlyphs.h" />
     <ClInclude Include="..\src-core\utils\string_utils.h" />
     <ClInclude Include="..\src-core\utils\ZipUtils.h" />
     <ClInclude Include="..\src-core\utils\ThreadUtils.h" />

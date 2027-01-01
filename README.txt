@@ -18,6 +18,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          VU Meter effect: the Timing Event types listed lyric tracks, which
                                  they cannot use, so the effect did not react. An effect that
                                  already has one keeps it until you choose another track (#6809)
+    -bug (frenchmakers)          Accented letters: the sequencer grid showed ?? for each one, and the
+                                 xLights fonts of the Text effect left them out. Both now draw them
 
 2026.25  December 30, 2026
 

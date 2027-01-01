@@ -671,6 +671,32 @@ TEST_CASE("Text xLights font reads text from a file the same as typed text", "[e
     CHECK(fromFile == typed);
 }
 
+TEST_CASE("Text xLights fonts draw accented letters", "[effects][drawing]") {
+    Fixture f;
+    auto draw = [&](const std::string& text, const std::string& font) { return f.Render("Text", XL(text, font), kRed, 60, 40, { 0 }); };
+    for (const char* font : { "5-5x5 Thin", "6-6x6 Thin", "7-7x9 Bold", "8-8x8 Thin", "10-12x12 Thin", "12-15x15 Bold" }) {
+        INFO(font);
+        Frames e = draw("e", font);
+        for (const char* text : { "\xC3\xA9", "\xC3\xA8", "\xC3\xAA", "\xC3\xAB", "e\xCC\x81" }) {
+            Frames marked = draw(text, font);
+            CHECK(marked.lit(0) > e.lit(0));
+            CHECK(marked.box(0).maxY > e.box(0).maxY);
+            CHECK(marked.box(0).minY == e.box(0).minY);
+        }
+        Frames c = draw("c", font);
+        Frames cedilla = draw("\xC3\xA7", font);
+        CHECK(cedilla.box(0).minY < c.box(0).minY);
+        CHECK(cedilla.box(0).maxY == c.box(0).maxY);
+
+        CHECK(draw("c\xC5\x93ur", font) == draw("coeur", font));
+        CHECK(draw("l\xE2\x80\x99" "air", font) == draw("l'air", font));
+        // no glyph for it: left out, like before
+        CHECK(draw("a\xF0\x9F\x8E\x84" "b", font) == draw("ab", font));
+    }
+    // these letters lie on their side, so they are drawn without the accent
+    CHECK(draw("\xC3\xA9", "8-8x8 Thin Vertical") == draw("e", "8-8x8 Thin Vertical"));
+}
+
 TEST_CASE("Text xLights font shows the current lyric phrase or word", "[effects][drawing]") {
     Fixture f;
     f.AddTiming("Lyrics", { { { "AB", 0, 500 }, { "CD", 500, 1000 } }, { { "X", 0, 1000 } } });
