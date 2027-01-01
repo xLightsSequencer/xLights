@@ -238,6 +238,15 @@ namespace
 
         static constexpr int MARGIN = 4; // room for the frame of the keyboard focus
 
+#ifdef __WXMSW__
+        // For Enter, Windows looks up the default button by its id. It does not find one that wx gave a negative id
+        // (wxID_ANY), and then sends the command even when the button is switched off.
+        bool MSWCommand(WXUINT param, WXWORD id) override
+        {
+            return IsEnabled() && wxBitmapButton::MSWCommand(param, id);
+        }
+#endif
+
     protected:
         wxSize DoGetBestSize() const override
         {
@@ -1181,7 +1190,7 @@ void SeqSettingsDialog::OnWizardDurationText(wxCommandEvent& event)
 SequencerDialogs::WizardDone SeqSettingsDialog::WizardDoneMakes() const
 {
     return SequencerDialogs::WhatWizardDoneMakes(xml_file->GetSequenceType(), ToStdString(TextCtrl_Xml_Seq_Duration->GetValue()),
-                                                 xml_file->GetFrameMS(), !TextCtrl_Xml_Media_File->GetValue().empty(), selected_view);
+                                                 xml_file->GetFrameMS(), !xml_file->GetMediaFile().empty(), selected_view);
 }
 
 void SeqSettingsDialog::RefreshWizardDoneHint()
@@ -1208,8 +1217,8 @@ void SeqSettingsDialog::FillWizardDoneHint()
         break;
     case WizardDone::NoAudioFile:
         icon = "problem";
-        first = _("The sequence has no length yet.");
-        second = _("Choose an audio file on the Info / Media tab.");
+        first = _("A musical sequence needs an audio file.");
+        second = _("Choose one on the Info / Media tab.");
         break;
     case WizardDone::WrongDuration:
         icon = "problem";
@@ -1382,6 +1391,12 @@ void SeqSettingsDialog::OnNotebook_Seq_SettingsPageChanged(wxBookCtrlEvent& even
     if (_wizardMainButton) {
         // Not a button on a page that is hidden
         (event.GetSelection() == 0 ? _wizardMainButton.get() : Button_Close)->SetDefault();
+        // Later: the notebook still has to show the page. The tabs keep the focus while the arrow keys walk through them.
+        CallAfter([this] {
+            if (_wizardMainButton && _wizardMainButton->IsShownOnScreen() && _wizardMainButton->IsThisEnabled() && !Notebook_Seq_Settings->HasFocus()) {
+                _wizardMainButton->SetFocus();
+            }
+        });
     }
     if (_wizardDoneHint != nullptr && event.GetSelection() == 0) {
         // The other tabs can change the type, the audio file and the length
@@ -2338,14 +2353,17 @@ void SeqSettingsDialog::MediaChooser()
 
 void SeqSettingsDialog::OnWizardMusicClick(wxCommandEvent& event)
 {
+    const std::string typeBefore = xml_file->GetSequenceType();
     Choice_Xml_Seq_Type->SetSelection(0);
     xml_file->SetSequenceType("Media");
     ProcessSequenceType();
     CheckBox_Overwrite_Tags->SetValue(true);
     MediaChooser();
-    if (TextCtrl_Xml_Media_File->GetValue().empty()) {
-        // Cancelled: stay on the choice of what to make.
-        ValidateWindow();
+    if (xml_file->GetMediaFile().empty()) {
+        // Cancelled: stay on the choice of what to make, and Done still makes what it did before.
+        Choice_Xml_Seq_Type->SetSelection(Choice_Xml_Seq_Type->FindString(typeBefore));
+        xml_file->SetSequenceType(typeBefore);
+        ProcessSequenceType();
         return;
     }
     WizardPage2();
@@ -2592,7 +2610,11 @@ void SeqSettingsDialog::ValidateWindow()
         const WizardDone done = WizardDoneMakes();
         ok = SequencerDialogs::WizardCanCreate(done);
         canChooseRate = ok || done == WizardDone::ShorterThanFrame;
-        if (done == WizardDone::WrongDuration) {
+        if (done == WizardDone::NoAudioFile) {
+            problem = _("A musical sequence needs an audio file.");
+        } else if (done == WizardDone::NoAudio) {
+            problem = _("The audio file could not be read.");
+        } else if (done == WizardDone::WrongDuration) {
             problem = _("Enter at least 0.05 seconds, with a point for decimals (45.5).");
         } else if (done == WizardDone::ShorterThanFrame) {
             problem = wxString::Format(_("Shorter than one frame (%d ms)."), xml_file->GetFrameMS());

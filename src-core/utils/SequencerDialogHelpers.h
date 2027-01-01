@@ -107,9 +107,12 @@ namespace SequencerDialogs {
     inline WizardDone WhatWizardDoneMakes(const std::string& type, const std::string& duration, int frameMS, bool hasAudioFile, const std::string& view) {
         const double seconds = std::strtod(duration.c_str(), nullptr);
         if (type == "Media") {
-            // Not typed: the length of the audio
+            // Not typed: the length of the audio. Without a file it is still that of the type before.
+            if (!hasAudioFile) {
+                return WizardDone::NoAudioFile;
+            }
             if (seconds <= 0) {
-                return hasAudioFile ? WizardDone::NoAudio : WizardDone::NoAudioFile;
+                return WizardDone::NoAudio;
             }
         } else if (!WizardTakesDuration(duration)) {
             return WizardDone::WrongDuration;

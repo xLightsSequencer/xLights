@@ -24,8 +24,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  showed 30 fps, now 30.3 fps
     -bug (ryanbuzzanca)          New sequence wizard: with Master View as the Default View in
                                  Preferences, a new sequence had no models. Now it has all of them
-    -bug (ryanbuzzanca)          New sequence wizard: an audio file that can't be read, or a length
-                                 under one frame, could make a sequence that can't be saved
+    -bug (ryanbuzzanca)          New sequence wizard: without readable audio, or with less than one
+                                 frame, it could make a sequence that can't be saved
     -enh (ryanbuzzanca)          iPad - New sequence wizard: the desktop's pictures, and any frame
                                  interval from 10 to 1000 ms, also for a musical sequence
     -bug (ryanbuzzanca)          iPad - A new musical sequence was always 30 seconds long. Now it is

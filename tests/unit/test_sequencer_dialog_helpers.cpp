@@ -89,6 +89,8 @@ TEST_CASE("New sequence wizard says what Done makes", "[sequencer_dialogs]") {
 TEST_CASE("New sequence wizard says why Done is off", "[sequencer_dialogs]") {
     CHECK(WhatWizardDoneMakes("Media", "0.000", 50, true, "All Models") == WizardDone::NoAudio);
     CHECK(WhatWizardDoneMakes("Media", "0.000", 50, false, "All Models") == WizardDone::NoAudioFile);
+    // An animation that is made musical keeps its length until there is an audio file.
+    CHECK(WhatWizardDoneMakes("Media", "30.000", 50, false, "All Models") == WizardDone::NoAudioFile);
     for (const char* type : { "Animation", "Effect" }) {
         CAPTURE(type);
         // The path of the audio stays in its field when the type is changed.
