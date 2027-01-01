@@ -11,36 +11,18 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2027.01  January ??, 2027
-    -enh (cybercop23)            Faces: a node range face can now have a default outline state ("State as outline"),
-                                 which new Faces effects turn on automatically
-    -enh (cybercop23)            MCP/automation: setFace takes stateOutline, getFaces reports it, and a Faces effect added
-                                 without its own outline settings takes it
-    -change (cybercop23)         Faces effect: a model with no face lights nothing, instead of some random pixels
-    -change (cybercop23)         Opening a show saved by a different xLights version no longer marks the layout unsaved
-
-    -bug (ryanbuzzanca)          iPad - Undo after applying an effect preset left the preset's
-                                 effects on top of the restored effect, and undo after deleting a
-                                 locked effect, which stays, added a second one
-    -change (ryanbuzzanca)       iPad - Applying an effect preset leaves selected effects that are
-                                 locked as they are, and adds the preset's effects unlocked
-    -bug (ryanbuzzanca)          iPad - Undo of Promote Node Effects and similar edits left an
-                                 effect behind if its delete or row move had been undone before
-    -bug (ryanbuzzanca)          iPad - Redo of such an edit did nothing if an earlier delete,
-                                 move or setting change had been undone too
-    -bug (ryanbuzzanca)          iPad - Undo of such an edit did nothing after a save
-    -bug (ryanbuzzanca)          Circles effect: Bubbles drifted to the left, some of them downward,
-                                 and now rise. Existing effects look as before, with the new option
-                                 Pre v2027.01 Bubbles ticked
-    -bug (ryanbuzzanca)          Effect symbols of a sequence saved by an older version were not
-                                 brought up to date, so some linked effects (such as Fire) could
-                                 look different after saving and reopening it
-    -change (ryanbuzzanca)       iPad - Randomize Settings leaves the check boxes alone that the
-                                 desktop also leaves alone, such as Pre v2027.01 Bubbles
-    -bug (ryanbuzzanca)          iPad - Effect Presets saved with an older version were not brought
-                                 up to date when applied, so some looked different than on the
-                                 desktop
-    -bug (ryanbuzzanca)          Preview pictures of Effect Presets saved with an older version
-                                 could look different than the effect they give
+    -bug (derwin12)              Automation: runScript runs Python scripts. It treated every file as Lua,
+                                 so a .py file failed
+    -bug (getjboards)            Value Curve: Flip gave the wrong levels on a slider that does not start at 0, such as
+                                 X-axis Center, and changed the hold length of Ramp Up/Down Hold
+    -bug (ryanbuzzanca)          iPad - The selection jumped to an effect of another model when rows
+                                 above it came or went (a timing track, a layer, a collapsed model,
+                                 another view), so Trash and edits hit the wrong effect
+    -bug (ryanbuzzanca)          iPad - The sequencer did not follow elements shown or hidden in
+                                 Display Elements
+    -bug (ryanbuzzanca)          VU Meter effect: the Timing Event types listed lyric tracks, which
+                                 they cannot use, so the effect did not react. An effect that
+                                 already has one keeps it until you choose another track (#6809)
 
 2026.25  December 30, 2026
 

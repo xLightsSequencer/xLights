@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -178,6 +179,12 @@ struct DisplayElementsSheet: View {
         }
         .onDisappear {
             model.detach()
+        }
+        // The document's rows changed under the sequencer. Debounced because
+        // some bulk changes post once per element.
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("XLViewsChanged"))
+            .debounce(for: .milliseconds(50), scheduler: DispatchQueue.main)) { _ in
+            if viewModel.isSequenceLoaded { viewModel.reloadRows() }
         }
         .onChange(of: model.views) { _, newViews in
             // If our selection fell off the end (e.g. user deleted the

@@ -118,6 +118,20 @@ public:
     std::list<Effect*> GetElementLayerEffects(std::string elementName, int layer);
     bool IsValidEffect(Effect* e) const;
     bool IsValidElement(Element* e) const;
+    // Where an effect was shown when it was selected.
+    struct EffectPlace {
+        SeqObjectId uid = kNoSeqObjectId;
+        int row = -1;
+        int index = -1;
+        int nestDepth = -1;
+    };
+    // Finds effects again by id after the visible rows changed: one place for
+    // each entry of `places`, with row and index -1 when the effect is gone or
+    // not shown. An effect can be on several rows (a member of an expanded
+    // group); the row with the same nest depth wins, then the nearest one.
+    // `layerForRow` is the caller's rule for which layer a row shows.
+    std::vector<EffectPlace> FindEffectPlaces(const std::vector<EffectPlace>& places,
+                                              const std::function<EffectLayer*(int)>& layerForRow);
     size_t GetHiddenTimingCount() const;
     void HideAllTimingTracks(bool hide);
     bool GetHideUnusedSubmodels() const { return mHideUnusedSubmodels; }

@@ -9,6 +9,7 @@
  **************************************************************/
 
 #include <cassert>
+#include <cstdlib>
 #include <limits>
 
 #include <algorithm>
@@ -216,6 +217,51 @@ EffectLayer* SequenceElements::GetEffectLayer(const Row_Information_Struct *s) c
         }
         return me->GetNodeLayer(s->nodeIndex);
     }
+}
+
+std::vector<SequenceElements::EffectPlace> SequenceElements::FindEffectPlaces(
+    const std::vector<EffectPlace>& places, const std::function<EffectLayer*(int)>& layerForRow) {
+    std::vector<EffectPlace> found(places.size());
+    std::unordered_map<SeqObjectId, std::vector<size_t>> moved;
+    const int rows = GetRowInformationSize();
+    for (size_t p = 0; p < places.size(); ++p) {
+        const EffectPlace& was = places[p];
+        found[p].uid = was.uid;
+        if (was.uid == kNoSeqObjectId) continue;
+        if (was.row >= 0 && was.row < rows && GetRowInformation(was.row)->nestDepth == was.nestDepth) {
+            EffectLayer* layer = layerForRow(was.row);
+            if (layer != nullptr && was.index >= 0 && was.index < layer->GetEffectCount() &&
+                layer->GetEffect(was.index)->GetUid() == was.uid) {
+                found[p] = was;
+                continue;
+            }
+        }
+        moved[was.uid].push_back(p);
+    }
+    if (moved.empty()) return found;
+
+    for (int r = 0; r < rows; ++r) {
+        EffectLayer* layer = layerForRow(r);
+        if (layer == nullptr) continue;
+        const int depth = GetRowInformation(r)->nestDepth;
+        for (int i = 0; i < layer->GetEffectCount(); ++i) {
+            auto it = moved.find(layer->GetEffect(i)->GetUid());
+            if (it == moved.end()) continue;
+            for (size_t p : it->second) {
+                const EffectPlace& was = places[p];
+                EffectPlace& best = found[p];
+                const auto rank = [&was](int row, int nestDepth) {
+                    return std::make_pair(nestDepth != was.nestDepth, std::abs(row - was.row));
+                };
+                if (best.row < 0 || rank(r, depth) < rank(best.row, best.nestDepth)) {
+                    best.row = r;
+                    best.index = i;
+                    best.nestDepth = depth;
+                }
+            }
+        }
+    }
+    return found;
 }
 
 EffectLayer* SequenceElements::GetEffectLayer(int row) {
