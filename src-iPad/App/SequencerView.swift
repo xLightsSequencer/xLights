@@ -448,18 +448,53 @@ struct SequencerView: View {
     // MARK: - Toolbar
 
     @State private var showingUnsavedPrompt = false
-    /// Position-slider drag state. While dragging we hold the scrub
-    /// value locally so live playback `playPositionMS` updates don't
-    /// fight the user's thumb; on release we commit a final seek.
-    @State private var isDraggingPosition = false
-    @State private var positionDragMS: Double = 0
     @State private var showingRevertPrompt = false
     /// Tracks whether the scene fills the device screen. When true,
     /// no Stage Manager / Slide Over close-pill is overlaying the
     /// top-left corner so the toolbar can hug the leading edge.
     @State private var sceneIsFullScreen: Bool = true
+    @State private var showingVolume = false
+
+    /// What the toolbar leaves out when the window is too narrow for
+    /// everything, least used first. Each case adds to the one before it;
+    /// what is left out is in the More menu.
+    private enum ToolbarSize: CaseIterable, Comparable {
+        case full
+        /// Settings, 10 second jumps, replay; the volume slider opens from
+        /// the speaker button.
+        case medium
+        case noName
+        case noPositionSlider
+        case noPaneToggles
+        /// Save, play, render, undo and redo stay.
+        case minimal
+    }
 
     private var toolbar: some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach(ToolbarSize.allCases, id: \.self) { toolbarRow($0) }
+        }
+        // Always as wide as the window: a wider toolbar would widen the
+        // stack and push everything below it to the side.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        // F-1: iPadOS 26 Stage Manager / Slide Over renders a
+        // close/-/fullscreen pill (~75pt wide) at the window's
+        // top-left as an overlay — it's NOT reported via safe-area
+        // insets. `safeAreaPadding` is a no-op here, so hard-code
+        // the clearance only when the pill is actually present.
+        // `WindowingModeProbe` reports whether the scene fills the
+        // device screen; in fullscreen the toolbar hugs the leading
+        // edge, in windowed modes it clears the pill.
+        .padding(.leading, sceneIsFullScreen ? 0 : 80)
+        .background(.bar)
+        // As wide as the toolbar, so that it reports again when the window
+        // gets another size.
+        .background(WindowingModeProbe(isFullScreen: $sceneIsFullScreen))
+    }
+
+    private func toolbarRow(_ size: ToolbarSize) -> some View {
         HStack(spacing: 12) {
             Button(action: {
                 // Prompt if the user has unsaved edits; otherwise
@@ -520,105 +555,34 @@ struct SequencerView: View {
             }
             .disabled(!viewModel.isSequenceLoaded)
 
-            // Sequence Settings (E-3) — gear icon.
-            Button {
-                viewModel.showingSequenceSettings = true
-            } label: {
-                Image(systemName: "gearshape")
-            }
-            .disabled(!viewModel.isSequenceLoaded)
+            if size < .medium { settingsButton }
 
             Divider().frame(height: 24)
 
             // Playback controls — always shown, works with or without audio.
             // Rewind-to-start / back-10s / play-pause / forward-10s layout
             // mirrors desktop `HousePreviewPanel`'s transport strip.
-            Button(action: { viewModel.seekTo(ms: 0) }) {
-                Image(systemName: "backward.end.fill")
-            }
-            Button(action: { viewModel.seekTo(ms: max(0, viewModel.playPositionMS - 10_000)) }) {
-                Image(systemName: "gobackward.10")
-            }
-            Button(action: { viewModel.stop() }) {
-                Image(systemName: "stop.fill")
-            }
+            if size < .minimal { rewindButton }
+            if size < .medium { back10Button }
+            if size < .minimal { stopButton }
             Button(action: { viewModel.togglePlayPause() }) {
                 Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
             }
-            Button(action: {
-                viewModel.seekTo(ms: min(viewModel.sequenceDurationMS,
-                                         viewModel.playPositionMS + 10_000))
-            }) {
-                Image(systemName: "goforward.10")
+            if size < .medium {
+                forward10Button
+                replayButton
             }
 
-            // Replay Section (desktop ID_AUITOOLBAR_REPLAY_SECTION):
-            // loops the selected time range via the existing loop-region
-            // plumbing. Enabled only when a selection exists.
-            Button(action: { viewModel.replaySection() }) {
-                Image(systemName: "repeat")
-            }
-            .disabled(!viewModel.hasReplaySectionSelection)
-            .help("Replay selected section (loop)")
-
-            // Position / seek slider (desktop HousePreview SliderPosition):
-            // coarse one-gesture scrub across the whole sequence. While
-            // dragging we hold the value locally so live playback updates
-            // don't fight the thumb, scrub-seek for audible feedback, and
-            // commit a final seek on release. Shown only when a sequence
-            // is open.
-            if viewModel.isSequenceLoaded, viewModel.sequenceDurationMS > 0 {
-                Slider(
-                    value: Binding(
-                        get: {
-                            isDraggingPosition
-                                ? positionDragMS
-                                : Double(viewModel.playPositionMS)
-                        },
-                        set: { positionDragMS = $0 }
-                    ),
-                    in: 0...Double(viewModel.sequenceDurationMS),
-                    onEditingChanged: { editing in
-                        if editing {
-                            isDraggingPosition = true
-                            positionDragMS = Double(viewModel.playPositionMS)
-                        } else {
-                            viewModel.seekTo(ms: Int(positionDragMS))
-                            isDraggingPosition = false
-                        }
-                    }
-                )
-                .frame(width: 120)
-                .onChange(of: positionDragMS) { _, newValue in
-                    if isDraggingPosition {
-                        viewModel.scrubSeekTo(ms: Int(newValue))
-                    }
-                }
-                .help("Seek position")
+            // Shown only when a sequence is open.
+            if size < .noPositionSlider,
+               viewModel.isSequenceLoaded, viewModel.sequenceDurationMS > 0 {
+                PositionSlider()
             }
 
             Divider().frame(height: 24)
 
-            // Output to lights toggle — desktop's lightbulb. Yellow tint
-            // when on so the active output state is hard to miss; a tap
-            // while off that returns an error (no controllers, network
-            // unreachable) routes through `outputAlertMessage` because
-            // a silently-failing icon would just confuse testers.
-            Button(action: {
-                if let err = viewModel.toggleOutput() {
-                    outputAlertMessage = err
-                }
-            }) {
-                if viewModel.isOutputting {
-                    Image(systemName: "lightbulb.fill")
-                        .foregroundStyle(Color.yellow)
-                } else {
-                    Image(systemName: "lightbulb")
-                }
-            }
-            .help(viewModel.isOutputting
-                  ? "Stop output to lights"
-                  : "Output to lights")
+            // Stays in sight while the lights are on.
+            if size < .minimal || viewModel.isOutputting { outputButton }
 
             // Play position + duration already appear under the
             // view picker (SequencerGridV2View.topLeftCorner). The
@@ -669,17 +633,9 @@ struct SequencerView: View {
                 viewModel.showingRenderProgress = true
             }
 
-            if viewModel.collab.isVisible {
+            if viewModel.collab.isVisible, size < .minimal {
                 Divider().frame(height: 24)
-                Button {
-                    viewModel.collab.sheetMode = viewModel.collab.role == .client ? .join : .host
-                    viewModel.collab.showingSheet = true
-                } label: {
-                    Image(systemName: viewModel.collab.inSession ? "person.2.fill" : "person.2")
-                }
-                .disabled(!viewModel.isSequenceLoaded)
-                .help("Collaborate")
-                .accessibilityLabel("Collaborate")
+                collaborateButton
                 if viewModel.collab.role != .none && viewModel.collab.state != .idle {
                     CollabStatusChip()
                 }
@@ -687,12 +643,18 @@ struct SequencerView: View {
 
             Spacer()
 
-            Text(viewModel.sequenceName ?? "")
-                .font(.headline)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            if size < .noName {
+                Text(viewModel.sequenceName ?? "")
+                    .font(.headline)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    // Room for a readable part of a long name, however
+                    // long it is; it gets what the buttons leave free.
+                    .frame(idealWidth: 70)
+                    .layoutPriority(1)
 
-            Spacer()
+                Spacer()
+            }
 
             // Undo / Redo — shortcuts live in the F-4 `.commands`
             // block (XLightsCommands.swift); these toolbar buttons
@@ -707,67 +669,224 @@ struct SequencerView: View {
             }
             .disabled(!viewModel.undoManager.canRedo)
 
-
-            Divider().frame(height: 24)
-
-            // Inspector toggle
-            Button(action: { viewModel.showInspector.toggle() }) {
-                Image(systemName: "sidebar.trailing")
+            if size < .noPaneToggles {
+                Divider().frame(height: 24)
+                inspectorButton
+                Divider().frame(height: 24)
+                previewButton
             }
 
-            Divider().frame(height: 24)
-
-            // Preview toggle — house icon stands in for the preview
-            // panes; filled = panes shown, outline = hidden.
-            Button(action: { viewModel.togglePreview() }) {
-                Image(systemName: viewModel.showPreview ? "house.fill" : "house")
-            }
-            .help(viewModel.showPreview ? "Hide Preview" : "Show Preview")
-
-            Divider().frame(height: 24)
-
-            // Zoom — shares state with pinch-to-zoom on the grid.
-            // Keyboard shortcuts for zoom live in the F-4 `.commands`
-            // block, reading the timeline via `@FocusedValue`.
-            HStack(spacing: 4) {
-                Button(action: {
-                    timeline.zoom(to: timeline.pixelsPerMS / 1.5)
-                }) {
-                    Image(systemName: "minus.magnifyingglass")
-                }
-                Button(action: {
-                    timeline.zoom(to: timeline.pixelsPerMS * 1.5)
-                }) {
-                    Image(systemName: "plus.magnifyingglass")
+            if size < .minimal {
+                Divider().frame(height: 24)
+                HStack(spacing: 4) {
+                    zoomOutButton
+                    zoomInButton
                 }
             }
 
-            if viewModel.hasAudio {
-                Image(systemName: "speaker.fill")
-                    .foregroundStyle(.secondary)
-                Slider(value: Binding(
-                    get: { Double(viewModel.volume) },
-                    set: { viewModel.setVolume(Int($0)) }
-                ), in: 0...100)
-                .frame(width: 80)
+            if viewModel.hasAudio, size < .minimal {
+                if size < .medium {
+                    Image(systemName: "speaker.fill")
+                        .foregroundStyle(.secondary)
+                    volumeSlider.frame(width: 80)
+                } else {
+                    volumeButton
+                        .popover(isPresented: $showingVolume, arrowEdge: .top) { volumePopover }
+                }
+            }
+
+            if size >= .medium {
+                moreMenu(size)
+                    .popover(isPresented: size == .minimal ? $showingVolume : .constant(false),
+                             arrowEdge: .top) {
+                        volumePopover
+                    }
             }
         }
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        // F-1: iPadOS 26 Stage Manager / Slide Over renders a
-        // close/-/fullscreen pill (~75pt wide) at the window's
-        // top-left as an overlay — it's NOT reported via safe-area
-        // insets. `safeAreaPadding` is a no-op here, so hard-code
-        // the clearance only when the pill is actually present.
-        // `WindowingModeProbe` reports whether the scene fills the
-        // device screen; in fullscreen the toolbar hugs the leading
-        // edge, in windowed modes it clears the pill.
-        .padding(.leading, sceneIsFullScreen ? 0 : 80)
-        .background(.bar)
-        .background(
-            WindowingModeProbe(isFullScreen: $sceneIsFullScreen)
-                .frame(width: 0, height: 0)
-        )
+        .labelStyle(.iconOnly)
+    }
+
+    /// Everything that `toolbarRow` leaves out at this size.
+    private func moreMenu(_ size: ToolbarSize) -> some View {
+        Menu {
+            Section(viewModel.sequenceName ?? "") {
+                settingsButton
+            }
+            Section {
+                if size == .minimal {
+                    rewindButton
+                    stopButton
+                }
+                back10Button
+                forward10Button
+                replayButton
+            }
+            if size >= .noPaneToggles {
+                Section {
+                    inspectorButton
+                    previewButton
+                }
+            }
+            if size == .minimal {
+                Section {
+                    zoomOutButton
+                    zoomInButton
+                }
+                .menuActionDismissBehavior(.disabled)
+                Section {
+                    outputButton
+                    if viewModel.hasAudio { volumeButton }
+                    if viewModel.collab.isVisible { collaborateButton }
+                }
+            }
+        } label: {
+            Label("More", systemImage: "ellipsis.circle")
+        }
+    }
+
+    // Buttons that are in the toolbar or, when it is narrow, in its More menu.
+
+    // Sequence Settings (E-3)
+    private var settingsButton: some View {
+        Button {
+            viewModel.showingSequenceSettings = true
+        } label: {
+            Label("Sequence Settings…", systemImage: "gearshape")
+        }
+        .disabled(!viewModel.isSequenceLoaded)
+    }
+
+    private var rewindButton: some View {
+        Button { viewModel.seekTo(ms: 0) } label: {
+            Label("Rewind to Start", systemImage: "backward.end.fill")
+        }
+    }
+
+    private var back10Button: some View {
+        Button { viewModel.seekTo(ms: max(0, viewModel.playPositionMS - 10_000)) } label: {
+            Label("Back 10 Seconds", systemImage: "gobackward.10")
+        }
+    }
+
+    private var stopButton: some View {
+        Button { viewModel.stop() } label: {
+            Label("Stop", systemImage: "stop.fill")
+        }
+    }
+
+    private var forward10Button: some View {
+        Button {
+            viewModel.seekTo(ms: min(viewModel.sequenceDurationMS,
+                                     viewModel.playPositionMS + 10_000))
+        } label: {
+            Label("Forward 10 Seconds", systemImage: "goforward.10")
+        }
+    }
+
+    // Replay Section (desktop ID_AUITOOLBAR_REPLAY_SECTION):
+    // loops the selected time range via the existing loop-region
+    // plumbing. Enabled only when a selection exists.
+    private var replayButton: some View {
+        Button { viewModel.replaySection() } label: {
+            Label("Replay Section", systemImage: "repeat")
+        }
+        .disabled(!viewModel.hasReplaySectionSelection)
+        .help("Replay selected section (loop)")
+    }
+
+    // Output to lights toggle — desktop's lightbulb. Yellow tint
+    // when on so the active output state is hard to miss; a tap
+    // while off that returns an error (no controllers, network
+    // unreachable) routes through `outputAlertMessage` because
+    // a silently-failing icon would just confuse testers.
+    private var outputButton: some View {
+        Button {
+            if let err = viewModel.toggleOutput() {
+                outputAlertMessage = err
+            }
+        } label: {
+            if viewModel.isOutputting {
+                Label("Stop Output to Lights", systemImage: "lightbulb.fill")
+                    .foregroundStyle(Color.yellow)
+            } else {
+                Label("Output to Lights", systemImage: "lightbulb")
+            }
+        }
+        .help(viewModel.isOutputting
+              ? "Stop output to lights"
+              : "Output to lights")
+    }
+
+    private var collaborateButton: some View {
+        Button {
+            viewModel.collab.sheetMode = viewModel.collab.role == .client ? .join : .host
+            viewModel.collab.showingSheet = true
+        } label: {
+            Label("Collaborate", systemImage: viewModel.collab.inSession ? "person.2.fill" : "person.2")
+        }
+        .disabled(!viewModel.isSequenceLoaded)
+        .help("Collaborate")
+    }
+
+    private var inspectorButton: some View {
+        Button { viewModel.showInspector.toggle() } label: {
+            Label(viewModel.showInspector ? "Hide Inspector" : "Show Inspector",
+                  systemImage: "sidebar.trailing")
+        }
+    }
+
+    // House icon stands in for the preview panes; filled = panes
+    // shown, outline = hidden.
+    private var previewButton: some View {
+        Button { viewModel.togglePreview() } label: {
+            Label(viewModel.showPreview ? "Hide Preview" : "Show Preview",
+                  systemImage: viewModel.showPreview ? "house.fill" : "house")
+        }
+        .help(viewModel.showPreview ? "Hide Preview" : "Show Preview")
+    }
+
+    // Zoom — shares state with pinch-to-zoom on the grid.
+    // Keyboard shortcuts for zoom live in the F-4 `.commands`
+    // block, reading the timeline via `@FocusedValue`.
+    private var zoomOutButton: some View {
+        Button { timeline.zoom(to: timeline.pixelsPerMS / 1.5) } label: {
+            Label("Zoom Out", systemImage: "minus.magnifyingglass")
+        }
+    }
+
+    private var zoomInButton: some View {
+        Button { timeline.zoom(to: timeline.pixelsPerMS * 1.5) } label: {
+            Label("Zoom In", systemImage: "plus.magnifyingglass")
+        }
+    }
+
+    private var volumeButton: some View {
+        Button { showingVolume = true } label: {
+            Label("Volume", systemImage: "speaker.wave.2")
+        }
+    }
+
+    private var volumeSlider: some View {
+        Slider(value: Binding(
+            get: { Double(viewModel.volume) },
+            set: { viewModel.setVolume(Int($0)) }
+        ), in: 0...100) {
+            Text("Volume")
+        }
+    }
+
+    private var volumePopover: some View {
+        HStack {
+            Image(systemName: "speaker.fill")
+            volumeSlider.frame(width: 200)
+            Image(systemName: "speaker.wave.3.fill")
+        }
+        .foregroundStyle(.secondary)
+        .padding()
+        .presentationCompactAdaptation(.popover)
+        // Gone with its button when the window gets another size: don't
+        // open it again when the button comes back.
+        .onDisappear { showingVolume = false }
     }
 
     // MARK: - Preview band (F-2 / F-3)
@@ -859,6 +978,46 @@ struct SequencerView: View {
                 if !newValue { viewModel.showInspector = false }
             }
         )
+    }
+}
+
+/// Position / seek slider of the toolbar (desktop HousePreview
+/// SliderPosition): coarse one-gesture scrub across the whole sequence.
+/// A view of its own because it follows `playPositionMS`: read in
+/// `SequencerView`, that rebuilds the whole toolbar on every frame while
+/// playing, and a busy iPad then misses taps in an open menu.
+private struct PositionSlider: View {
+    @Environment(SequencerViewModel.self) var viewModel
+    /// While dragging we hold the scrub value locally so live playback
+    /// `playPositionMS` updates don't fight the user's thumb, scrub-seek
+    /// for audible feedback, and commit a final seek on release.
+    @State private var isDragging = false
+    @State private var dragMS: Double = 0
+
+    var body: some View {
+        Slider(
+            value: Binding(
+                get: { isDragging ? dragMS : Double(viewModel.playPositionMS) },
+                set: { dragMS = $0 }
+            ),
+            in: 0...Double(viewModel.sequenceDurationMS),
+            onEditingChanged: { editing in
+                if editing {
+                    isDragging = true
+                    dragMS = Double(viewModel.playPositionMS)
+                } else {
+                    viewModel.seekTo(ms: Int(dragMS))
+                    isDragging = false
+                }
+            }
+        )
+        .frame(width: 120)
+        .onChange(of: dragMS) { _, newValue in
+            if isDragging {
+                viewModel.scrubSeekTo(ms: Int(newValue))
+            }
+        }
+        .help("Seek position")
     }
 }
 
