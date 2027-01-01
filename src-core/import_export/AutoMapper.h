@@ -51,6 +51,10 @@ bool MatchRegex(const std::string& target, const std::string& candidate,
                 const std::string& pattern, const std::string& replacement,
                 const std::list<std::string>& aliases);
 
+// Whether a source may go on a top-level destination, or with wholeRow false
+// on a part of it. Empty allows everything.
+using AllowFn = std::function<bool(const std::string& model, const std::string& source, bool wholeRow)>;
+
 // Run one auto-map pass over the destination tree.
 //
 // `roots` lists the top-level destination nodes (the desktop's
@@ -71,7 +75,8 @@ void Run(const std::vector<ImportMappingNode*>& roots,
          const std::string& extra1, const std::string& extra2,
          const std::string& mg,
          bool selectOnly,
-         const std::unordered_set<const ImportMappingNode*>& selectedTargets);
+         const std::unordered_set<const ImportMappingNode*>& selectedTargets,
+         const AllowFn& allow = {});
 
 // Called once after all Run() passes complete. For destination models that
 // didn't get a direct mapping, attempts to map their unmapped submodels in
@@ -85,6 +90,7 @@ void RunSubModelFallback(const std::vector<ImportMappingNode*>& roots,
                          const std::vector<AvailableSource>& available,
                          RenderContext& renderContext,
                          bool selectOnly,
-                         const std::unordered_set<const ImportMappingNode*>& selectedTargets);
+                         const std::unordered_set<const ImportMappingNode*>& selectedTargets,
+                         const AllowFn& allow = {});
 
 } // namespace AutoMapper
