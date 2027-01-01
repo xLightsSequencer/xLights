@@ -3209,6 +3209,8 @@ class SequencerViewModel {
     }
 
     func stop() {
+        // On the desktop too, Stop ends the preview loop of the selected effect.
+        stopScrub()
         playbackStopAtMS = nil
         if hasAudio {
             document.audioStop()

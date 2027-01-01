@@ -25,8 +25,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          VU Meter effect: the Timing Event types listed lyric tracks, which
                                  they cannot use, so the effect did not react. An effect that
                                  already has one keeps it until you choose another track (#6809)
-    -enh (ryanbuzzanca)          Windows: rendering is faster with many short video clips on several
-                                 models at once
+    -bug (ryanbuzzanca)          iPad - Stop ends the preview loop of a selected effect
     -bug (ryanbuzzanca)          The log could show a user name and password that were part of a web
                                  or controller address
     -enh (AGFazio)               Import Effects: moving heads sequenced with DMX effects can be converted to Moving Head
