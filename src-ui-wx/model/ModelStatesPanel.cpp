@@ -2038,7 +2038,8 @@ void ModelStatesPanel::RenameState()
     auto const index = NameChoice->GetSelection();
     if (index == -1)
         return;
-    auto const& currentName = NameChoice->GetString(index);
+    // a copy: the entry is deleted from the choice below
+    auto const currentName = NameChoice->GetString(index);
     wxTextEntryDialog dlg(this, "Rename State", "Enter new name for state definition", currentName);
     if (dlg.ShowModal() == wxID_OK) {
         std::string n = Model::SafeModelName(dlg.GetValue().ToStdString(), true);
@@ -2049,6 +2050,9 @@ void ModelStatesPanel::RenameState()
             auto state = std::move(stateData[currentName]);
             stateData[n] = std::move(state);
             stateData.erase(currentName);
+            if (_renameCallback) {
+                _renameCallback(currentName.ToStdString(), n);
+            }
 
             NameChoice->SetSelection(index);
             NameChoice->SetStringSelection(NameChoice->GetString(index));

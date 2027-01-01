@@ -9545,7 +9545,7 @@ void xLightsFrame::OnCommandPalette(wxCommandEvent& event)
             std::string palette;
             std::string effectSettings = GetEffectTextFromWindows(palette);
 
-            Effect* ef = mainSequencer->PanelEffectGrid->Paste(
+            Effect* ef = mainSequencer->PanelEffectGrid->PasteNewEffect(
                 effectName + "\t" + effectSettings + "\t" + palette + "\n",
                 xlights_version_string);
             if (ef != nullptr) {

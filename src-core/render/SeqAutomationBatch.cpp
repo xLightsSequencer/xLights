@@ -18,6 +18,7 @@
 #include "UndoManager.h"
 #include "xLightsShowContext.h"
 #include "../effects/EffectManager.h"
+#include "../effects/FacesEffect.h"
 
 #include <algorithm>
 #include <limits>
@@ -373,6 +374,11 @@ private:
         if (eff == nullptr) {
             DropAddedLayers(target, layersBefore);
             return OpError{ 409, "The effect could not be added (overlap, bad times or unknown effect type)." };
+        }
+        // As in the sequencer, unless the caller said what outline it wants.
+        const SettingsMap& given = std::as_const(*eff).GetSettings();
+        if (given.FindValue("E_CHECKBOX_Faces_Outline") == nullptr && given.FindValue("E_CHOICE_Faces_UseState") == nullptr) {
+            FacesEffect::ApplyStateOutline(_b.exec, eff, _b.host.Show().AllModels[target.row->GetModelName()]);
         }
         _b.cache[eff->GetUid()] = eff;
         if (!p.ref.empty()) _b.refs[p.ref] = eff->GetUid();
@@ -758,7 +764,9 @@ const char* kEditEffectsDescription =
     "Times are milliseconds and snap to the frame grid. With atomic:true (default) any failure changes nothing. "
     "A look several models share goes once on their group's row, not on each model. A setting key the effect doesn't have is stored "
     "without an error and does nothing. Setting keys, ranges and choices: listEffectTypes, then describeEffect {name} for the effect and for the Buffer, Color "
-    "(palette keys) and Blending panels.";
+    "(palette keys) and Blending panels. An added Faces effect whose face has a stateOutline (see getFaces) gets "
+    "Show outline and Use State as outline filled in, unless the op's settings give E_CHECKBOX_Faces_Outline or "
+    "E_CHOICE_Faces_UseState.";
 
 const char* kEditEffectsSchema = R"({
   "type": "object",

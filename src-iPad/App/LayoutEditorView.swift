@@ -10582,6 +10582,8 @@ private struct FaceStateEditorSheet: View {
                     entryName: name,
                     suggestedKeys: payload.kind.suggestedAttributeKeys,
                     canAddStates: payload.kind == .states,
+                    outlineStates: payload.kind == .faces
+                        ? (document?.outlineStates(forModel: payload.modelName) ?? []) : [],
                     document: payload.kind == .dimming ? nil : document,
                     modelName: payload.modelName,
                     attributes: Binding(
@@ -10626,6 +10628,8 @@ private struct FaceStateEntryDetailView: View {
     let entryName: String
     let suggestedKeys: [String]
     let canAddStates: Bool
+    /// Faces only: states a node-range face can take as its outline.
+    let outlineStates: [String]
     let document: XLSequenceDocument?
     let modelName: String
     @Binding var attributes: [String: String]
@@ -10679,6 +10683,22 @@ private struct FaceStateEntryDetailView: View {
                     Text("Add state")
                 } footer: {
                     Text("Adds the next free number, such as s001, for the nodes, and s001-Name for the name. A name can't have spaces or punctuation other than - _ / \\ | #.")
+                }
+            }
+            if attributes["Type"] == "NodeRange" && !outlineStates.isEmpty {
+                Section {
+                    Picker("State as outline", selection: Binding(
+                        get: {
+                            let saved = attributes["StateOutline"] ?? ""
+                            return outlineStates.contains(saved) ? saved : ""
+                        },
+                        set: { attributes["StateOutline"] = $0.isEmpty ? nil : $0 }
+                    )) {
+                        Text("None").tag("")
+                        ForEach(outlineStates, id: \.self) { Text($0).tag($0) }
+                    }
+                } footer: {
+                    Text("Used by Faces effects you place from now on. Effects already in sequences don't change.")
                 }
             }
             Section("Add attribute") {

@@ -18,6 +18,7 @@
 // ShowMergeApply, which matches submodels by layout id.
 
 #include "SeqAutomationInternal.h"
+#include "../effects/FacesEffect.h"
 
 #include <algorithm>
 #include <cctype>
@@ -297,6 +298,7 @@ std::string RowsOutsideSession(ISeqAutomationHost& host, const std::vector<Eleme
 struct Use {
     Element* row;
     Effect* effect;
+    const char* key; // the setting holding the name
 };
 std::vector<Use> DefinitionUses(ISeqAutomationHost& host, const std::string& model, const std::vector<std::string>& effectNames, const char* key, const std::string& value) {
     std::vector<Use> out;
@@ -307,7 +309,7 @@ std::vector<Use> DefinitionUses(ISeqAutomationHost& host, const std::string& mod
         for (int k = 0; layer != nullptr && k < layer->GetEffectCount(); ++k) {
             Effect* e = layer->GetEffect(k);
             const bool named = std::find(effectNames.begin(), effectNames.end(), e->GetEffectName()) != effectNames.end();
-            if (named && e->GetSettings().Get(key, "") == value) out.push_back({ row, e });
+            if (named && e->GetSettings().Get(key, "") == value) out.push_back({ row, e, key });
         }
     };
     for (size_t j = 0; j < me->GetEffectLayerCount(); ++j) scan(me, me->GetEffectLayer(j));
@@ -632,6 +634,8 @@ nlohmann::json FaceToJson(pugi::xml_node f) {
             j["customColors"] = std::string(a.value()) == "1";
         } else if (k == "ImagePlacement") {
             j["imagePlacement"] = a.value();
+        } else if (k == FacesEffect::STATE_OUTLINE_KEY) {
+            j["stateOutline"] = a.value();
         } else if (type == "Matrix" && Contains(images, k)) {
             imgs[k] = a.value();
         } else if (type != "Matrix" && Contains(parts, k)) {
@@ -659,7 +663,7 @@ bool ExtraAllowed(const std::string& k, bool states, std::string& why) {
         why = "'" + k + "' isn't a valid attribute name";
         return false;
     }
-    if (k == "Name" || k == "Type" || k == "CustomColors" || k == "ImagePlacement" || LayoutRecords::IsBookkeepingAttribute(k)) {
+    if (k == "Name" || k == "Type" || k == "CustomColors" || k == "ImagePlacement" || k == FacesEffect::STATE_OUTLINE_KEY || LayoutRecords::IsBookkeepingAttribute(k)) {
         why = "'" + k + "' is set by its own argument";
         return false;
     }
@@ -684,6 +688,7 @@ SeqAutomationResult PrepareFace(ISeqAutomationHost& host, const nlohmann::json& 
     const std::string name = StringOr(args, "name", "", err);
     const std::string type = StringOr(args, "type", "", err);
     const std::string placement = StringOr(args, "imagePlacement", "", err);
+    const std::string stateOutline = StringOr(args, "stateOutline", "", err);
     auto custom = GetBool(args, "customColors", err);
     if (!err.empty()) return BadArgs(err);
     std::string why;
@@ -707,6 +712,7 @@ SeqAutomationResult PrepareFace(ISeqAutomationHost& host, const nlohmann::json& 
         if (!images.empty()) return BadArgs("Only a Matrix face has 'images'.");
         if (!placement.empty()) return BadArgs("Only a Matrix face has 'imagePlacement'.");
     }
+    if (!stateOutline.empty() && type != "NodeRange") return BadArgs("Only a NodeRange face has a 'stateOutline'.");
     const auto imageKeys = MatrixImageKeys();
     std::vector<std::pair<std::string, std::string>> imageValues;
     for (auto& [k, v] : images.items()) {
@@ -753,6 +759,15 @@ SeqAutomationResult PrepareFace(ISeqAutomationHost& host, const nlohmann::json& 
             }
             if (!value.empty()) nodeValues.emplace_back(k, value);
         }
+        if (!stateOutline.empty()) {
+            const auto state = model->GetStateInfo().find(stateOutline);
+            if (state == model->GetStateInfo().end()) {
+                return BadArgs("'" + modelName + "' has no state named '" + stateOutline + "'; add it with setState first. Nothing was changed.");
+            }
+            if (!FacesEffect::IsOutlineState(state->second)) {
+                return BadArgs("The state '" + stateOutline + "' can't be an outline: it must be a NodeRange state with customColors on. Nothing was changed.");
+            }
+        }
         pugi::xml_node f = ChildNamed(rec, "faceInfo", "Name", name);
         const bool created = !f;
         if (created) {
@@ -769,6 +784,7 @@ SeqAutomationResult PrepareFace(ISeqAutomationHost& host, const nlohmann::json& 
         for (const auto& [k, v] : imageValues) {
             if (!v.empty()) LayoutRecords::SetAttribute(f, k.c_str(), v);
         }
+        if (!stateOutline.empty()) LayoutRecords::SetAttribute(f, FacesEffect::STATE_OUTLINE_KEY, stateOutline);
         if (type == "Matrix") LayoutRecords::SetAttribute(f, "ImagePlacement", placement.empty() ? std::string("Scaled") : placement);
         for (auto& [k, v] : extra.items()) LayoutRecords::SetAttribute(f, k.c_str(), *ScalarToString(v));
         nlohmann::json body;
@@ -971,6 +987,29 @@ struct DefinitionKind {
 const DefinitionKind kFace{ "faceInfo", "face", { "Faces", "CoroFaces" }, "E_CHOICE_Faces_FaceDefinition" };
 const DefinitionKind kState{ "stateInfo", "state", { "State" }, "E_CHOICE_State_StateDefinition" };
 
+// The effects naming a face or state. A state is also named by Faces effects
+// that use it as their outline.
+std::vector<Use> UsesOf(ISeqAutomationHost& host, const std::string& model, const DefinitionKind& kind, const std::string& name) {
+    auto uses = DefinitionUses(host, model, kind.effects, kind.setting, name);
+    if (std::string_view(kind.tag) == "stateInfo") {
+        const auto outlines = DefinitionUses(host, model, kFace.effects, "E_CHOICE_Faces_UseState", name);
+        uses.insert(uses.end(), outlines.begin(), outlines.end());
+    }
+    return uses;
+}
+
+// Faces naming the state as their outline follow a rename; "" removes the name.
+void SetFaceStateOutlines(pugi::xml_node rec, const std::string& from, const std::string& to) {
+    for (pugi::xml_node f : rec.children("faceInfo")) {
+        if (from != f.attribute("StateOutline").as_string()) continue;
+        if (to.empty()) {
+            f.remove_attribute("StateOutline");
+        } else {
+            LayoutRecords::SetAttribute(f, "StateOutline", to);
+        }
+    }
+}
+
 SeqAutomationResult DeleteDefinition(ISeqAutomationHost& host, const nlohmann::json& args, const DefinitionKind& kind) {
     std::string err;
     const std::string modelName = StringOr(args, "model", "", err);
@@ -978,7 +1017,7 @@ SeqAutomationResult DeleteDefinition(ISeqAutomationHost& host, const nlohmann::j
     const bool force = BoolOr(args, "force", false, err);
     if (!err.empty()) return BadArgs(err);
     if (name.empty()) return BadArgs(std::string("'name' is required: the ") + kind.noun + " to delete.");
-    const auto uses = DefinitionUses(host, modelName, kind.effects, kind.setting, name);
+    const auto uses = UsesOf(host, modelName, kind, name);
     if (!uses.empty() && !force) {
         SeqAutomationResult refusal = Refused(std::to_string(uses.size()) + " effect(s) in the open sequence use the " + kind.noun + " '" + name +
                                               "'. Nothing was deleted. Pass force:true to delete it anyway (those effects then show nothing until changed).");
@@ -992,6 +1031,9 @@ SeqAutomationResult DeleteDefinition(ISeqAutomationHost& host, const nlohmann::j
         pugi::xml_node d = ChildNamed(rec, kind.tag, "Name", name);
         if (!d) return NotFound("'" + modelName + "' has no " + kind.noun + " named '" + name + "'.");
         rec.remove_child(d);
+        if (std::string_view(kind.tag) == "stateInfo") {
+            SetFaceStateOutlines(rec, name, "");
+        }
         nlohmann::json body;
         body["model"] = modelName;
         body["deleted"] = name;
@@ -1013,7 +1055,7 @@ SeqAutomationResult RenameDefinition(ISeqAutomationHost& host, const nlohmann::j
     if (from == to) return BadArgs("'from' and 'to' are the same name.");
     std::string why;
     if (!ValidChildName(to, why)) return BadArgs("'" + to + "' can't be a " + kind.noun + " name: " + why + ".");
-    const auto uses = DefinitionUses(host, modelName, kind.effects, kind.setting, from);
+    const auto uses = UsesOf(host, modelName, kind, from);
     if (std::string refusal = RowsOutsideSession(host, RowsOf(uses), "Renaming the " + std::string(kind.noun) + " '" + from + "' changes the effects that use it"); !refusal.empty()) {
         return Refused(refusal);
     }
@@ -1026,10 +1068,13 @@ SeqAutomationResult RenameDefinition(ISeqAutomationHost& host, const nlohmann::j
         if (!d) return NotFound("'" + modelName + "' has no " + kind.noun + " named '" + from + "'.");
         if (ChildNamed(rec, kind.tag, "Name", to)) return Refused("'" + modelName + "' already has a " + kind.noun + " named '" + to + "'. Nothing was changed.");
         LayoutRecords::SetAttribute(d, "Name", to);
+        if (std::string_view(kind.tag) == "stateInfo") {
+            SetFaceStateOutlines(rec, from, to);
+        }
         if (!uses.empty()) {
             auto sr = RunEdit(host, std::string("Rename ") + kind.noun + " in effects", false, [&]() -> SeqAutomationResult {
                 for (const auto& u : uses) {
-                    if (!Exec(host).SetEffectSetting(u.effect, kind.setting, to)) return Error(500, "An effect could not be changed. Nothing was changed.");
+                    if (!Exec(host).SetEffectSetting(u.effect, u.key, to)) return Error(500, "An effect could not be changed. Nothing was changed.");
                 }
                 return Ok();
             });
@@ -1107,7 +1152,7 @@ void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out) {
 
     out.push_back({ "getFaces",
                     "List a model's face definitions in the shape setFace takes: name, type (NodeRange, SingleNode or Matrix), "
-                    "nodes (face part -> node list), colors and customColors, or for Matrix faces images and imagePlacement, "
+                    "nodes (face part -> node list), colors and customColors, stateOutline, or for Matrix faces images and imagePlacement, "
                     "plus any other stored attributes in 'extra'. names narrows the list; namesOnly gives just the names.",
                     nlohmann::json::parse(kGetDefinitionsSchema),
                     &CmdGetFaces, false, false, false });
@@ -1117,7 +1162,12 @@ void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out) {
                      "Mouth-AI, Mouth-E, Mouth-etc, Mouth-FV, Mouth-L, Mouth-MBP, Mouth-O, Mouth-rest, Mouth-U, Mouth-WQ, Eyes-Open, "
                      "Eyes-Closed; NodeRange also FaceOutline2, Mouth-<phoneme>2, Eyes-Open2/3 and Eyes-Closed2/3. 'colors' gives "
                      "parts their own color (turns customColors on). Matrix faces show a picture per phoneme: 'images' keys are "
-                     "Mouth-<phoneme>-EyesOpen / -EyesClosed. Picture files must be in the show or media folders unless the caller "
+                     "Mouth-<phoneme>-EyesOpen / -EyesClosed. "
+                     "A NodeRange face can name a 'stateOutline' (State as outline): a "
+                     "NodeRange state of the model with customColors on, made with setState first. Faces effects placed from "
+                     "then on show it as their outline; effects already in sequences don't change. Replacing a face without "
+                     "'stateOutline' removes it. "
+                     "Picture files must be in the show or media folders unless the caller "
                      "is a program on this computer. Needs model, name and type, or 'faces' to set several at once. Needs an edit session "
                      "asked for with \"layout\": true.",
                      R"({"type":"object","properties":{
@@ -1127,6 +1177,7 @@ void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out) {
                         "nodes":{"type":"object","description":"Face part -> nodes."},
                         "colors":{"type":"object","description":"Face part -> \"#RRGGBB\"."},
                         "customColors":{"type":"boolean"},
+                        "stateOutline":{"type":"string","description":"NodeRange: name of the state that new Faces effects use as their outline."},
                         "images":{"type":"object","description":"Matrix: Mouth-<phoneme>-EyesOpen|EyesClosed -> picture file."},
                         "imagePlacement":{"type":"string","enum":["Centered","Scaled","Scale Keep Aspect Ratio","Scale Keep Aspect Ratio Crop"],"description":"Matrix only (default \"Scaled\")."},
                         "extra":{"type":"object","description":"Other attributes to keep (as getFaces reports them)."},
@@ -1166,7 +1217,8 @@ void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out) {
                         "label":{"type":"string"}}})",
                      &CmdSetState);
     AddLayoutCommand(out, "renameState",
-                     "Rename a state definition as one layout undo step. State effects on the model's rows that use it are pointed "
+                     "Rename a state definition as one layout undo step. State effects on the model's rows that use it, and Faces "
+                     "effects using it as their outline, are pointed "
                      "at the new name as one sequence undo step. Needs an edit session asked for with \"layout\": true.",
                      R"({"type":"object","properties":{"model":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"},"label":{"type":"string"}},"required":["model","from","to"]})",
                      &CmdRenameState);

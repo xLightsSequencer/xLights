@@ -623,7 +623,7 @@ void Model::UpdateFaceInfoNodes()
     for (const auto& it : faceInfo) {
         if (faceInfo[it.first]["Type"] == "NodeRange") {
             for (const auto& it2 : it.second) {
-                if (it2.first != "Type" && !Contains(it2.first, "Color") && it2.second != "") {
+                if (it2.first != "Type" && it2.first != "StateOutline" && !Contains(it2.first, "Color") && it2.second != "") {
                     std::list<int> nodes;
                     std::string_view sv(it2.second);
                     size_t pos = 0;

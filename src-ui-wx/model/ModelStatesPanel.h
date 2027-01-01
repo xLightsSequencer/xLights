@@ -43,6 +43,7 @@ public:
 
     void SetModelPreview(ModelPreview* preview);
     void SetChangeCallback(std::function<void()> cb) { _changeCallback = std::move(cb); }
+    void SetRenameCallback(std::function<void(const std::string&, const std::string&)> cb) { _renameCallback = std::move(cb); }
     void SetSubModelCallbacks(std::function<std::vector<std::string>()> getNames,
                               std::function<std::string(const std::string&)> getRanges);
 
@@ -233,6 +234,7 @@ private:
     OutputManager* _outputManager = nullptr;
     ModelPreview* _modelPreview = nullptr;
     std::function<void()> _changeCallback;
+    std::function<void(const std::string&, const std::string&)> _renameCallback;
     std::function<std::vector<std::string>()> _getSubModelNames;
     std::function<std::string(const std::string&)> _getSubModelRanges;
     std::vector<uint32_t> _selected;

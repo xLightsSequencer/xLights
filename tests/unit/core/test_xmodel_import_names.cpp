@@ -8,6 +8,8 @@
 
 #include <pugixml.hpp>
 
+#include "XmlSerializer/XmlSerializer.h"
+
 #include "models/Model.h"
 #include "models/ModelGroup.h"
 #include "models/ModelManager.h"
@@ -177,6 +179,21 @@ TEST_CASE("Submodels of an imported model named with a slash can be found", "[im
     Model* sm = f.mm.GetModel(m->GetName() + "/Spoke 1");
     REQUIRE(sm != nullptr);
     CHECK(sm->GetName() == "Spoke 1");
+}
+
+TEST_CASE("A face's outline state is exported with the model and follows a cleaned name on import", "[import][names]") {
+    ImportFixture f;
+    Model* m = f.Import(R"(<custommodel name="Head" CustomWidth="2" CustomHeight="1" CustomModel="1,2">
+        <faceInfo Name="Mouth/O" Type="NodeRange" Mouth-O="1" StateOutline="On, Off"/>
+        <stateInfo Name="On, Off" Type="NodeRange" CustomColors="1" s1="2"/>
+    </custommodel>)");
+    CHECK(m->GetFaceInfo().at("MouthO").at("StateOutline") == "On Off");
+    CHECK(m->GetStateInfo().count("On Off") == 1);
+
+    XmlSerializer serializer;
+    pugi::xml_document saved = serializer.SerializeModel(m);
+    pugi::xml_node face = saved.find_node([](pugi::xml_node n) { return std::string(n.name()) == "faceInfo"; });
+    CHECK(std::string(face.attribute("StateOutline").as_string()) == "On Off");
 }
 
 TEST_CASE("Imported submodel, face and state names drop characters a name can't have", "[import][names]") {

@@ -11,6 +11,10 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2027.01  January ??, 2027
+    -enh (cybercop23)            Faces: a node range face can now have a default outline state ("State as outline"),
+                                 which new Faces effects turn on automatically
+    -enh (cybercop23)            MCP/automation: setFace takes stateOutline, getFaces reports it, and a Faces effect added
+                                 without its own outline settings takes it
     -change (cybercop23)         Faces effect: a model with no face lights nothing, instead of some random pixels
     -change (cybercop23)         Opening a show saved by a different xLights version no longer marks the layout unsaved
 

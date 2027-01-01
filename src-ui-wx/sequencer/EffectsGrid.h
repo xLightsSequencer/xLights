@@ -169,6 +169,14 @@ public:
     void CloseGap();
 
     int GetEffectRow(Effect* ef);
+    // Paste of a brand new effect (shortcut, command palette), not of a copy.
+    // keepNamedState leaves alone settings that already name an outline state.
+    Effect* PasteNewEffect(const wxString &data, const wxString &pasteDataVer, bool keepNamedState = false);
+    // Fills a just created Faces effect with its face's outline state. Never
+    // call this for copies of existing effects.
+    void ApplyFaceStateOutline(Effect* effect);
+    // The settings for an effect being moved onto another row.
+    std::string SettingsForMovedEffect(Effect* effect, EffectLayer* destination) const;
     Effect* OldPaste(const wxString &data, const wxString &pasteDataVer);
     Effect* Paste(const wxString &data, const wxString &pasteDataVer, bool row_paste = false, bool layerMode = false);
     Effect* PasteImpl(const wxString &data, const wxString &pasteDataVer, bool row_paste, bool layerMode);
@@ -464,6 +472,8 @@ private:
 
     bool mCellRangeSelected;
     bool mPartialCellSelected;
+    bool _pastingNewEffect = false;
+    bool _keepNamedState = false;
     int mRangeStartCol;
     int mRangeEndCol;
     int mRangeStartRow;
