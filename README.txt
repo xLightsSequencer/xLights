@@ -11,7 +11,7 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2027.01  January ??, 2027
-    -enh (cybercop23)            The backup at startup copies sequences in the background, so a show opens sooner
+    -enh (cybercop23)            The backup at startup runs in the background, so a show opens sooner
     -bug (derwin12)              Automation: runScript runs Python scripts. It treated every file as Lua,
                                  so a .py file failed
     -bug (getjboards)            Value Curve: Flip gave the wrong levels on a slider that does not start at 0, such as

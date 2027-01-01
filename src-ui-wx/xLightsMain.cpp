@@ -152,6 +152,7 @@
 #include "layout/ViewsModelsPanel.h"
 #include "xLightsApp.h"
 #include "xLightsMain.h"
+#include "utils/BackgroundBackup.h"
 #include "../common/xlBaseApp.h"
 #include "xLightsVersion.h"
 #include "settings/XLightsConfigAdapter.h"
@@ -2562,6 +2563,8 @@ xLightsFrame::~xLightsFrame()
         return;
     }
     reenter = true;
+    // The backup thread posts to this window.
+    BackgroundBackup::Instance().Finish();
     AppCallbacks::SetDisplayMessageCallback(nullptr);
     // make sure we abort any render that is going on or we could crash as things get destroyed
     // however, only wait 2000ms to avoid complete hang on shutdown if a
@@ -3676,9 +3679,9 @@ void xLightsFrame::OnClose(wxCloseEvent& event)
 
     CheckUnsavedChanges();
 
-    if (BackgroundFileCopy::Instance().IsBusy()) {
+    if (BackgroundBackup::Instance().IsBusy()) {
         SetStatusText("Finishing the show folder backup...");
-        BackgroundFileCopy::Instance().Finish();
+        BackgroundBackup::Instance().Finish();
     }
 
     StopShowFileWatch();
@@ -3787,21 +3790,18 @@ void xLightsFrame::DoBackup(bool prompt, bool startup, bool forceallfiles)
         spdlog::info("Backup directory '{}' created", (const char*)newDir.c_str());
     }
 
-    std::string errors = "";
-    std::vector<BackgroundFileCopy::Job> deferred;
-    // At startup only the sequences can wait: loading the show does not write them.
-    _deferredBackupJobs = startup ? &deferred : nullptr;
-    BackupDirectory(CurrentDir, newDir, newDir, forceallfiles, _backupSubfolders, errors);
-    _deferredBackupJobs = nullptr;
+    // Read here, as the copying may happen off the main thread.
+    const bool useAppData = (GetKeybindingsLocation() == "AppData-shared");
+    const wxString appDataDir = wxString(GetSettingsFilePath().parent_path().wstring());
+    auto backup = [this, showDir = CurrentDir, newDir, forceallfiles, subfolders = _backupSubfolders, useAppData, appDataDir](std::string& errors) {
+        BackupDirectory(showDir, newDir, newDir, forceallfiles, subfolders, errors);
 
-    // Key bindings can live in the show folder and/or AppData
-    {
-        bool useAppData = (GetKeybindingsLocation() == "AppData-shared");
+        // Key bindings can live in the show folder and/or AppData
         wxFileName preferredKbf;
-        preferredKbf.AssignDir(useAppData ? wxString(GetSettingsFilePath().parent_path().wstring()) : CurrentDir);
+        preferredKbf.AssignDir(useAppData ? appDataDir : showDir);
         preferredKbf.SetFullName(XLIGHTS_KEYBINDING_FILE);
         wxFileName otherKbf;
-        otherKbf.AssignDir(useAppData ? CurrentDir : wxString(GetSettingsFilePath().parent_path().wstring()));
+        otherKbf.AssignDir(useAppData ? showDir : appDataDir);
         otherKbf.SetFullName(XLIGHTS_KEYBINDING_FILE);
 
         wxFileName backupSource = FileExists(preferredKbf) ? preferredKbf : otherKbf;
@@ -3811,29 +3811,30 @@ void xLightsFrame::DoBackup(bool prompt, bool startup, bool forceallfiles)
                 spdlog::warn("Failed to backup key bindings from {}", backupSource.GetFullPath().ToStdString());
             }
         }
+    };
+
+    if (!startup) {
+        std::string errors;
+        backup(errors);
+        if (errors != "") {
+            DisplayError(errors, this);
+        }
+        return;
     }
 
-    if (errors != "") {
-        DisplayError(errors, this);
-    }
-
-    if (!deferred.empty()) {
-        spdlog::info("Backing up {} sequences in the background.", deferred.size());
-        BackgroundFileCopy::Instance().Add(deferred, [this, count = deferred.size()](const std::vector<std::string>& failed) {
-            spdlog::info("Background backup of {} sequences finished, {} failed.", count, failed.size());
-            std::string message;
-            for (const auto& f : failed) {
-                message += f + "\n";
+    // The show does not wait for the startup backup; a save into the folder does.
+    BackgroundBackup::Instance().Run(ToStdString(CurrentDir), [this, backup]() {
+        std::string errors;
+        backup(errors);
+        spdlog::info("Background backup finished.");
+        CallAfter([this, errors]() {
+            if (errors.empty()) {
+                SetStatusText("Show folder backup finished.");
+            } else {
+                DisplayError(errors, this);
             }
-            CallAfter([this, message]() {
-                if (message.empty()) {
-                    SetStatusText("Show folder backup finished.");
-                } else {
-                    DisplayError(message, this);
-                }
-            });
         });
-    }
+    });
 }
 
 void xLightsFrame::OnMenuItemBackupSelected(wxCommandEvent& event)
@@ -3882,6 +3883,15 @@ void xLightsFrame::CreateMissingDirectories(wxString targetDirName, wxString las
     }
 }
 
+void xLightsFrame::BackupStatus(const wxString& message)
+{
+    if (wxThread::IsMain()) {
+        SetStatusText(message);
+    } else {
+        CallAfter([this, message]() { SetStatusText(message); });
+    }
+}
+
 bool xLightsFrame::CopyFiles(const wxString& wildcard, wxDir& srcDir, wxString& targetDirName, wxString lastCreatedDirectory, bool forceallfiles, std::string& errors)
 {
     
@@ -3894,10 +3904,7 @@ bool xLightsFrame::CopyFiles(const wxString& wildcard, wxDir& srcDir, wxString& 
     for (auto& file : files) {
         auto const fname = wxFileName(file).GetFullName();
         srcFile.SetFullName(file);
-        const bool defer = _deferredBackupJobs != nullptr && wildcard == "*.xsq";
-        // checking if exists will force it to be downloaded if in the cloud; a
-        // deferred file is checked when it is copied
-        if (defer || FileExists(srcFile.GetFullPath())) {
+        if (FileExists(srcFile.GetFullPath())) { // checking if exists will force it to be downloaded if in the cloud
             spdlog::debug("Backing up file {}.", (const char*)(srcFile.GetFullPath()).c_str());
             res = true;
 
@@ -3912,11 +3919,7 @@ bool xLightsFrame::CopyFiles(const wxString& wildcard, wxDir& srcDir, wxString& 
 
             wxString dstFullPath = targetDirName + wxFileName::GetPathSeparator() + fname;
             spdlog::debug("    to {}.", (const char*)dstFullPath.c_str());
-            if (defer) {
-                _deferredBackupJobs->push_back({ srcFile.GetFullPath().ToStdString(), dstFullPath.ToStdString() });
-                continue;
-            }
-            SetStatusText("Copying File \"" + srcFile.GetFullPath());
+            BackupStatus("Copying File \"" + srcFile.GetFullPath());
             std::error_code ec;
             std::filesystem::copy_file(std::filesystem::path(srcFile.GetFullPath().ToStdString()),
                                        std::filesystem::path(dstFullPath.ToStdString()),
@@ -3972,7 +3975,7 @@ void xLightsFrame::BackupDirectory(wxString sourceDir, wxString targetDirName, w
         }
     }
 
-    SetStatusText("All xml files backed up.");
+    BackupStatus("All xml files backed up.");
 }
 
 namespace
@@ -4083,7 +4086,7 @@ void xLightsFrame::OnGitPush(wxCommandEvent& event)
 
 void xLightsFrame::OnGitPull(wxCommandEvent& event)
 {
-    BackgroundFileCopy::Instance().Finish();
+    BackgroundBackup::Instance().Finish();
     std::string output;
     if (GitUtils::Instance().Pull(output)) {
         SetStatusText("Git pull completed.");
@@ -10615,7 +10618,7 @@ void xLightsFrame::OnMenuItemRestoreBackupSelected(wxCommandEvent& event)
         return;
     }
     // A restore overwrites the files a background backup may still be reading.
-    BackgroundFileCopy::Instance().Finish();
+    BackgroundBackup::Instance().Finish();
     RestoreBackupDialog restore(showDirectory, _backupDirectory, this);
     if (restore.ShowModal() == wxID_OK) {
         auto restoreFolder = restore.GetRestoreFolder();

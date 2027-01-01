@@ -10,7 +10,7 @@
 
 #include "ShowFileGuard.h"
 
-#include "BackgroundFileCopy.h"
+#include "BackgroundBackup.h"
 #include "ExternalHooks.h"
 
 #include <atomic>
@@ -507,7 +507,7 @@ int ShowFileGuard::RemoveStaleTempFiles(const std::string& dir, int minAgeSecond
 
 bool ShowFileGuard::WriteFileAtomically(const std::string& path, const Writer& writer) {
     ObtainAccessToURL(path, true);
-    BackgroundFileCopy::Instance().EnsureCopied(path);
+    BackgroundBackup::Instance().WaitFor(path);
     auto target = ToPath(path);
     if (!target) {
         spdlog::error("ShowFileGuard: cannot write '{}': the path cannot be represented", path);

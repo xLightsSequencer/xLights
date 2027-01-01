@@ -60,6 +60,7 @@
 #include "utils/ShowSaveMerge.h"
 #include "render/ShowMergeApply.h"
 #include "app-shell/ShowFileMergeDialog.h"
+#include "utils/BackgroundBackup.h"
 #include "utils/ShowFileGuard.h"
 #include "utils/ShowPresence.h"
 #include "utils/string_utils.h"
@@ -2817,6 +2818,7 @@ bool xLightsFrame::SaveSequence()
 
     if (wxString(CurrentSeqXmlFile->GetExt()).Lower() == "xml") {
         // Remove the old xml file as we are about to save it as an xsq
+        BackgroundBackup::Instance().WaitFor(ToStdString(CurrentSeqXmlFile->GetFullPath()));
         wxRemoveFile(CurrentSeqXmlFile->GetFullPath());
         CurrentSeqXmlFile->SetExt("xsq");
     } else if (wxString(CurrentSeqXmlFile->GetExt()).Lower() == "xbkp") {

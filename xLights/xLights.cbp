@@ -727,9 +727,9 @@
 		<Unit filename="../src-core/utils/ShowGuid.h" />
 		<Unit filename="../src-core/utils/ShowAutosave.cpp" />
 		<Unit filename="../src-core/utils/ShowAutosave.h" />
-		<Unit filename="../src-core/utils/BackgroundFileCopy.cpp" />
+		<Unit filename="../src-core/utils/BackgroundBackup.cpp" />
 		<Unit filename="../src-core/utils/ShowFileGuard.cpp" />
-		<Unit filename="../src-core/utils/BackgroundFileCopy.h" />
+		<Unit filename="../src-core/utils/BackgroundBackup.h" />
 		<Unit filename="../src-core/utils/ShowFileGuard.h" />
 		<Unit filename="../src-core/utils/ShowFileMerge.cpp" />
 		<Unit filename="../src-core/utils/ShowFileMerge.h" />

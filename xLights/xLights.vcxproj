@@ -1248,7 +1248,7 @@ xcopy /Y /I "$(SolutionDir)..\resources\html\*.*" "$(TargetDir)html\"
     <ClCompile Include="..\src-ui-wx\sequencer\TopEffectsPanel.cpp" />
     <ClCompile Include="..\src-core\utils\ShowGuid.cpp" />
     <ClCompile Include="..\src-core\utils\ShowAutosave.cpp" />
-    <ClCompile Include="..\src-core\utils\BackgroundFileCopy.cpp" />
+    <ClCompile Include="..\src-core\utils\BackgroundBackup.cpp" />
     <ClCompile Include="..\src-core\utils\ShowFileGuard.cpp" />
     <ClCompile Include="..\src-core\utils\ShowFileMerge.cpp" />
     <ClCompile Include="..\src-core\utils\ShowSaveMerge.cpp" />
@@ -2029,7 +2029,7 @@ xcopy /Y /I "$(SolutionDir)..\resources\html\*.*" "$(TargetDir)html\"
     <ClInclude Include="..\src-ui-wx\sequencer\TopEffectsPanel.h" />
     <ClInclude Include="..\src-core\utils\ShowGuid.h" />
     <ClInclude Include="..\src-core\utils\ShowAutosave.h" />
-    <ClInclude Include="..\src-core\utils\BackgroundFileCopy.h" />
+    <ClInclude Include="..\src-core\utils\BackgroundBackup.h" />
     <ClInclude Include="..\src-core\utils\ShowFileGuard.h" />
     <ClInclude Include="..\src-core\utils\ShowFileMerge.h" />
     <ClInclude Include="..\src-core\utils\ShowSaveMerge.h" />
