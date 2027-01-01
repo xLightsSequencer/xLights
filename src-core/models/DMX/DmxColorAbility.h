@@ -54,6 +54,8 @@ class DmxColorAbility
         [[nodiscard]] virtual bool IsValidModelSettings(Model* m) const = 0;
 
         [[nodiscard]] virtual xlColor GetBeamColor( const std::vector<NodeBaseClassPtr>& Nodes) const = 0;
+        // True when GetBeamColor already dims the beam by this channel's value.
+        [[nodiscard]] virtual bool DimsBeamFrom(uint32_t /*channel*/) const { return false; }
         virtual bool ApplyChannelTransparency(xlColor& color, int transparency, uint32_t channel) const = 0;
         [[nodiscard]] virtual std::string GetTypeName() const = 0;
         virtual void SetNodeNames(std::vector<std::string> & names, const std::string &pfx = "") const = 0;
