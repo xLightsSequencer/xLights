@@ -15,6 +15,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  so a .py file failed
     -bug (getjboards)            Value Curve: Flip gave the wrong levels on a slider that does not start at 0, such as
                                  X-axis Center, and changed the hold length of Ramp Up/Down Hold
+    -bug (ryanbuzzanca)          iPad - The New Sequence wizard opens the Save window in the show folder, not where
+                                 you last picked or saved a file
     -bug (ryanbuzzanca)          VU Meter effect: the Timing Event types listed lyric tracks, which
                                  they cannot use, so the effect did not react. An effect that
                                  already has one keeps it until you choose another track (#6809)
