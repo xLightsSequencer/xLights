@@ -11,6 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2027.01  January ??, 2027
+    -change (cybercop23)         Faces effect: a model with no face lights nothing, instead of some random pixels
+    -change (cybercop23)         Opening a show saved by a different xLights version no longer marks the layout unsaved
 
     -bug (derwin12)              Automation: runScript runs Python scripts. It treated every file as Lua,
                                  so a .py file failed
@@ -23,13 +25,33 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  or controller address
     -enh (AGFazio)               Import Effects: moving heads sequenced with DMX effects can be converted to Moving Head
                                  effects aimed for your own heads, with their dimmer, shutter and color rows
-    -bug (AGFazio)               Import Effects: long model names no longer squeeze the Map To column until it can't be read
-    -bug (AGFazio)               Moving heads with a colour wheel: the preview no longer applies the dimmer twice, which drew
-                                 dimmed beams too dark
     -bug (ryanbuzzanca)          Poly Line: with a drop pattern and evenly spread lights the drops
                                  start at the first point again, as before 2026.20. A single drop
                                  hung from the middle of the line. Such a model renders differently
                                  than in 2026.20 to 2026.25 (#7797)
+    -bug (AGFazio)               Import Effects: long model names no longer squeeze the Map To column until it can't be read
+    -bug (AGFazio)               Moving heads with a colour wheel: the preview no longer applies the dimmer twice, which drew
+                                 dimmed beams too dark
+    -bug (ryanbuzzanca)          Importing a singing face onto a singing prop uses the prop's own
+                                 face, not a picture face (#7359, #7630, #7716)
+    -enh (ryanbuzzanca)          New sequence wizard: new pictures, the default frame rate marked,
+                                 what Done makes, and the length of an animation or effect sequence
+    -bug (ryanbuzzanca)          Sequence Settings: the frame rate was cut to a whole number. 33 ms
+                                 showed 30 fps, now 30.3 fps
+    -bug (ryanbuzzanca)          New sequence wizard: with Master View as the Default View in
+                                 Preferences, a new sequence had no models. Now it has all of them
+    -bug (ryanbuzzanca)          New sequence wizard: without readable audio, or with less than one
+                                 frame, it could make a sequence that can't be saved
+    -bug (ryanbuzzanca)          New sequence wizard: Change... on the Info / Media tab tried to
+                                 save and reopen the sequence. Now it only sets the frame rate
+    -enh (ryanbuzzanca)          iPad - New sequence wizard: the desktop's pictures, and any frame
+                                 interval from 10 to 1000 ms, also for a musical sequence
+    -bug (ryanbuzzanca)          iPad - A new musical sequence was always 30 seconds long. Now it is
+                                 as long as its audio file
+    -bug (ryanbuzzanca)          iPad - New sequence wizard: a huge duration closed the app. Now the
+                                 longest is one hour
+    -bug (ryanbuzzanca)          iPad - Sequence Settings: an audio file chosen from the show folder
+                                 was only loaded when the sequence was opened again
 
 
 2026.25  December 30, 2026

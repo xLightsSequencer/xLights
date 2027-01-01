@@ -12,7 +12,6 @@
 
 #include "render/SequenceFile.h"
 #include "shared/utils/tmGridCell.h"
-#include "shared/utils/FlickerFreeBitmapButton.h"
 
 //(*Headers(SeqSettingsDialog)
 #include <wx/bmpbuttn.h>
@@ -31,6 +30,7 @@
 //*)
 #include <wx/listctrl.h>
 #include <wx/timer.h>
+#include <wx/weakref.h>
 
 #define NEEDS_RENDER 9998
 
@@ -39,6 +39,7 @@ class SequenceElements;
 class ManageMediaPanel;
 class SequenceFacesPanel;
 class xLightsFrame;
+namespace SequencerDialogs { enum class WizardDone; }
 
 class SeqSettingsDialog: public wxDialog
 {
@@ -96,7 +97,6 @@ class SeqSettingsDialog: public wxDialog
 		wxStaticText* StaticText4;
 		wxStaticText* StaticText_File;
 		wxStaticText* StaticText_Filename;
-		wxStaticText* StaticText_Info;
 		wxStaticText* StaticText_Num_Models;
 		wxStaticText* StaticText_Num_Models_Label;
 		wxStaticText* StaticText_Warn_No_Media;
@@ -136,27 +136,9 @@ class SeqSettingsDialog: public wxDialog
 		tmGrid* Grid_Timing;
 		wxStaticText* StaticText_DurationProblem;
 		wxPanel* Panel_Wizard;
-        wxGridBagSizer* GridBagSizerWizard;
-        wxGridSizer* GridSizerWizButtons;
-		FlickerFreeBitmapButton* BitmapButton_Wiz_Music;
-		FlickerFreeBitmapButton* BitmapButton_Wiz_Anim;
-		FlickerFreeBitmapButton* BitmapButton_Wiz_Effect;
-		FlickerFreeBitmapButton* BitmapButton_25ms;
-		FlickerFreeBitmapButton* BitmapButton_50ms;
-		FlickerFreeBitmapButton* BitmapButton_Custom;
-		FlickerFreeBitmapButton* BitmapButton_lor;
-		FlickerFreeBitmapButton* BitmapButton_vixen;
-		FlickerFreeBitmapButton* BitmapButton_gled;
-		FlickerFreeBitmapButton* BitmapButton_hls;
-		FlickerFreeBitmapButton* BitmapButton_lynx;
-		FlickerFreeBitmapButton* BitmapButton_xlights;
-		FlickerFreeBitmapButton* BitmapButton_quick_start;
-		wxButton* Button_SkipImport;
-        wxButton* Button_EditMetadata;
-        wxButton* Button_ImportTimings;
+        wxButton* Button_QuickStart;
         wxButton* Button_WizardDone;
         wxChoice* ModelsChoice;
-		wxButton* ModelsChoiceNext;
         ManageMediaPanel* Panel_ManageMedia = nullptr;
 
         // Faces tab (not wxSmith-generated) - sequence-level face definitions
@@ -236,7 +218,6 @@ class SeqSettingsDialog: public wxDialog
 		static const wxWindowID ID_PANEL4;
 		static const wxWindowID ID_NOTEBOOK_Seq_Settings;
 		static const wxWindowID ID_STATICTEXT_Warning;
-		static const wxWindowID ID_STATICTEXT_Info;
 		static const wxWindowID ID_STATICTEXT_Warn_No_Media;
 		static const wxWindowID ID_BUTTON_CANCEL;
 		static const wxWindowID ID_BUTTON_Close;
@@ -245,27 +226,7 @@ class SeqSettingsDialog: public wxDialog
 		//*)
 
 		static const long ID_GRID_TIMING;
-        static const long ID_BITMAPBUTTON_Wiz_Music;
-        static const long ID_BITMAPBUTTON_Wiz_Anim;
-        static const long ID_BITMAPBUTTON_Wiz_Effect;
-        static const long ID_BITMAPBUTTON_25ms;
-        static const long ID_BITMAPBUTTON_50ms;
-        static const long ID_BITMAPBUTTON_Custom;
-        static const long ID_BUTTON_DefaultTiming;
-        static const long ID_BITMAPBUTTON_lor;
-        static const long ID_BITMAPBUTTON_vixen;
-        static const long ID_BITMAPBUTTON_gled;
-        static const long ID_BITMAPBUTTON_hls;
-        static const long ID_BITMAPBUTTON_lynx;
-        static const long ID_BITMAPBUTTON_xlights;
-        static const long ID_BITMAPBUTTON_quick_start;
-        static const long ID_BUTTON_skip_import;
-        static const long ID_BUTTON_edit_metadata;
-        static const long ID_BUTTON_import_timings;
-        static const long ID_BUTTON_wizard_done;
         static const long ID_PANEL_Wizard;
-        static const long ID_CHOICE_Models;
-        static const long ID_BUTTON_models_next;
 
         static const long ID_PANEL_Audio;
         static const long ID_LISTCTRL_AudioTracks;
@@ -332,20 +293,17 @@ class SeqSettingsDialog: public wxDialog
 		void OnButton_Xml_Rename_TimingClick(wxCommandEvent& event);
         void OnButton_Xml_Delete_TimingClick(wxCommandEvent& event);
         bool IsEditingInPlace() const;
-		void OnBitmapButton_Wiz_MusicClick(wxCommandEvent& event);
-		void OnBitmapButton_Wiz_AnimClick(wxCommandEvent& event);
-		void OnBitmapButton_Wiz_EffectClick(wxCommandEvent& event);
-		void OnBitmapButton_25msClick(wxCommandEvent& event);
-		void OnBitmapButton_50msClick(wxCommandEvent& event);
-		void OnBitmapButton_CustomClick(wxCommandEvent& event);
-        void OnButton_DefaultTimingClick(wxCommandEvent& event);
+		void OnWizardMusicClick(wxCommandEvent& event);
+		void OnWizardAnimationClick(wxCommandEvent& event);
+		void OnWizardEffectClick(wxCommandEvent& event);
+		void OnWizardCustomTimingClick(wxCommandEvent& event);
 		void OnBitmapButton_lorClick(wxCommandEvent& event);
 		void OnBitmapButton_vixenClick(wxCommandEvent& event);
 		void OnBitmapButton_gledClick(wxCommandEvent& event);
 		void OnBitmapButton_hlsClick(wxCommandEvent& event);
 		void OnBitmapButton_lynxClick(wxCommandEvent& event);
 		void OnBitmapButton_xlightsClick(wxCommandEvent& event);
-		void OnBitmapButton_quick_startClick(wxCommandEvent& event);
+		void OnButton_QuickStartClick(wxCommandEvent& event);
 		void OnButton_skip_importClick(wxCommandEvent& event);
 		void OnButton_EditMetadataClick(wxCommandEvent& event);
 		void OnButton_ImportTimingsClick(wxCommandEvent& event);
@@ -365,26 +323,9 @@ class SeqSettingsDialog: public wxDialog
         wxTreeItemId selected_branch;
         bool needs_render = false;
         bool wizard_active = false;
-        wxBitmapBundle musical_seq;
-        wxBitmapBundle musical_seq_pressed;
-        wxBitmapBundle animation_seq;
-        wxBitmapBundle animation_seq_pressed;
-        wxBitmapBundle effect_seq;
-        wxBitmapBundle effect_seq_pressed;
-        wxBitmapBundle time_25ms;
-        wxBitmapBundle time_25ms_pressed;
-        wxBitmapBundle time_50ms;
-        wxBitmapBundle time_50ms_pressed;
-        wxBitmapBundle time_custom;
-        wxBitmapBundle time_custom_pressed;
-        wxBitmapBundle lightorama;
-        wxBitmapBundle vixen;
-        wxBitmapBundle glediator;
-        wxBitmapBundle hls;
-        wxBitmapBundle lynx;
-        wxBitmapBundle xlights_logo;
-        wxBitmapBundle quick_start;
-        wxBitmapBundle quick_start_pressed;
+        wxWeakRef<wxButton> _wizardMainButton;
+        wxSizer* _wizardDoneHint = nullptr; // only on the frame rate page
+        wxTextCtrl* _wizardDuration = nullptr; // there too, but not for a musical sequence
 
         std::vector<wxGridCellButtonRenderer*> mCellRenderers;
 
@@ -406,11 +347,20 @@ class SeqSettingsDialog: public wxDialog
         void OnListCtrl_AudioTracksActivated(wxListEvent& event);
         void SetTimingDisplay(const wxString& timing);
         void OnDefaultSavedTimer(wxTimerEvent& event);
-        void RemoveWizard();
+        wxSizer* StartWizardPage(const wxString& heading, const wxString& help = wxEmptyString);
+        void AddWizardHeading(wxSizer* page, const wxString& heading);
+        wxButton* AddWizardButton(wxSizer* page, const wxString& picture, const wxString& name, const wxString& note, const wxColour& colour = wxNullColour, const wxString& badge = wxEmptyString);
+        void AddWizardDuration(wxSizer* page);
+        void OnWizardDurationText(wxCommandEvent& event);
+        SequencerDialogs::WizardDone WizardDoneMakes() const;
+        void FillWizardDoneHint();
+        void RefreshWizardDoneHint();
+        void FinishWizardPage(wxButton* mainButton);
         void WizardPage1();
         void WizardPage2();
         void WizardPage3();
         void ChooseWizardTiming(int ms);
+        void SetWizardTiming(int ms);
         void AdvanceAfterTiming();
         void WizardPage4();
         void WizardPage5();

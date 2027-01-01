@@ -7,11 +7,13 @@
 #include "render/EffectLayer.h"
 #include "render/Element.h"
 #include "render/SequenceElements.h"
+#include "render/SequenceFaces.h"
 #include "render/SequencePackage.h"
 #include "test_impexp2_map_common.h"
 #include "test_render_common.h"
 
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -203,6 +205,94 @@ TEST_CASE("MapXLightsEffects onto a group leaves the buffer style when conversio
     p.CopyLayer(p.DL("G"), p.SL("A"), false, false, false);
     REQUIRE(p.DL("G")->GetEffectCount() == 1);
     CHECK(p.DL("G")->GetEffect(0)->GetSettings().Get("B_CHOICE_BufferStyle", "<none>") == "Default");
+}
+
+namespace {
+// Two bulbs that sing with their own nodes, each alone in a small buffer, and a prop without faces.
+ShowSpec BulbSpec(const std::string& faceX, const std::string& faceY, const std::string& layout = "minimalGrid") {
+    auto bulb = [](const std::string& name, int start, const std::string& face, const std::string& nodes) {
+        std::string m = SingleLine(name, start, 4);
+        return m.replace(m.find("/>"), 2, "><faceInfo Name=\"" + face + "\" Type=\"NodeRange\" Mouth-AI=\"" + nodes + "\"/></model>");
+    };
+    ShowSpec s;
+    s.models = bulb("X", 1, faceX, "1") + bulb("Y", 13, faceY, "2-3") + SingleLine("Z", 25, 4);
+    s.groups = "<modelGroup name=\"G\" models=\"X,Y\" layout=\"" + layout + "\" GridSize=\"400\"/>"
+               "<modelGroup name=\"Mixed\" models=\"X,Z\" layout=\"minimalGrid\" GridSize=\"400\"/>"
+               "<modelGroup name=\"Nested\" models=\"G\" layout=\"minimalGrid\" GridSize=\"400\"/>";
+    s.modelElements = { "X", "Y", "Z", "G", "Mixed", "Nested" };
+    s.durationMs = 1000;
+    return s;
+}
+
+// The source effect is on a group: loading one onto a plain model takes a Per Model style away.
+Pair SingingPair(const ShowSpec& dst, const std::string& style = "") {
+    std::string settings = "E_CHOICE_Faces_Phoneme=AI,E_CHOICE_Faces_FaceDefinition=Happy" + (style.empty() ? "" : ",B_CHOICE_BufferStyle=" + style);
+    ShowSpec src = SrcSpec({ Eff("SG", 0, "Faces", 0, 1000, Pal("#FF0000"), settings) }, { "SG" });
+    src.groups = R"(<modelGroup name="SG" models="A,B" layout="minimalGrid" GridSize="400"/>)";
+    return Pair(src, dst);
+}
+
+// Maps the picture face "Happy" of the source sequence and returns the name of the face the effect then uses.
+std::string MapSinging(Pair& p, const std::string& target, bool convert = false) {
+    p.src.ctx->GetSequenceElements().GetSequenceFaces().SetFace("Happy", { { "Type", "Matrix" }, { "Mouth-AI-EyesOpen", "m.png" } });
+    p.CopyLayer(p.DL(target), p.SL("SG"), false, false, convert);
+    REQUIRE(p.DL(target)->GetEffectCount() == 1);
+    return p.DL(target)->GetEffect(0)->GetSettings().Get("E_CHOICE_Faces_FaceDefinition", "");
+}
+bool HasPicture(Pair& p) { return p.dst.ctx->GetSequenceElements().GetSequenceFaces().GetFace("Happy") != nullptr; }
+
+std::set<unsigned> LitNodes(Pair& p) {
+    std::set<unsigned> lit;
+    REQUIRE(p.dst.ctx->RenderAndWait(60000));
+    auto& sd = p.dst.ctx->_seqData;
+    for (unsigned c = 0; c < sd.NumChannels(); ++c) {
+        if (sd[2][c] != 0) lit.insert(c / 3);
+    }
+    return lit;
+}
+} // namespace
+
+TEST_CASE("A singing face onto a group rendered per model uses the props' own faces", "[impexp2][mapper][faces]") {
+    // the effect's own style, a converted one and the group's own style; the props' faces have one name or two
+    auto [style, convert, layout] = GENERATE(table<std::string, bool, std::string>({
+        { "Per Model Default", false, "minimalGrid" },
+        { "Per Model Default Deep", false, "minimalGrid" },
+        { "", true, "minimalGrid" },
+        { "Default", true, "minimalGrid" },
+        { "", false, "perModelDefault" },
+        { "Default", false, "perModelDefault" },
+    }));
+    CAPTURE(style, convert, layout);
+    Pair same = SingingPair(BulbSpec("Teeth", "Teeth", layout), style);
+    CHECK(MapSinging(same, "G", convert) == "Teeth");
+    CHECK_FALSE(HasPicture(same));
+    CHECK(LitNodes(same) == std::set<unsigned>{ 0, 5, 6 });
+
+    Pair two = SingingPair(BulbSpec("Teeth", "Fang", layout), style);
+    // another prop brought a picture in under this name
+    two.dst.ctx->GetSequenceElements().GetSequenceFaces().SetFace("Happy", { { "Type", "Matrix" } });
+    CHECK(MapSinging(two, "G", convert) == "Default");
+    CHECK(LitNodes(two) == std::set<unsigned>{ 0, 5, 6 });
+}
+
+TEST_CASE("A singing face onto a group that cannot show the props' own faces brings in the picture", "[impexp2][mapper][faces]") {
+    auto [target, style] = GENERATE(table<std::string, std::string>({
+        { "G", "" },                       // one picture over the group
+        { "G", "Per Preview" },
+        { "Mixed", "Per Model Default" },  // Z has no face of its own
+        { "Nested", "Per Model Default" }, // the group inside is one picture
+    }));
+    CAPTURE(target, style);
+    Pair p = SingingPair(BulbSpec("Teeth", "Teeth"), style);
+    CHECK(MapSinging(p, target) == "Happy");
+    CHECK(HasPicture(p));
+}
+
+TEST_CASE("A singing face onto a nested group rendered deep uses the props' own faces", "[impexp2][mapper][faces]") {
+    Pair p = SingingPair(BulbSpec("Teeth", "Fang"), "Per Model Default Deep");
+    CHECK(MapSinging(p, "Nested") == "Default");
+    CHECK_FALSE(HasPicture(p));
+    CHECK(LitNodes(p) == std::set<unsigned>{ 0, 5, 6 });
 }
 
 TEST_CASE("MapXLightsEffects onto a plain model never changes the buffer style", "[impexp2][mapper]") {

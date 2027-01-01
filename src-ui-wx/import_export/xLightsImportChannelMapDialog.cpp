@@ -851,7 +851,7 @@ xLightsImportChannelMapDialog::xLightsImportChannelMapDialog(xLightsFrame* paren
     FlexGridSizerImportFaces = new wxFlexGridSizer(0, 1, 0, 0);
     CheckBox_ImportFacesToSequence = new wxCheckBox(Panel1, ID_CHECKBOX_IMPORT_FACES_SEQ, _("Store matrix face definitions in the sequence"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX_IMPORT_FACES_SEQ"));
     CheckBox_ImportFacesToSequence->SetValue(true);
-    CheckBox_ImportFacesToSequence->SetToolTip(_("When on, Matrix (image) face definitions on the imported models are stored in this sequence (with images embedded) instead of being added to the mapped models in your layout. Node/Coro faces are unaffected."));
+    CheckBox_ImportFacesToSequence->SetToolTip(_("When on, Matrix (image) face definitions on the imported models are stored in this sequence (with images embedded) instead of being added to the mapped models in your layout. Node/Coro faces are unaffected, and a model that has only those keeps its own."));
     FlexGridSizerImportFaces->Add(CheckBox_ImportFacesToSequence, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
     Sizer1->Add(FlexGridSizerImportFaces, 1, wxALL|wxEXPAND, 1);
     FlexGridSizerImportMedia = new wxFlexGridSizer(0, 3, 0, 0);

@@ -16,6 +16,8 @@
 #include <wx/spinctrl.h>
 #include <wx/string.h>
 
+#include <algorithm>
+
 CustomTimingDialog::CustomTimingDialog(wxWindow* parent,wxWindowID id,const wxPoint& pos,const wxSize& size) :
     wxDialog(parent, id, _("Frame Interval"), pos, size)
 {
@@ -63,6 +65,7 @@ int CustomTimingDialog::GetValue() const
 
 void CustomTimingDialog::SetTiming(int value)
 {
+    SpinCtrl_Interval->SetRange(std::min(10, value), std::max(1000, value)); // a saved one can be outside the usual range
     SpinCtrl_Interval->SetValue(value);
     UpdateFPS();
 }
