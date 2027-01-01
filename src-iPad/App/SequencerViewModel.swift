@@ -423,6 +423,8 @@ class SequencerViewModel {
     // Peak count used to build the current `waveformPeaks`. Compared against
     // the target-for-current-zoom to decide whether to re-sample.
     @ObservationIgnored private var waveformSampleCount: Int = 0
+    /// The grid's zoom, for a waveform that is read again without a zoom.
+    @ObservationIgnored private var waveformPixelsPerMS: CGFloat = 0
     // Debounce task for zoom-driven waveform re-sampling so rapid pinches
     // don't swamp the main actor with redundant bridge calls.
     @ObservationIgnored private var waveformReloadTask: Task<Void, Never>?
@@ -2981,23 +2983,7 @@ class SequencerViewModel {
         hasAudio = false
         setRows([])
         waveformPeaks = []
-        onsetTimesMS = []
-        showOnsets = false
-        onsetsComputed = false
-        soundClasses = [:]
-        selectedSoundClass = nil
-        isClassifyingSound = false
-        pitchContour = []
-        showPitchContour = false
-        pitchComputed = false
-        isComputingPitch = false
-        showSpectrogram = false
-        spectrogramReady = false
-        stemsPhase = .idle
-        stemsProgressPct = 0
-        stemsAvailable = false
-        stemsPendingFilter = nil
-        stemsInstallRoot = nil
+        clearAudioAnalysis()
 
         // Tear down off the main actor: abortRenderAndWait blocks up to
         // 5s draining render workers (they hold pointers into
@@ -3150,6 +3136,46 @@ class SequencerViewModel {
         storageNeedChanged()
     }
 
+    /// Forgets what was worked out from the audio file.
+    private func clearAudioAnalysis() {
+        onsetTimesMS = []
+        showOnsets = false
+        onsetsComputed = false
+        soundClasses = [:]
+        selectedSoundClass = nil
+        isClassifyingSound = false
+        pitchContour = []
+        showPitchContour = false
+        pitchComputed = false
+        isComputingPitch = false
+        showSpectrogram = false
+        spectrogramReady = false
+        stemsPhase = .idle
+        stemsProgressPct = 0
+        stemsAvailable = false
+        stemsPendingFilter = nil
+        stemsInstallRoot = nil
+    }
+
+    /// Sequence Settings removed the audio file or chose another one. The
+    /// old one is gone from the document already.
+    func sequenceAudioChanged() {
+        guard isSequenceLoaded else { return }
+        audioScrubbed = false
+        if isPlaying { stop() }
+        hasAudio = document.hasAudio()
+        reloadAltTracks()
+        waveformPeaks = []
+        clearAudioAnalysis()
+        if waveformFilter.requiresStems { waveformFilter = .raw }
+        if hasAudio {
+            loadWaveform(startMS: 0, endMS: sequenceDurationMS,
+                         numSamples: targetWaveformSamples(pixelsPerMS: waveformPixelsPerMS))
+            syncPlaybackToWaveformFilter()
+        }
+        placeAudio(atMS: playPositionMS)
+    }
+
     func refreshLayoutLock() {
         isLayoutLocked = document.isLayoutLocked()
         if isLayoutLocked {
@@ -3257,6 +3283,8 @@ class SequencerViewModel {
             playbackStartMS = ms
         } else {
             document.audioSeek(toMS: ms)
+            // The first seek of a track opens its output at full volume.
+            document.setAudioVolume(Int32(volume))
             if isPlaying, wasOnClock {
                 document.setAudioPlaybackRate(playSpeed)
                 document.audioPlay()
@@ -3286,6 +3314,7 @@ class SequencerViewModel {
         let now = Date().timeIntervalSinceReferenceDate
         if now - lastScrubAudioBurstAt >= 0.050 {
             document.audioPlaySegment(fromMS: Int(clamped), lengthMS: 50)
+            document.setAudioVolume(Int32(volume))
             lastScrubAudioBurstAt = now
             audioScrubbed = true
         }
@@ -10571,6 +10600,7 @@ class SequencerViewModel {
     /// debounced so a continuous pinch gesture only does a single reload
     /// at the end.
     func refreshWaveformForZoom(pixelsPerMS: CGFloat) {
+        waveformPixelsPerMS = pixelsPerMS
         guard hasAudio, isSequenceLoaded else { return }
         let target = targetWaveformSamples(pixelsPerMS: pixelsPerMS)
         // Skip if the current buffer is already within 1.5x of the target
