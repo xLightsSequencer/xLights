@@ -252,7 +252,7 @@ struct ContentView: View {
             viewModel.layoutEditorOpen || viewModel.showFolderBackupInProgress || viewModel.showFolderBackupResult != nil
     }
 
-    private static var isPresentingAnything: Bool {
+    fileprivate static var isPresentingAnything: Bool {
         UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .filter { $0.activationState != .background }
@@ -260,11 +260,9 @@ struct ContentView: View {
             .contains { $0.rootViewController?.presentedViewController != nil }
     }
 
-    /// User-facing error when an incoming package (`.xsqz` tapped
-    /// in Files) can't be copied into the app sandbox. Non-nil
-    /// values surface an alert; the caller sets this from the
-    /// URL-handling path.
-    @State private var openURLErrorMessage: String? = nil
+    /// A file handed to us while there are unsaved changes, until
+    /// `OpenFromOutsideModifier` can ask what to do with those.
+    @State private var heldFile: IncomingFile? = nil
     // Set when a `.xbkp` backup is opened directly so we can sheet a
     // "this is a backup" notice offering Save As.
     @State private var backupOpenNoticeName: String? = nil
@@ -735,15 +733,9 @@ struct ContentView: View {
             guard newPhase == .background else { return }
             snapshotDetachState()
         }
-        .alert("Couldn't open package",
-               isPresented: Binding(
-                get: { openURLErrorMessage != nil },
-                set: { if !$0 { openURLErrorMessage = nil } }
-               )) {
-            Button("OK", role: .cancel) { openURLErrorMessage = nil }
-        } message: {
-            Text(openURLErrorMessage ?? "")
-        }
+        .modifier(OpenFromOutsideModifier(
+            viewModel: viewModel, held: $heldFile,
+            onOpen: { handleIncomingSequenceURL($0.url, answered: $0.answered) }))
         .alert("Opened a Backup File",
                isPresented: Binding(
                 get: { backupOpenNoticeName != nil },
@@ -828,17 +820,29 @@ struct ContentView: View {
     /// even on first launch before any show folder is configured —
     /// this is the primary review/self-service flow (reviewer
     /// downloads an `.xsqz`, taps it, the app opens it end-to-end).
-    private func handleIncomingSequenceURL(_ url: URL) {
+    ///
+    /// Opening it closes the open sequence, so unsaved changes are asked
+    /// about first. `answered` says which of them were.
+    private func handleIncomingSequenceURL(_ url: URL,
+                                           answered: Set<IncomingFile.Question> = []) {
         let path = url.path
         guard !path.isEmpty else { return }
+        let file = IncomingFile(url: url, answered: answered)
+        // The newest file replaces one that is still waiting.
+        pendingOpenURL = nil
+        heldFile = nil
         // A load or open in progress would drop this one (after a package
         // was already copied into the sandbox for it). Replayed when it ends.
         if viewModel.isBusyLoading {
             pendingOpenURL = url
             return
         }
+        if file.question(viewModel) != nil {
+            heldFile = file
+            return
+        }
 
-        if isPackageURL(url) {
+        if file.isPackage {
             // `.xsqz` on iOS: the URL typically points at
             // `~/Library/Mobile Documents/...` (iCloud Drive) or
             // another Files-provider location outside our sandbox.
@@ -862,7 +866,7 @@ struct ContentView: View {
                     copyPackageToSandbox(originalURL: url)
                 }.value
                 guard let sandboxURL else {
-                    openURLErrorMessage =
+                    viewModel.openErrorMessage =
                         "Couldn't open \(url.lastPathComponent). "
                         + "xLights was unable to read the file from its source — if it lives in iCloud Drive, "
                         + "make sure the item is downloaded and try again."
@@ -899,14 +903,6 @@ struct ContentView: View {
         } else {
             pendingOpenURL = url
         }
-    }
-
-    /// True iff the URL's pathExtension marks it as a sequence
-    /// package the iPad bridge can unpack. Matches
-    /// `SequencePackage`'s constructor detection on the core side.
-    private func isPackageURL(_ url: URL) -> Bool {
-        let ext = url.pathExtension.lowercased()
-        return ext == "xsqz" || ext == "zip" || ext == "piz"
     }
 
     /// Run once per open: surface the recovery alert when the
@@ -1639,6 +1635,122 @@ private struct ShowFolderBackupAlertsModifier: ViewModifier {
                     "Backed up to Backup/\(result.runName) with errors:\n"
                     + result.errors.joined(separator: "\n")
             }
+        }
+    }
+}
+
+/// A file from outside the app (Files, AirDrop).
+private struct IncomingFile {
+    /// Unsaved changes that opening it can drop.
+    enum Question { case sequence, layout }
+
+    let id = UUID()
+    let url: URL
+    var answered: Set<Question> = []
+
+    /// True iff the URL's pathExtension marks it as a sequence
+    /// package the iPad bridge can unpack. Matches
+    /// `SequencePackage`'s constructor detection on the core side.
+    var isPackage: Bool {
+        let ext = url.pathExtension.lowercased()
+        return ext == "xsqz" || ext == "zip" || ext == "piz"
+    }
+
+    /// What to ask before opening it, or nil when it can be opened.
+    @MainActor func question(_ viewModel: SequencerViewModel) -> Question? {
+        if !answered.contains(.sequence) && viewModel.checkDirtyNow() { return .sequence }
+        // A package loads its own show folder over ours.
+        if isPackage && !answered.contains(.layout) && viewModel.hasUnsavedLayoutOfOwnShow { return .layout }
+        return nil
+    }
+}
+
+/// What a file from outside the app can need: the question Close asks
+/// (`SequencerView`) when the open sequence has unsaved changes, and the
+/// alert saying that a file was not opened. Both wait until no sheet or
+/// other question is on the screen, which could keep them from appearing.
+private struct OpenFromOutsideModifier: ViewModifier {
+    let viewModel: SequencerViewModel
+    /// The file to ask about, until the question is on the screen.
+    @Binding var held: IncomingFile?
+    let onOpen: (IncomingFile) -> Void
+
+    @State private var asked: IncomingFile?
+    @State private var question: IncomingFile.Question = .sequence
+    @State private var asking = false
+    @State private var showingError = false
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: held?.id) {
+                guard held != nil, await screenIsFree(afterError: true), let file = held else { return }
+                held = nil
+                // The sequence may be saved or closed by now, or closing.
+                guard !viewModel.isBusyLoading, let needed = file.question(viewModel) else {
+                    onOpen(file)
+                    return
+                }
+                asked = file
+                question = needed
+                asking = true
+            }
+            .task(id: viewModel.openErrorMessage) {
+                guard viewModel.openErrorMessage != nil else { return }
+                guard await screenIsFree(afterError: false), viewModel.openErrorMessage != nil else { return }
+                showingError = true
+            }
+            .confirmationDialog(question == .layout ? "Unsaved Layout Changes" : "Unsaved Changes",
+                                isPresented: $asking,
+                                titleVisibility: .visible) {
+                if question == .sequence {
+                    Button("Save and Close") { saveThenOpen() }
+                }
+                Button("Discard Changes", role: .destructive) { discardThenOpen() }
+                Button("Cancel", role: .cancel) { held = nil }
+            } message: {
+                Text(question == .layout
+                     ? "Opening this package drops the unsaved changes to the layout and controllers. To keep them, cancel and save them in the Edit Layout window."
+                     : "This sequence has unsaved changes.")
+            }
+            .alert("Cannot Open Sequence",
+                   isPresented: Binding(
+                    get: { showingError },
+                    set: { if !$0 { showingError = false; viewModel.openErrorMessage = nil } })) {
+                Button("OK", role: .cancel) { }
+            } message: {
+                Text(viewModel.openErrorMessage ?? "")
+            }
+    }
+
+    /// False when a newer file or message took over.
+    private func screenIsFree(afterError: Bool) async -> Bool {
+        while asking || ContentView.isPresentingAnything || (afterError && viewModel.openErrorMessage != nil) {
+            try? await Task.sleep(for: .milliseconds(300))
+            if Task.isCancelled { return false }
+        }
+        return true
+    }
+
+    /// The newest file: one that came while the question was up is in `held`.
+    private func takeFile() -> IncomingFile? {
+        defer { held = nil }
+        return held ?? asked
+    }
+
+    private func discardThenOpen() {
+        guard var file = takeFile() else { return }
+        file.answered.formUnion(asked?.answered ?? [])
+        file.answered.insert(question)
+        onOpen(file)
+    }
+
+    private func saveThenOpen() {
+        guard let file = takeFile() else { return }
+        if !viewModel.checkDirtyNow() || viewModel.saveSequence() {
+            onOpen(file)
+        } else if viewModel.saveConflict == nil && !viewModel.collab.blocksPlainSave {
+            // For those two, saveSequence already shows something.
+            viewModel.openErrorMessage = "The open sequence could not be saved, so \(file.url.lastPathComponent) was not opened."
         }
     }
 }

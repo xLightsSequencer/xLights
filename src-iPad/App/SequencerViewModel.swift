@@ -95,6 +95,11 @@ class SequencerViewModel {
     /// `.xsqz`. Wiped in closeSequence so repeated opens don't leak
     /// tmp dirs.
     @ObservationIgnored var packageSandboxDir: URL?
+
+    /// The last save reached the sandbox copy, which the bridge counts as
+    /// saved, but not `packageOriginalURL`: there are still changes to save.
+    @ObservationIgnored private var packageCopyBackFailed = false
+
     /// Dirty marker mirrored from `XLSequenceDocument.isSequenceDirty`.
     /// Updated by the dirty-poll timer (500ms) while a sequence is
     /// loaded — toolbar Save / close-with-prompt key off it. Poll
@@ -250,6 +255,9 @@ class SequencerViewModel {
     func endPreparing(_ path: String) {
         if preparingPath == path { preparingPath = nil }
     }
+
+    /// Why a sequence or package was not opened; the app shell shows it.
+    var openErrorMessage: String?
 
     /// Post-load "missing model" reconciliation prompt. Populated by
     /// `performOpenSequence` after a successful open whenever the
@@ -2018,6 +2026,7 @@ class SequencerViewModel {
         // the freshly-repacked sandbox file back to the original URL
         // and `closeSequence` can wipe the sandbox scratch dir.
         packageOriginalURL = originalURL
+        packageCopyBackFailed = false
         packageSandboxDir = URL(fileURLWithPath: sandboxPath).deletingLastPathComponent()
 
         let doc = document
@@ -2229,9 +2238,11 @@ class SequencerViewModel {
                 let sandboxURL = URL(fileURLWithPath: sandboxPkgPath)
                 if !copySandboxBackToOriginal(sandboxURL: sandboxURL,
                                                originalURL: originalURL) {
+                    packageCopyBackFailed = true
                     return false
                 }
             }
+            packageCopyBackFailed = false
             isDirty = false
             XLSequenceDocument.removeSequenceAutosaveIfMine(forPath: path)
             // Lightweight Backup-On-Save: snapshot the just-saved .xsq
@@ -2409,6 +2420,7 @@ class SequencerViewModel {
         XLSequenceDocument.obtainAccess(toPath: path, enforceWritable: true)
         let ok = document.saveSequence(as: path)
         if ok {
+            packageCopyBackFailed = false
             isDirty = false
             // Save-As writes to a freshly-picked, writable location —
             // the new working file is no longer read-only.
@@ -2435,11 +2447,22 @@ class SequencerViewModel {
     /// mutation for a few hundred milliseconds otherwise.
     func checkDirtyNow() -> Bool {
         guard isSequenceLoaded else { return false }
-        let dirty = document.isSequenceDirty()
+        let dirty = hasUnsavedSequenceChanges
         if dirty != isDirty {
             isDirty = dirty
         }
         return dirty
+    }
+
+    private var hasUnsavedSequenceChanges: Bool {
+        document.isSequenceDirty() || packageCopyBackFailed
+    }
+
+    /// Opening a package would drop these: it loads its own show folder
+    /// over the user's.
+    var hasUnsavedLayoutOfOwnShow: Bool {
+        isShowFolderLoaded && !document.isPackagedSequence() && !collab.restoreShowFolderOnClose
+            && document.hasUnsavedLayoutChanges()
     }
 
     private func startDirtyPolling() {
@@ -2451,7 +2474,7 @@ class SequencerViewModel {
             // is the type-system bridge to that runtime contract.
             MainActor.assumeIsolated {
                 guard let self else { return }
-                let dirty = self.document.isSequenceDirty()
+                let dirty = self.hasUnsavedSequenceChanges
                 if dirty != self.isDirty {
                     self.isDirty = dirty
                 }
@@ -2943,6 +2966,7 @@ class SequencerViewModel {
         let wasPackaged = sandbox != nil
         packageSandboxDir = nil
         packageOriginalURL = nil
+        packageCopyBackFailed = false
 
         // Post-package cleanup: if we opened an `.xsqz` on a fresh
         // install with no pre-existing show folder, the bridge's
