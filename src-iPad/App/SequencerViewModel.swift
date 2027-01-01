@@ -9506,13 +9506,10 @@ class SequencerViewModel {
         }
         guard changed else { return }
         renderEffectAndTrack(rowIndex: rowIndex, effectIndex: effectIndex)
-        // Don't reloadRows — fade changes don't affect rows[] geometry,
-        // and we don't want to invalidate all tiles. The canvas reads
-        // live fades via the fadeProvider closure, which hits the
-        // document directly, so its next invalidate(xRanges:) picks up
-        // the new values. Do bump the @Observable by nil-ing and
-        // re-setting the selection so SwiftUI re-evaluates bodies that
-        // depend on selected settings.
+        // No reloadRows: fades aren't in `rows`. The grid asks the document
+        // for them when it draws, so it only needs to be told to. The render
+        // doesn't do that while rendering is suspended.
+        inspectorRevision &+= 1
         undoManager.registerUndo(withTarget: self) { vm in
             vm.adjustFade(rowIndex: rowIndex, effectIndex: effectIndex,
                           fadeInSec: oldIn, fadeOutSec: oldOut)
