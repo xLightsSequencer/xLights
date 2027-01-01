@@ -276,6 +276,8 @@ struct CanvasRowView: View {
     /// selected effect's own layer. 0 → nothing to composite.
     private var layersBelowCount: Int {
         guard let sel = viewModel.selectedEffect else { return 0 }
+        // The document isn't observed: layers come and go with the rows.
+        _ = viewModel.rowsRevision
         let row = Int32(sel.rowIndex)
         let currentLayer = Int(viewModel.document.rowLayerIndex(at: row))
         let total = Int(viewModel.document.rowLayerCount(at: row))

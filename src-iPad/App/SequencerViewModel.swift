@@ -132,6 +132,10 @@ class SequencerViewModel {
     /// `reloadRows` populates `timing` exactly for the indices in that list.
     private(set) var timingRows: [RowInfo] = []
     private(set) var modelRows: [RowInfo] = []
+    /// Moves with every `reloadRows()`. Rows equal to the old ones notify
+    /// nobody, but the grid, row headers and menus also show what isn't in
+    /// them: locked effects, Disable Render, the chosen view.
+    private(set) var rowsRevision = 0
     var sequenceFiles: [SequenceEntry] = []
 
     // Audio state
@@ -4417,6 +4421,9 @@ class SequencerViewModel {
     /// call site in this file goes through one of these so the grid
     /// stays in sync with the renderer.
     private func renderEffectAndTrack(rowIndex: Int, effectIndex: Int) {
+        if selectedEffect?.rowIndex == rowIndex, selectedEffect?.effectIndex == effectIndex {
+            followSelectedEffect()
+        }
         if renderSuspended {
             noteSuspendedDirty(rowIndex: rowIndex, startMS: 0, endMS: Int(sequenceDurationMS))
             return
@@ -4698,6 +4705,20 @@ class SequencerViewModel {
         }
     }
 
+    /// The inspector shows `selectedEffectSettings`, a copy. Every change that
+    /// is not made in the inspector itself ends in `reloadRows()` or
+    /// `renderEffectAndTrack()`, and both read the copy again here.
+    private func followSelectedEffect() {
+        guard let sel = selectedEffect else { return }
+        let row = Int32(sel.rowIndex), index = Int32(sel.effectIndex)
+        // Another effect can be in this place now.
+        guard document.effectName(forRow: row, at: index) == sel.name else { return }
+        var now: [String: String] = [:]
+        for (k, v) in document.effectSettings(forRow: row, at: index) { now[k] = v }
+        for (k, v) in document.effectPalette(forRow: row, at: index) { now[k] = v }
+        if now != selectedEffectSettings { selectedEffectSettings = now }
+    }
+
     /// Reset the selected effect's settings panel back to the effect's
     /// defaults — desktop parity for the per-panel right-click "Reset
     /// panel" action (each effect panel's reset clears its controls to
@@ -4916,6 +4937,9 @@ class SequencerViewModel {
     /// `propertyId` is only consulted for `source == "effect"`, where it
     /// becomes the setting id passed to `RenderableEffect::GetSettingOptions`.
     func dynamicOptions(source: String, propertyId: String) -> [String] {
+        // The document isn't observed: timing tracks, models and layers
+        // change with the rows.
+        _ = rowsRevision
         switch source {
         case "timingTracks":
             return document.timingTrackNames()
@@ -4932,9 +4956,7 @@ class SequencerViewModel {
             // without a selected effect. Index -1 (the main track) is
             // implicit in the effect's own default; the choice lists the
             // named alternates.
-            let n = document.altTrackCount()
-            guard n > 0 else { return [] }
-            return (0..<n).map { document.altTrackDisplayName(at: $0) }
+            return altAudioTrackNames
         default:
             break
         }
@@ -5765,6 +5787,8 @@ class SequencerViewModel {
                                _ description: String) {
         let before = effectDescription(rowIndex: rowIndex, effectIndex: effectIndex)
         if before == description { return }
+        // Nothing to render, and no row changes.
+        defer { followSelectedEffect() }
         _ = document.setEffectDescription(description,
                                             forRow: Int32(rowIndex),
                                             atIndex: Int32(effectIndex))
@@ -10268,6 +10292,7 @@ class SequencerViewModel {
                 guard let self = self else { return }
                 if ok {
                     self.stemsAvailable = true
+                    self.reloadAltTracks()  // the stems are saved as tracks
                     self.stemsPhase = .ready
                     self.applyPendingStemFilter()
                 } else {
@@ -10739,6 +10764,7 @@ class SequencerViewModel {
         rows = newRows
         timingRows = newRows.filter { $0.timing != nil }
         modelRows = newRows.filter { $0.timing == nil }
+        rowsRevision &+= 1
     }
 
     func reloadRows() {
@@ -10851,6 +10877,7 @@ class SequencerViewModel {
         setRows(newRows)
         // Overlay positions are display-row indices.
         if collab.role != .none { refreshCollabOverlay() }
+        followSelectedEffect()
     }
 }
 
