@@ -2819,13 +2819,15 @@ struct SequencerGridV2View: View {
         }
         return EffectsMetalGridView(
             rows: modelRows,
+            rowsRevision: viewModel.rowsRevision,
             metrics: metrics,
             pixelsPerMS: timeline.pixelsPerMS,
             selection: viewModel.selectedEffect,
             selectedEffects: viewModel.selectedEffects,
             activeDrag: viewModel.activeDrag,
             timingMarkTimesMS: collectActiveTimingMarkTimes(),
-            renderedBackgroundsRevision: viewModel.renderedBackgroundsRevision,
+            renderedBackgroundsRevision: viewModel.renderedBackgroundsRevision
+                &+ viewModel.renderingPreviewRevision,
             inspectorRevision: viewModel.inspectorRevision,
             showEffectBackgrounds: showEffectBackgrounds,
             showTransitionMarks: showTransitionMarks,

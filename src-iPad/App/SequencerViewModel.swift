@@ -132,6 +132,10 @@ class SequencerViewModel {
     /// `reloadRows` populates `timing` exactly for the indices in that list.
     private(set) var timingRows: [RowInfo] = []
     private(set) var modelRows: [RowInfo] = []
+    /// Moves with every `reloadRows()`. Rows equal to the old ones notify
+    /// nobody, but the grid, row headers and menus also show what isn't in
+    /// them: locked effects, Disable Render, the chosen view.
+    private(set) var rowsRevision = 0
     var sequenceFiles: [SequenceEntry] = []
 
     // Audio state
@@ -517,7 +521,7 @@ class SequencerViewModel {
     /// zoom to force a redraw.
     var renderedBackgroundsRevision: Int = 0
     /// Bumped once a second while a full render runs, so the previews show
-    /// the frames as they fill in.
+    /// the frames, and the grid the effect backgrounds, as they fill in.
     private(set) var renderingPreviewRevision: Int = 0
     /// The latest full render's setup. Replaced when another full render is
     /// requested and cancelled when the render is cancelled, so a pass that
@@ -10739,6 +10743,7 @@ class SequencerViewModel {
         rows = newRows
         timingRows = newRows.filter { $0.timing != nil }
         modelRows = newRows.filter { $0.timing == nil }
+        rowsRevision &+= 1
     }
 
     func reloadRows() {
