@@ -5399,9 +5399,7 @@ class SequencerViewModel {
                         if document.setEffectSettingValue(v, forKey: k,
                                                           inRow: Int32(sel.rowIndex),
                                                           at: Int32(sel.effectIndex)) {
-                            prevValues.append(Prev(rowIndex: sel.rowIndex,
-                                                    effectIndex: sel.effectIndex,
-                                                    key: k, value: old))
+                            prevValues.append(SettingUndo(ref: ref, key: k, value: old))
                         }
                     }
                 }
