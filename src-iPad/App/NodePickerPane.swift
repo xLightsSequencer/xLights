@@ -134,7 +134,7 @@ struct NodePickerTarget: Identifiable {
 ///     state node lists) — node-range strings.
 enum FaceStateAttr {
     static func isNodeRange(key: String) -> Bool {
-        if key == "Type" || key == "CustomColors" || key == "ImagePlacement" {
+        if key == "Type" || key == "CustomColors" || key == "ImagePlacement" || key == "StateOutline" {
             return false
         }
         if key.hasSuffix("-Color") || key.hasSuffix("-Name") {

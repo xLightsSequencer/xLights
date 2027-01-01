@@ -73,6 +73,7 @@ void SetHeadlessNoDock(); // ExternalHooksMacOSUI.mm — demote to background (n
 #include <sstream>
 #include "shared/utils/BitmapCache.h"
 #include "utils/CurlManager.h"
+#include "utils/LogFormat.h"
 #include "render/SequencePackage.h"
 #include "utils/AppCallbacks.h"
 #ifdef __APPLE__
@@ -267,7 +268,7 @@ void InitialiseLogging(bool fromMain)
         loggingInitialised = true;
         spdlog::initialize_logger(file_logger);
         spdlog::set_default_logger(file_logger);
-        spdlog::set_pattern("%Y-%m-%d %H:%M:%S.%e [%n %l] %v");
+        spdlog::set_formatter(MakeLogFormatter("%Y-%m-%d %H:%M:%S.%e [%n %l] %v"));
         spdlog::flush_on(spdlog::level::info);
 
         auto render_logger = std::make_shared<spdlog::logger>("render", rotating_file_sink);
@@ -322,6 +323,7 @@ void ApplyLoggingSpecialOptions()
     consoleApplied = true;
 
     auto stdout_sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
+    stdout_sink->set_formatter(MakeLogFormatter());
     // Called from SetDir on the main thread before rendering is active, so
     // mutating sinks() here does not race with concurrent log calls.
     spdlog::apply_all([&](std::shared_ptr<spdlog::logger> logger) {

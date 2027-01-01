@@ -16,6 +16,7 @@
 #include <list>
 
 #include "FacesEffect.h"
+#include "../render/CommandExecutor.h"
 #include "../utils/xlImage.h"
 #include "../models/Model.h"
 #include "../models/SubModel.h"
@@ -1018,6 +1019,154 @@ static const std::string &findKey(const std::map<std::string, std::string> &m, c
 }
 
 
+bool FacesEffect::IsOutlineState(const std::map<std::string, std::string>& state) {
+    return findKey(state, "Type") == "NodeRange" && findKey(state, "CustomColors") == "1";
+}
+
+std::string FacesEffect::GetFaceStateOutline(const Model* model, const std::string& faceDefinition,
+                                             const SequenceFaces* sequenceFaces) {
+    if (model != nullptr && model->GetDisplayAs() == DisplayAsType::SubModel) {
+        model = static_cast<const SubModel*>(model)->GetParent();
+    } else if (model != nullptr && model->GetDisplayAs() == DisplayAsType::ModelGroup) {
+        model = static_cast<const ModelGroup*>(model)->GetFirstModel();
+    }
+    if (model == nullptr || faceDefinition == XLIGHTS_PGOFACES_FILE ||
+        faceDefinition == "Rendered" || faceDefinition == "Matrix") {
+        return "";
+    }
+
+    // same fallback as rendering: an unnamed or unknown face means the first one
+    const auto& faces = model->GetFaceInfo();
+    auto face = faces.find(faceDefinition);
+    if (face == faces.end()) {
+        if (sequenceFaces != nullptr && sequenceFaces->GetFace(faceDefinition) != nullptr) {
+            return "";
+        }
+        face = faces.begin();
+        while (face != faces.end() && face->first.empty()) {
+            ++face;
+        }
+    }
+    if (face == faces.end() || findKey(face->second, "Type") != "NodeRange") {
+        return "";
+    }
+
+    const std::string& name = findKey(face->second, STATE_OUTLINE_KEY);
+    const auto state = model->GetStateInfo().find(name);
+    if (name.empty() || state == model->GetStateInfo().end() || !IsOutlineState(state->second)) {
+        return "";
+    }
+    return name;
+}
+
+void FacesEffect::ApplyStateOutline(CommandExecutor& exec, Effect* effect, const Model* model) {
+    if (effect == nullptr || effect->GetEffectName() != "Faces") return;
+    const SequenceFaces* sequenceFaces = nullptr;
+    if (const EffectLayer* layer = effect->GetParentEffectLayer(); layer != nullptr && layer->GetParentElement() != nullptr) {
+        if (const SequenceElements* elements = layer->GetParentElement()->GetSequenceElements(); elements != nullptr) {
+            sequenceFaces = &elements->GetSequenceFaces();
+        }
+    }
+    const std::string state = GetFaceStateOutline(model, std::as_const(*effect).GetSettings().Get("E_CHOICE_Faces_FaceDefinition", ""),
+                                                  sequenceFaces);
+    if (state.empty()) return;
+    exec.SetEffectSetting(effect, "E_CHECKBOX_Faces_Outline", std::string("1"), false);
+    exec.SetEffectSetting(effect, "E_CHOICE_Faces_UseState", state, false);
+}
+
+bool FacesEffect::ApplyModelChange(SettingsMap& settings, const Model* from, const Model* to,
+                                   const SequenceFaces* sequenceFaces) {
+    const std::string face = std::as_const(settings).Get("E_CHOICE_Faces_FaceDefinition", "");
+    const std::string current = std::as_const(settings).Get("E_CHOICE_Faces_UseState", "");
+    if (current != GetFaceStateOutline(from, face, sequenceFaces)) return false;
+
+    const std::string state = GetFaceStateOutline(to, face, sequenceFaces);
+    if (state == current) return false;
+    if (state.empty()) {
+        settings.erase("E_CHECKBOX_Faces_Outline");
+        settings.erase("E_CHOICE_Faces_UseState");
+    } else {
+        settings["E_CHECKBOX_Faces_Outline"] = "1";
+        settings["E_CHOICE_Faces_UseState"] = state;
+    }
+    return true;
+}
+
+bool FacesEffect::ApplyFaceChange(SettingsMap& settings, const Model* model, const std::string& newFace) {
+    if (model != nullptr && model->GetDisplayAs() == DisplayAsType::SubModel) {
+        model = static_cast<const SubModel*>(model)->GetParent();
+    } else if (model != nullptr && model->GetDisplayAs() == DisplayAsType::ModelGroup) {
+        model = static_cast<const ModelGroup*>(model)->GetFirstModel();
+    }
+    if (model == nullptr) return false;
+
+    // only a face the model has: a sequence face must not borrow the first one's state
+    const bool named = !newFace.empty() && newFace != "Default";
+    const std::string state = named && model->GetFaceInfo().find(newFace) == model->GetFaceInfo().end() ? std::string() : GetFaceStateOutline(model, newFace);
+    const std::string current = std::as_const(settings).Get("E_CHOICE_Faces_UseState", "");
+    if (!state.empty()) {
+        if (current == state && std::as_const(settings).Get("E_CHECKBOX_Faces_Outline", "") == "1") return false;
+        settings["E_CHECKBOX_Faces_Outline"] = "1";
+        settings["E_CHOICE_Faces_UseState"] = state;
+        return true;
+    }
+    if (current.empty()) return false;
+    for (const auto& [name, face] : model->GetFaceInfo()) {
+        if (findKey(face, STATE_OUTLINE_KEY) == current) {
+            settings.erase("E_CHECKBOX_Faces_Outline");
+            settings.erase("E_CHOICE_Faces_UseState");
+            return true;
+        }
+    }
+    return false;
+}
+
+// Empty entries and the stored name don't make two states differ.
+static bool SameState(const std::map<std::string, std::string>& a, const std::map<std::string, std::string>& b) {
+    auto covers = [](const std::map<std::string, std::string>& x, const std::map<std::string, std::string>& y) {
+        for (const auto& [key, value] : x) {
+            if (key == "Name" || value.empty()) continue;
+            auto it = y.find(key);
+            if (it == y.end() || it->second != value) return false;
+        }
+        return true;
+    };
+    return covers(a, b) && covers(b, a);
+}
+
+void FacesEffect::ImportStateOutline(std::map<std::string, std::string>& face,
+                                     const std::map<std::string, std::map<std::string, std::string>>& sourceStates,
+                                     std::map<std::string, std::map<std::string, std::string>>& states) {
+    auto outline = face.find(STATE_OUTLINE_KEY);
+    if (outline == face.end()) return;
+    auto source = sourceStates.find(outline->second);
+    if (source == sourceStates.end()) {
+        face.erase(outline);
+        return;
+    }
+    std::string name = source->first;
+    for (int i = 1;; ++i) {
+        auto existing = states.find(name);
+        if (existing == states.end()) {
+            states[name] = source->second;
+            break;
+        }
+        if (SameState(existing->second, source->second)) break;
+        name = source->first + "-" + std::to_string(i);
+    }
+    outline->second = name;
+}
+
+void FacesEffect::PruneStateOutlines(std::map<std::string, std::map<std::string, std::string>>& faces,
+                                     const std::map<std::string, std::map<std::string, std::string>>& states) {
+    for (auto& [faceName, face] : faces) {
+        auto it = face.find(STATE_OUTLINE_KEY);
+        if (it != face.end() && states.find(it->second) == states.end()) {
+            face.erase(it);
+        }
+    }
+}
+
 void FacesEffect::RenderFaces(RenderBuffer& buffer,
                               SequenceElements* elements, const std::string& faceDef,
                               const std::string& Phoneme, const std::string& trackName,
@@ -1115,6 +1264,11 @@ void FacesEffect::RenderFaces(RenderBuffer& buffer,
                 found = true;
             }
         }
+    }
+
+    // no face anywhere means nothing to light; "Rendered" only draws on a model that has one
+    if (!found && seqFaceDef == nullptr && model_info->GetFaceInfo().empty()) {
+        return;
     }
 
     std::map<std::string, std::string> emptyMap;

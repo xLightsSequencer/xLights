@@ -37,6 +37,7 @@
 #include <algorithm>
 
 #include "SubModelsPanel.h"
+#include "effects/FacesEffect.h"
 
 #include "models/SubModelOps.h"
 #include <wx/progdlg.h>
@@ -3387,11 +3388,11 @@ void SubModelsPanel::ImportCustomModel(std::string filename)
     // Import nested submodels
     ImportCustomModelSubModels(customModel, name, nodeMap);
     
-    // Import faces
-    ImportCustomModelFaces(customModel, nodeMap);
+    // Import states first: a face may name one as its outline
+    const auto stateNames = ImportCustomModelStates(customModel, nodeMap);
     
-    // Import states
-    ImportCustomModelStates(customModel, nodeMap);
+    // Import faces
+    ImportCustomModelFaces(customModel, nodeMap, stateNames);
     
     // Finalize
     ValidateWindow();
@@ -3523,7 +3524,8 @@ wxString SubModelsPanel::RemapNodesInStrand(const wxString& strand, const std::m
 // Helper: Import faces from custom model
 void SubModelsPanel::ImportCustomModelFaces(
     const XmlSerialize::CustomModelImportData& customModel,
-    const std::map<int, int>& nodeMap)
+    const std::map<int, int>& nodeMap,
+    const std::map<std::string, std::string>& stateNames)
 {
     for (const auto& faceData : customModel.faces) {
         // Create a new face with remapped nodes
@@ -3532,6 +3534,11 @@ void SubModelsPanel::ImportCustomModelFaces(
         for (const auto& [key, value] : faceData.attributes) {
             if (key == "Name" || key == "Type") {
                 remappedAttributes[key] = value;
+            } else if (key == FacesEffect::STATE_OUTLINE_KEY) {
+                // a state name, not nodes; drop it if that state didn't come along
+                if (auto it = stateNames.find(value); it != stateNames.end()) {
+                    remappedAttributes[key] = it->second;
+                }
             } else {
                 // Remap node values
                 remappedAttributes[key] = RemapNodesInStrand(value, nodeMap).ToStdString();
@@ -3554,10 +3561,11 @@ void SubModelsPanel::ImportCustomModelFaces(
 }
 
 // Helper: Import states from custom model
-void SubModelsPanel::ImportCustomModelStates(
+std::map<std::string, std::string> SubModelsPanel::ImportCustomModelStates(
     const XmlSerialize::CustomModelImportData& customModel,
     const std::map<int, int>& nodeMap)
 {
+    std::map<std::string, std::string> stateNames;
     for (const auto& stateData : customModel.states) {
         // Create a new state with remapped nodes
         std::map<std::string, std::string> remappedAttributes;
@@ -3583,7 +3591,9 @@ void SubModelsPanel::ImportCustomModelStates(
         
         // Use the new data structure based method
         model->AddState(remappedAttributes);
+        stateNames[stateData.name] = sname.ToStdString();
     }
+    return stateNames;
 }
 
 void SubModelsPanel::ExportSubModels(wxString const& filename)

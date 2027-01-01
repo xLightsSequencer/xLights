@@ -69,6 +69,7 @@ private:
 
     std::map<std::string, std::map<std::string, std::string>> _originalFaceInfo;
     std::map<std::string, std::map<std::string, std::string>> _originalStateInfo;
+    std::vector<std::pair<std::string, std::string>> _renamedStates;
 
     DECLARE_EVENT_TABLE()
 };

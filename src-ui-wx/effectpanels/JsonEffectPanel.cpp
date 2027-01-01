@@ -2111,7 +2111,7 @@ void JsonEffectPanel::SetPanelStatus(Model* cls) {
         }
     }
 
-    auto populateFromDefinitions = [this, m](const std::string& sourceName, const FaceStateData& defs) {
+    auto populateFromDefinitions = [this, m](const std::string& sourceName, const std::vector<std::string>& names) {
         for (auto& [id, info] : properties_) {
             if (info.dynamicOptions != sourceName || info.choice == nullptr) continue;
             wxString selection = info.choice->GetStringSelection();
@@ -2123,11 +2123,8 @@ void JsonEffectPanel::SetPanelStatus(Model* cls) {
                 info.choice->Append("");
             }
             if (m != nullptr) {
-                std::set<std::string> seen;
-                for (const auto& it : defs) {
-                    if (seen.insert(it.first).second) {
-                        info.choice->Append(wxString(it.first));
-                    }
+                for (const auto& name : names) {
+                    info.choice->Append(wxString(name));
                 }
             }
             if (!selection.empty()) {
@@ -2140,16 +2137,15 @@ void JsonEffectPanel::SetPanelStatus(Model* cls) {
     };
 
     if (m != nullptr) {
-        populateFromDefinitions("states", m->GetStateInfo());
+        std::vector<std::string> stateNames;
+        for (const auto& it : m->GetStateInfo()) {
+            stateNames.push_back(it.first);
+        }
+        populateFromDefinitions("states", stateNames);
 
         // sequence-level face definitions are usable by any model; model
-        // definitions win on a name clash (map::insert keeps existing keys)
-        FaceStateData faceDefs = m->GetFaceInfo();
-        if (mSequenceElements != nullptr) {
-            const auto& seqFaces = mSequenceElements->GetSequenceFaces().GetFaces();
-            faceDefs.insert(seqFaces.begin(), seqFaces.end());
-        }
-        populateFromDefinitions("faces", faceDefs);
+        // definitions win on a name clash and are listed first
+        populateFromDefinitions("faces", SequenceFaces::GetFaceNames(m->GetFaceInfo(), mSequenceElements != nullptr ? &mSequenceElements->GetSequenceFaces() : nullptr));
 
         // Populate any choice that wants the model's per-channel node names
         // (e.g. Servo's Channel selector). Skips empty / "-"-prefixed names

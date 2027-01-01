@@ -319,8 +319,10 @@ private:
     wxString RemapNodesInStrand(const wxString& strand, const std::map<int, int>& nodeMap);
     void ImportCustomModelFaces(
         const struct XmlSerialize::CustomModelImportData& customModel,
-        const std::map<int, int>& nodeMap);
-    void ImportCustomModelStates(
+        const std::map<int, int>& nodeMap,
+        const std::map<std::string, std::string>& stateNames);
+    // Returns the name each imported state was added under.
+    std::map<std::string, std::string> ImportCustomModelStates(
         const struct XmlSerialize::CustomModelImportData& customModel,
         const std::map<int, int>& nodeMap);
 

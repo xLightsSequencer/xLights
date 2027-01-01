@@ -8,6 +8,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include "effects/FacesEffect.h"
 #include "../xLightsMain.h"
 #include <wx/modalhook.h>
 #include "xLightsVersion.h"
@@ -1539,6 +1540,13 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                     e.SetColourOnlyPalette(palette, true);
                 }
             }, false);
+        }
+        // As in the sequencer, unless the caller said what outline it wants.
+        if (valid != nullptr) {
+            const SettingsMap& given = std::as_const(*valid).GetSettings();
+            if (given.FindValue("E_CHECKBOX_Faces_Outline") == nullptr && given.FindValue("E_CHOICE_Faces_UseState") == nullptr) {
+                FacesEffect::ApplyStateOutline(exec, valid, AllModels[to->GetModelName()]);
+            }
         }
         mainSequencer->PanelEffectGrid->Refresh();
         nlohmann::json res;

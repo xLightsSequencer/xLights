@@ -24,6 +24,7 @@
 #include <cassert>
 #include "Parallel.h"
 #include "FFmpegVideoReader.h"
+#include "SpareDevices.h"
 #include "VideoPixelConvert.h"
 #include "utils/BackgroundRelease.h"
 #include <winerror.h>
@@ -135,6 +136,24 @@ static void MaybeRecoverCap()
                  MF_CAP_RECOVER_MS / 1000, __mfMaxReaders);
 }
 
+// Creating a device takes longer than the rest of an open, and the driver
+// creates them one at a time, so clips that open together wait for each other.
+// So a reader that closes leaves its device to the next one that opens. It is
+// never shared by two open readers: each call holds the device's lock, and
+// decoding was several times slower that way.
+//
+// An idle device costs about as much memory as an open reader, so there are
+// never more spares than open readers, and none once the last one closes. More
+// than four gained nothing in a sequence with seven rows of short clips.
+static constexpr int MAX_SPARE_DEVICES = 4;
+
+// Never destroyed, like MFStateMutex.
+static SpareDevices<ID3D11Device>& Spares()
+{
+    static SpareDevices<ID3D11Device>* spares = new SpareDevices<ID3D11Device>();
+    return *spares;
+}
+
 bool WindowsHardwareVideoReader::TryReserveDecoder()
 {
     MaybeRecoverCap();
@@ -158,7 +177,8 @@ bool WindowsHardwareVideoReader::TryReserveDecoder()
 
 void WindowsHardwareVideoReader::ReleaseDecoder()
 {
-    if (__mfActiveReaders.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+    const int stillOpen = __mfActiveReaders.fetch_sub(1, std::memory_order_acq_rel) - 1;
+    if (stillOpen == 0) {
         // Last reader out. Nothing can be contending for a decoder any more, so
         // whatever the cooldown was waiting to subside has subsided - end it now
         // rather than make the next sequence sit out the remainder. A wedged
@@ -168,6 +188,7 @@ void WindowsHardwareVideoReader::ReleaseDecoder()
         std::lock_guard<std::mutex> lock(MFStateMutex());
         __mfCooldownUntil = std::chrono::steady_clock::time_point{};
     }
+    Spares().Trim((size_t)std::min(stillOpen, MAX_SPARE_DEVICES));
 }
 
 // Hardware decode just failed with `observed` readers open. If that is enough
@@ -540,6 +561,7 @@ public:
     }
     virtual ~WVHRStatic()
     {
+        Spares().Trim(0); // before their DLLs go
         if (_ok) {
             
             HRESULT hr = S_OK;
@@ -597,7 +619,10 @@ WindowsHardwareVideoReader::WindowsHardwareVideoReader(const std::string& filena
     D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
 
 #if defined(ENABLE_HW_DRIVER)
-    DYNAMICCALL("d3d11.dll", D3D11CreateDevice, nullptr COMMA D3D_DRIVER_TYPE_HARDWARE COMMA nullptr COMMA D3D11_CREATE_DEVICE_VIDEO_SUPPORT COMMA levels COMMA ARRAYSIZE(levels) COMMA D3D11_SDK_VERSION COMMA & _device COMMA nullptr COMMA nullptr, "WHVD: Failed to create D3D11 device");
+    _device = Spares().Take();
+    if (_device == nullptr) {
+        DYNAMICCALL("d3d11.dll", D3D11CreateDevice, nullptr COMMA D3D_DRIVER_TYPE_HARDWARE COMMA nullptr COMMA D3D11_CREATE_DEVICE_VIDEO_SUPPORT COMMA levels COMMA ARRAYSIZE(levels) COMMA D3D11_SDK_VERSION COMMA & _device COMMA nullptr COMMA nullptr, "WHVD: Failed to create D3D11 device");
+    }
 #else
     DYNAMICCALL("d3d11.dll", D3D11CreateDevice, nullptr COMMA D3D_DRIVER_TYPE_NULL COMMA nullptr COMMA 0 COMMA levels COMMA ARRAYSIZE(levels) COMMA D3D11_SDK_VERSION COMMA & _device COMMA nullptr COMMA nullptr, "WHVD: Failed to create D3D11 device");
 #endif
@@ -711,6 +736,7 @@ WindowsHardwareVideoReader::~WindowsHardwareVideoReader()
     // decoder, so the read is cancelled first. If even that does not finish,
     // everything goes to a thread of its own and the releases below find nothing.
     DropReadAhead(CLOSE_READ_WAIT_MS);
+    const bool worked = _reader != nullptr && !_hardwareFailed;
     // Release the reader before our own reference to the callback: the reader
     // holds one too, and dropping ours first would leave it calling into an
     // object that is already gone.
@@ -722,6 +748,10 @@ WindowsHardwareVideoReader::~WindowsHardwareVideoReader()
     }
     SafeRelease(&_deviceManager);
     ReleaseVideoProcessor();
+    if (worked && _device != nullptr) {
+        Spares().Keep(_device);
+        _device = nullptr;
+    }
     SafeRelease(&_device);
 
     if (_reservedDecoder) {

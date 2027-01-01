@@ -189,13 +189,13 @@ void SequenceFile::SetMediaFile(const std::string& ShowDir, const std::string& f
 
     DisposeAudio(audio);
 
-    ObtainAccessToURL(filename);
+    ObtainAccessToURL(media_file);
     std::error_code ec;
-    auto perms = std::filesystem::status(filename, ec).permissions();
+    auto perms = std::filesystem::status(media_file, ec).permissions();
     bool readable = !ec && (perms & std::filesystem::perms::owner_read) != std::filesystem::perms::none;
-    if (!filename.empty() && ::FileExists(filename) && readable) {
+    if (!media_file.empty() && ::FileExists(media_file) && readable) {
         spdlog::debug("SetMediaFile: Creating audio manager");
-        audio = std::make_shared<AudioManager>(filename, GetFrameMS());
+        audio = std::make_shared<AudioManager>(media_file, GetFrameMS());
 
         if (audio != nullptr) {
             ValueCurve::SetAudio(audio.get());

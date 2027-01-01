@@ -35,6 +35,7 @@
 #include "WQ.xpm"
 
 #include "ModelFacesPanel.h"
+#include "effects/FacesEffect.h"
 #include "shared/dialogs/CheckboxSelectDialog.h"
 #include "FaceMatrixHelpers.h"
 #include "render/SequenceFile.h"
@@ -88,6 +89,7 @@ const wxWindowID ModelFacesPanel::ID_PANEL5         = wxNewId();
 const wxWindowID ModelFacesPanel::ID_PANEL1         = wxNewId();
 const long       ModelFacesPanel::ID_TIMER1         = wxNewId();
 const wxWindowID ModelFacesPanel::ID_CHOICE_STATE_OUTLINE  = wxNewId();
+const wxWindowID ModelFacesPanel::ID_CHECKBOX_SAVE_STATE_OUTLINE = wxNewId();
 const wxWindowID ModelFacesPanel::ID_CHOICE_OUTLINE_FILTER = wxNewId();
 const wxWindowID ModelFacesPanel::ID_CHOICE_EYES_FILTER    = wxNewId();
 const wxWindowID ModelFacesPanel::ID_CHOICE_MOUTH_FILTER   = wxNewId();
@@ -249,6 +251,9 @@ ModelFacesPanel::ModelFacesPanel(wxWindow* parent, OutputManager* outputManager,
         StateOutlineChoice->Append(wxEmptyString);
         StateOutlineChoice->SetSelection(0);
         col->Add(StateOutlineChoice, 0, wxEXPAND|wxALL, 2);
+        SaveStateOutlineCheckBox = new wxCheckBox(NodeRangePanel, ID_CHECKBOX_SAVE_STATE_OUTLINE, _("Save outline as default"));
+        SaveStateOutlineCheckBox->Disable();
+        col->Add(SaveStateOutlineCheckBox, 0, wxALL|wxALIGN_LEFT, 2);
         NRToolbar->Add(col, 0, wxALL|wxALIGN_CENTER_VERTICAL, 2);
     }
 
@@ -439,6 +444,7 @@ ModelFacesPanel::ModelFacesPanel(wxWindow* parent, OutputManager* outputManager,
     Bind(wxEVT_COMMAND_CHECKBOX_CLICKED, &ModelFacesPanel::OnCustomColorCheckboxClick, this, ID_CHECKBOX2);
     Bind(wxEVT_COMMAND_CHECKBOX_CLICKED, &ModelFacesPanel::OnCheckBox_OutputToLightsClick, this, ID_CHECKBOX3);
     Bind(wxEVT_COMMAND_CHOICE_SELECTED, &ModelFacesPanel::OnStateOutlineChoiceSelect, this, ID_CHOICE_STATE_OUTLINE);
+    Bind(wxEVT_COMMAND_CHECKBOX_CLICKED, &ModelFacesPanel::OnSaveStateOutlineClick, this, ID_CHECKBOX_SAVE_STATE_OUTLINE);
     Bind(wxEVT_COMMAND_CHOICE_SELECTED, &ModelFacesPanel::OnOutlineFilterSelect, this, ID_CHOICE_OUTLINE_FILTER);
     Bind(wxEVT_COMMAND_CHOICE_SELECTED, &ModelFacesPanel::OnEyesFilterSelect,    this, ID_CHOICE_EYES_FILTER);
     Bind(wxEVT_COMMAND_CHOICE_SELECTED, &ModelFacesPanel::OnMouthFilterSelect,   this, ID_CHOICE_MOUTH_FILTER);
@@ -512,14 +518,51 @@ void ModelFacesPanel::SetSubModelCallbacks(std::function<std::vector<std::string
 void ModelFacesPanel::RefreshStateOutlineChoice(const std::map<std::string, std::map<std::string, std::string>>& stateInfo)
 {
     if (!StateOutlineChoice) return;
-    wxString current = StateOutlineChoice->GetStringSelection();
+    const wxString current = StateOutlineChoice->GetStringSelection();
     StateOutlineChoice->Clear();
     StateOutlineChoice->Append(wxEmptyString);
     for (const auto& stEntry : stateInfo) {
-        StateOutlineChoice->Append(stEntry.first);
+        if (FacesEffect::IsOutlineState(stEntry.second)) {
+            StateOutlineChoice->Append(stEntry.first);
+        }
     }
-    int idx = StateOutlineChoice->FindString(current);
-    StateOutlineChoice->SetSelection(idx != wxNOT_FOUND ? idx : 0);
+    SelectStateOutlineChoice();
+    // keep a state picked only for the preview
+    if (!SaveStateOutlineCheckBox->IsChecked() && !current.empty()) {
+        const int idx = StateOutlineChoice->FindString(current, true);
+        if (idx != wxNOT_FOUND) {
+            StateOutlineChoice->SetSelection(idx);
+            SaveStateOutlineCheckBox->Enable(NameChoice->GetSelection() != wxNOT_FOUND);
+        }
+    }
+}
+
+void ModelFacesPanel::SelectStateOutlineChoice()
+{
+    if (!StateOutlineChoice) return;
+    int idx = 0;
+    if (NameChoice->GetSelection() != wxNOT_FOUND) {
+        const auto face = faceData.find(NameChoice->GetString(NameChoice->GetSelection()).ToStdString());
+        if (face != faceData.end()) {
+            const auto saved = face->second.find(FacesEffect::STATE_OUTLINE_KEY);
+            if (saved != face->second.end()) {
+                idx = std::max(0, StateOutlineChoice->FindString(saved->second, true));
+            }
+        }
+    }
+    StateOutlineChoice->SetSelection(idx);
+    SaveStateOutlineCheckBox->SetValue(idx > 0);
+    SaveStateOutlineCheckBox->Enable(idx > 0);
+}
+
+void ModelFacesPanel::OnStateRenamed(const std::string& from, const std::string& to)
+{
+    for (auto& [name, face] : faceData) {
+        auto it = face.find(FacesEffect::STATE_OUTLINE_KEY);
+        if (it != face.end() && it->second == from) {
+            it->second = to;
+        }
+    }
 }
 
 void ModelFacesPanel::OnDeactivate()
@@ -636,12 +679,7 @@ void ModelFacesPanel::SetFaceInfo(Model* cls, std::map<std::string, std::map<std
         NodeRangeGrid->SetReadOnly(x, 1);
     }
 
-    StateOutlineChoice->Clear();
-    StateOutlineChoice->Append(wxEmptyString);
-    for (const auto& stEntry : cls->GetStateInfo()) {
-        StateOutlineChoice->Append(stEntry.first);
-    }
-    StateOutlineChoice->SetSelection(0);
+    RefreshStateOutlineChoice(cls->GetStateInfo());
     ResetFaceFilterDropdowns();
 
     if (_modelPreview) CallAfter([this]() { UpdatePreview("", *wxWHITE); });
@@ -724,6 +762,7 @@ void ModelFacesPanel::SelectFaceModel(const std::string& name)
         std::map<std::string, std::string>& info = faceData[name];
         CustomColorNodeRanges->SetValue(SetGrid(NodeRangeGrid, info));
         UpdateFaceFilterDropdownItems();
+        SelectStateOutlineChoice();
     } else {
         FaceTypeChoice->ChangeSelection(MATRIX_FACE);
         for (int r = 0; r < MatrixModelsGrid->GetNumberRows(); r++) {
@@ -1766,7 +1805,14 @@ void ModelFacesPanel::ImportFacesFromModel()
             return;
         }
 
-        AddFaces(m->GetFaceInfo());
+        auto faces = m->GetFaceInfo();
+        if (_importState) {
+            const auto states = m->GetStateInfo();
+            for (auto& [name, face] : faces) {
+                _importState(face, states);
+            }
+        }
+        AddFaces(faces);
 
         NameChoice->Enable();
         FaceTypeChoice->Enable();
@@ -1798,9 +1844,18 @@ void ModelFacesPanel::ImportFaces(const wxString& filename)
     XModelFiles::Unpack(root, xLightsApp::GetFrame()->GetShowDirectory());
 
     FaceStateData allFaces;
+    std::map<std::string, FaceStateData> statesForFace; // each face's own model's states
     auto processFaceInfoChildren = [&](pugi::xml_node parent) {
+        FaceStateData faces;
+        FaceStateData states;
         for (pugi::xml_node node : parent.children("faceInfo"))
-            XmlSerialize::DeserializeFaceInfo(node, allFaces);
+            XmlSerialize::DeserializeFaceInfo(node, faces);
+        for (pugi::xml_node node : parent.children("stateInfo"))
+            XmlSerialize::DeserializeStateInfo(node, states);
+        for (const auto& [name, face] : faces) {
+            allFaces[name] = face;
+            statesForFace[name] = states;
+        }
     };
 
     std::string_view rootName = root.name();
@@ -1817,6 +1872,11 @@ void ModelFacesPanel::ImportFaces(const wxString& filename)
         return;
     }
 
+    if (_importState) {
+        for (auto& [name, face] : allFaces) {
+            _importState(face, statesForFace[name]);
+        }
+    }
     AddFaces(allFaces);
 
     NameChoice->Enable();
@@ -2462,8 +2522,37 @@ void ModelFacesPanel::OnMouthFilterSelect(wxCommandEvent& event)
     UpdateFaceQuickPreview();
 }
 
+void ModelFacesPanel::StoreStateOutline()
+{
+    if (NameChoice->GetSelection() == wxNOT_FOUND) return;
+    auto& face = faceData[NameChoice->GetString(NameChoice->GetSelection()).ToStdString()];
+    const std::string state = SaveStateOutlineCheckBox->IsChecked() ? StateOutlineChoice->GetStringSelection().ToStdString() : std::string();
+    const auto saved = face.find(FacesEffect::STATE_OUTLINE_KEY);
+    if (state.empty()) {
+        if (saved == face.end()) return;
+        face.erase(saved);
+    } else {
+        if (saved != face.end() && saved->second == state) return;
+        face[FacesEffect::STATE_OUTLINE_KEY] = state;
+    }
+    NotifyChange();
+}
+
+void ModelFacesPanel::OnSaveStateOutlineClick(wxCommandEvent& event)
+{
+    StoreStateOutline();
+}
+
 void ModelFacesPanel::OnStateOutlineChoiceSelect(wxCommandEvent& event)
 {
+    const bool picked = !StateOutlineChoice->GetStringSelection().empty();
+    SaveStateOutlineCheckBox->Enable(picked && NameChoice->GetSelection() != wxNOT_FOUND);
+    // unchecked, the pick only drives the preview
+    if (SaveStateOutlineCheckBox->IsChecked()) {
+        StoreStateOutline();
+        if (!picked) SaveStateOutlineCheckBox->SetValue(false);
+    }
+
     int faceType = FaceTypeChoice->GetSelection();
     if (faceType == SINGLE_NODE_FACE) {
         UpdatePreviewRows(SingleNodeGrid, SingleNodeGrid->GetGridCursorRow());
@@ -2506,7 +2595,19 @@ void ModelFacesPanel::ExportFacesToOtherModels()
         std::map<std::string, std::map<std::string, std::string>> sourceFaces = GetFaceInfo();
         for (auto const& name : dlg.GetSelectedItems()) {
             Model* targetModel = xlights->GetModel(name);
-            targetModel->SetFaceInfo(sourceFaces);
+            auto faces = sourceFaces;
+            if (_getStateInfo) {
+                const auto sourceStates = _getStateInfo();
+                auto states = targetModel->GetStateInfo();
+                const size_t count = states.size();
+                for (auto& [faceName, face] : faces) {
+                    FacesEffect::ImportStateOutline(face, sourceStates, states);
+                }
+                if (states.size() != count) {
+                    targetModel->SetStateInfo(states);
+                }
+            }
+            targetModel->SetFaceInfo(faces);
             targetModel->IncrementChangeCount();
         }
     }

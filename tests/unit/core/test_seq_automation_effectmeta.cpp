@@ -459,6 +459,14 @@ TEST_CASE("describeEffect: dynamic choices", "[automation][effectmeta]") {
     Model* grid = f.ctx.AllModels["Grid"];
     REQUIRE(grid != nullptr);
     CHECK((*style)["options"] == json(grid->GetBufferStyles()));
+    // faces: the model's own first, then those of the sequence
+    grid->AddFace({ { "Name", "Fang" }, { "Type", "NodeRange" }, { "Mouth-AI", "1-2" } });
+    f.se.GetSequenceFaces().SetFace("Abel", { { "Type", "Matrix" } });
+    r = f.Run("describeEffect", { { "name", "Faces" }, { "row", "Grid" } });
+    REQUIRE(r.code == 200);
+    const json* face = FindSetting(r.body, "E_CHOICE_Faces_FaceDefinition");
+    REQUIRE(face != nullptr);
+    CHECK((*face)["options"] == json::array({ "Fang", "Abel", "Default" }));
 }
 
 TEST_CASE("describeEffect Duplicate lists the rows with effects, without the effect's own", "[automation][effectmeta]") {

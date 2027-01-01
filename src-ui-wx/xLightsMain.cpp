@@ -4151,11 +4151,7 @@ void xLightsFrame::SetXmlSetting(const std::string& settingName, const std::stri
 {
     auto& entry = _xmlSettings[settingName];
     if (entry != value) {
-        if (settingName == "xlightsVersion") {
-            UnsavedRgbEffectsChanges = { true, "layout was last saved by xLights " + (entry.empty() ? std::string("<unknown>") : entry) + ", now " + value };
-        } else {
-            UnsavedRgbEffectsChanges = { true, "setting '" + settingName + "' changed" };
-        }
+        UnsavedRgbEffectsChanges = { true, "setting '" + settingName + "' changed" };
         entry = value;
     }
 }
@@ -9587,7 +9583,7 @@ void xLightsFrame::OnCommandPalette(wxCommandEvent& event)
             std::string palette;
             std::string effectSettings = GetEffectTextFromWindows(palette);
 
-            Effect* ef = mainSequencer->PanelEffectGrid->Paste(
+            Effect* ef = mainSequencer->PanelEffectGrid->PasteNewEffect(
                 effectName + "\t" + effectSettings + "\t" + palette + "\n",
                 xlights_version_string);
             if (ef != nullptr) {

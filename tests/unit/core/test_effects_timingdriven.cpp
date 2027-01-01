@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "effects/FacesEffect.h"
 #include "test_render_common.h"
 
 #include "effects/EffectManager.h"
@@ -24,6 +25,7 @@
 #include "render/HeadlessRenderContext.h"
 #include "render/RenderBuffer.h"
 #include "utils/ModelDefinitionHelpers.h"
+#include "render/SequenceFaces.h"
 #include "utils/UtilClasses.h"
 #include "utils/xlImage.h"
 
@@ -875,6 +877,84 @@ TEST_CASE("Faces outline state paints a custom-colour state over the outline", "
     CHECK(s.r.rgb(2, 0) == kRed);
 }
 
+TEST_CASE("Faces state-as-outline is offered to new effects only when the face's state would draw", "[effects][timingdriven]") {
+    auto face = [](const std::string& name, const std::string& outline) {
+        return "<faceInfo Name=\"" + name + "\" Type=\"NodeRange\" StateOutline=\"" + outline + "\" Mouth-AI=\"1\"/>";
+    };
+    std::string children = face("A", "Glow") + face("B", "Plain") + face("C", "Gone") + face("D", "Other") +
+                           "<faceInfo Name=\"E\" Type=\"NodeRange\" Mouth-AI=\"1\"/>"
+                           "<stateInfo Name=\"Glow\" Type=\"NodeRange\" CustomColors=\"1\" s001=\"12\"/>"
+                           "<stateInfo Name=\"Other\" Type=\"NodeRange\" CustomColors=\"1\" s001=\"11\"/>"
+                           "<stateInfo Name=\"Plain\" Type=\"NodeRange\" CustomColors=\"0\" s001=\"8\"/>"
+                           "<subModel name=\"Sub\" layout=\"horizontal\" type=\"ranges\" bufferstyle=\"Default\" line0=\"1-4\"/>";
+    EngineShow s(Line("M", 12, children), "", 300,
+                 { { "M", { { "Faces", 0, 300, FaceSettings("E_CHOICE_Faces_Phoneme=AI,E_CHECKBOX_Faces_Outline=1"), kFacePal } } } }, {});
+    REQUIRE(s.r.rendered);
+    // an effect already in the sequence doesn't pick the state up
+    CHECK(s.r.rgb(2, 11) == kBlack);
+
+    Model* m = s.ctx->AllModels["M"];
+    REQUIRE(m != nullptr);
+    CHECK(FacesEffect::GetFaceStateOutline(m, "A") == "Glow");
+    CHECK(FacesEffect::GetFaceStateOutline(m, "D") == "Other");
+    CHECK(FacesEffect::GetFaceStateOutline(m, "") == "Glow");        // first face
+    CHECK(FacesEffect::GetFaceStateOutline(m, "Renamed") == "Glow"); // same fallback as rendering
+    CHECK(FacesEffect::GetFaceStateOutline(m, "B").empty());         // state without custom colours
+    CHECK(FacesEffect::GetFaceStateOutline(m, "C").empty());         // state no longer exists
+    CHECK(FacesEffect::GetFaceStateOutline(m, "E").empty());         // face names none
+    CHECK(FacesEffect::GetFaceStateOutline(m, "Rendered").empty());
+    CHECK(FacesEffect::GetFaceStateOutline(nullptr, "A").empty());
+    CHECK(FacesEffect::GetFaceStateOutline(s.ctx->AllModels["M/Sub"], "A") == "Glow");
+
+    // a sequence face has no state of its own and must not borrow the first one's
+    SequenceFaces sequenceFaces;
+    sequenceFaces.SetFace("Singer", { { "Type", "Matrix" } });
+    sequenceFaces.SetFace("A", { { "Type", "Matrix" } });
+    CHECK(FacesEffect::GetFaceStateOutline(m, "Singer", &sequenceFaces).empty());
+    CHECK(FacesEffect::GetFaceStateOutline(m, "A", &sequenceFaces) == "Glow"); // the model's face wins
+    CHECK(FacesEffect::GetFaceStateOutline(m, "", &sequenceFaces) == "Glow");
+
+    // picking another face on an effect
+    SettingsMap picked;
+    CHECK(FacesEffect::ApplyFaceChange(picked, m, "A"));
+    CHECK(picked.Get("E_CHECKBOX_Faces_Outline", "") == "1");
+    CHECK(picked.Get("E_CHOICE_Faces_UseState", "") == "Glow");
+    CHECK(FacesEffect::ApplyFaceChange(picked, m, "D"));
+    CHECK(picked.Get("E_CHOICE_Faces_UseState", "") == "Other");
+    CHECK(FacesEffect::ApplyFaceChange(picked, m, "E")); // no outline state: the other face's goes
+    CHECK_FALSE(picked.Contains("E_CHECKBOX_Faces_Outline"));
+    CHECK_FALSE(picked.Contains("E_CHOICE_Faces_UseState"));
+    CHECK_FALSE(FacesEffect::ApplyFaceChange(picked, m, "SequenceFace"));
+    SettingsMap own; // a state no face names was the user's choice
+    own["E_CHECKBOX_Faces_Outline"] = "1";
+    own["E_CHOICE_Faces_UseState"] = "Spare";
+    CHECK_FALSE(FacesEffect::ApplyFaceChange(own, m, "E"));
+    CHECK(own.Get("E_CHOICE_Faces_UseState", "") == "Spare");
+
+    // moving an effect to another model's row; nullptr stands for a model
+    // whose face has no outline state
+    SettingsMap moved;
+    moved["E_CHOICE_Faces_FaceDefinition"] = "A";
+    moved["E_CHECKBOX_Faces_Outline"] = "1";
+    moved["E_CHOICE_Faces_UseState"] = "Glow";
+    CHECK_FALSE(FacesEffect::ApplyModelChange(moved, m, s.ctx->AllModels["M/Sub"]));
+    CHECK(FacesEffect::ApplyModelChange(moved, m, nullptr));
+    CHECK_FALSE(moved.Contains("E_CHOICE_Faces_UseState"));
+    CHECK(FacesEffect::ApplyModelChange(moved, nullptr, m));
+    CHECK(moved.Get("E_CHECKBOX_Faces_Outline", "") == "1");
+    CHECK(moved.Get("E_CHOICE_Faces_UseState", "") == "Glow");
+    CHECK_FALSE(FacesEffect::ApplyModelChange(own, m, nullptr)); // the user's own state stays
+    SettingsMap off; // the default turned off by hand stays off
+    off["E_CHOICE_Faces_FaceDefinition"] = "A";
+    CHECK_FALSE(FacesEffect::ApplyModelChange(off, m, m));
+
+    FaceStateData faces = m->GetFaceInfo();
+    FacesEffect::PruneStateOutlines(faces, m->GetStateInfo());
+    CHECK(faces["A"]["StateOutline"] == "Glow");
+    CHECK(faces["B"]["StateOutline"] == "Plain"); // kept: it can be made to draw again
+    CHECK(faces["C"].count("StateOutline") == 0);
+}
+
 TEST_CASE("Faces on a submodel maps the parent's face nodes into the submodel", "[effects][timingdriven]") {
     std::string children = kFaceNR + "<subModel name=\"Sub\" layout=\"horizontal\" type=\"ranges\" bufferstyle=\"Default\" line0=\"1-4\"/>";
     EngineShow s(Line("M", 12, children), "", 300,
@@ -923,12 +1003,27 @@ TEST_CASE("Faces Papagayo auto phonemes fall back to the drawn face", "[effects]
 }
 
 namespace {
-// The drawn ("Rendered"/default) face on a 20x20 buffer: Wt = Ht = 19.
+// "Rendered" draws its face only on a model that defines one.
+void GiveAFace(Fixture& f) {
+    f.model->SetFaceInfo({ { "Mx", { { "Type", "Matrix" } } } });
+}
+
+// The drawn ("Rendered") face on a 20x20 buffer: Wt = Ht = 19.
 // Mouth corners x1 = 4, x2 = 14; y1 = 9, y2 = 7; AI's second line at y4 = 3.
 Frames DrawnFace(Fixture& f, const std::string& extra, const std::vector<int>& periods = { 2 }) {
-    return f.Render("Faces", "E_CHOICE_Faces_FaceDefinition=Default," + extra, kFacePal, 20, 20, periods, 1000);
+    GiveAFace(f);
+    return f.Render("Faces", "E_CHOICE_Faces_FaceDefinition=Rendered," + extra, kFacePal, 20, 20, periods, 1000);
 }
 } // namespace
+
+TEST_CASE("Faces on a model with no face lights nothing", "[effects][timingdriven]") {
+    for (const char* definition : { "Default", "Rendered", "" }) {
+        INFO(definition);
+        Fixture f;
+        Frames fr = f.Render("Faces", std::string("E_CHOICE_Faces_FaceDefinition=") + definition + ",E_CHOICE_Faces_Phoneme=AI,E_CHOICE_Faces_Eyes=Open,E_CHECKBOX_Faces_Outline=1", kFacePal, 20, 20, { 2 }, 1000);
+        CHECK(fr.lit(0) == 0);
+    }
+}
 
 TEST_CASE("Faces drawn face mouth shapes follow the phoneme", "[effects][timingdriven]") {
     Fixture f;
@@ -993,6 +1088,7 @@ TEST_CASE("Faces drawn face eyes and outline", "[effects][timingdriven]") {
 
 TEST_CASE("Faces drawn face reads the lyric track and blinks at rest", "[effects][timingdriven]") {
     Fixture f;
+    GiveAFace(f);
     f.AddTrack(Lyrics({ { 0, 250, "AI" }, { 250, 500, "O" } }));
     Frames fr = f.Render("Faces", "E_CHOICE_Faces_FaceDefinition=Rendered,E_CHOICE_Faces_TimingTrack=L,E_CHOICE_Faces_Eyes=(off)", kFacePal, 20, 20, { 1, 7, 15 }, 1000);
     CHECK(fr.on(0, 6, 3));
@@ -1003,20 +1099,23 @@ TEST_CASE("Faces drawn face reads the lyric track and blinks at rest", "[effects
 
     // auto eyes on a resting drawn face close at some point with fast blinking
     Fixture g;
-    Frames blink = g.Render("Faces", "E_CHOICE_Faces_FaceDefinition=Default,E_CHOICE_Faces_Phoneme=rest,E_CHOICE_Faces_Eyes=Auto,E_CHOICE_Faces_EyeBlinkFrequency=Fastest,E_CHOICE_Faces_EyeBlinkDuration=Longer", kFacePal, 20, 20, Range(0, 59), 3000);
+    GiveAFace(g);
+    Frames blink = g.Render("Faces", "E_CHOICE_Faces_FaceDefinition=Rendered,E_CHOICE_Faces_Phoneme=rest,E_CHOICE_Faces_Eyes=Auto,E_CHOICE_Faces_EyeBlinkFrequency=Fastest,E_CHOICE_Faces_EyeBlinkDuration=Longer", kFacePal, 20, 20, Range(0, 59), 3000);
     std::set<int> counts;
     for (size_t i = 0; i < blink.f.size(); ++i) counts.insert(blink.lit(i));
     CHECK(counts.size() == 2);
 
     // no track with that name -> rest face
     Fixture h;
-    Frames miss = h.Render("Faces", "E_CHOICE_Faces_FaceDefinition=Default,E_CHOICE_Faces_TimingTrack=Nope,E_CHOICE_Faces_Eyes=(off)", kFacePal, 20, 20, { 2 }, 1000);
+    GiveAFace(h);
+    Frames miss = h.Render("Faces", "E_CHOICE_Faces_FaceDefinition=Rendered,E_CHOICE_Faces_TimingTrack=Nope,E_CHOICE_Faces_Eyes=(off)", kFacePal, 20, 20, { 2 }, 1000);
     CHECK(miss.lit(0) == 13);
 }
 
 TEST_CASE("Faces drawn face shimmer and blink settings", "[effects][timingdriven]") {
     Fixture f;
-    Frames sh = f.Render("Faces", "E_CHOICE_Faces_FaceDefinition=Default,E_CHOICE_Faces_Phoneme=MBP-shimmer,E_CHOICE_Faces_Eyes=(off)", kFacePal, 20, 20, { 2, 3 }, 1000);
+    GiveAFace(f);
+    Frames sh = f.Render("Faces", "E_CHOICE_Faces_FaceDefinition=Rendered,E_CHOICE_Faces_Phoneme=MBP-shimmer,E_CHOICE_Faces_Eyes=(off)", kFacePal, 20, 20, { 2, 3 }, 1000);
     CHECK(sh.lit(0) == 13);
     CHECK(sh.lit(1) == 0);
 
@@ -1024,7 +1123,8 @@ TEST_CASE("Faces drawn face shimmer and blink settings", "[effects][timingdriven
     for (const char* freq : { "Slowest", "Slow", "Normal", "Fast", "Fastest" }) {
         for (const char* dur : { "Short", "Normal", "Long", "Longer" }) {
             Fixture g;
-            Frames fr = g.Render("Faces", std::string("E_CHOICE_Faces_FaceDefinition=Default,E_CHOICE_Faces_Phoneme=(off),E_CHOICE_Faces_Eyes=Auto,E_CHOICE_Faces_EyeBlinkFrequency=") + freq + ",E_CHOICE_Faces_EyeBlinkDuration=" + dur, kFacePal, 20, 20, { 0, 40 }, 3000);
+            GiveAFace(g);
+            Frames fr = g.Render("Faces", std::string("E_CHOICE_Faces_FaceDefinition=Rendered,E_CHOICE_Faces_Phoneme=(off),E_CHOICE_Faces_Eyes=Auto,E_CHOICE_Faces_EyeBlinkFrequency=") + freq + ",E_CHOICE_Faces_EyeBlinkDuration=" + dur, kFacePal, 20, 20, { 0, 40 }, 3000);
             INFO(freq << " " << dur);
             CHECK(fr.lit(0) > 0);
         }
@@ -1378,4 +1478,28 @@ TEST_CASE("Guitar bass chords use the bass fingering", "[effects][timingdriven]"
     Frames fr = Guitar(f, { { 0, 1000, "CA" } }, "E_CHOICE_Guitar_Type=Bass Guitar,E_CHOICE_StringAppearance=On", 19, 4, { 2 });
     CAPTURE(fr.litInRow(0, 3));
     CHECK(fr.litInRow(0, 3) == 14);
+}
+
+TEST_CASE("A copied face brings its outline state, renamed around a different one") {
+    using Definitions = std::map<std::string, std::map<std::string, std::string>>;
+    const Definitions source{ { "Ring", { { "Type", "NodeRange" }, { "CustomColors", "1" }, { "s001", "1-4" } } } };
+    Definitions states{ { "Ring", { { "Type", "NodeRange" }, { "s001", "9" } } } };
+    std::map<std::string, std::string> face{ { FacesEffect::STATE_OUTLINE_KEY, "Ring" } };
+
+    FacesEffect::ImportStateOutline(face, source, states);
+    CHECK(face[FacesEffect::STATE_OUTLINE_KEY] == "Ring-1");
+    CHECK(states["Ring"]["s001"] == "9");
+    CHECK(states["Ring-1"] == source.at("Ring"));
+
+    // a second face naming the same source state shares the copy
+    std::map<std::string, std::string> second{ { FacesEffect::STATE_OUTLINE_KEY, "Ring" } };
+    states["Ring-1"]["s002"] = "";
+    FacesEffect::ImportStateOutline(second, source, states);
+    CHECK(second[FacesEffect::STATE_OUTLINE_KEY] == "Ring-1");
+    CHECK(states.size() == 2);
+
+    std::map<std::string, std::string> missing{ { FacesEffect::STATE_OUTLINE_KEY, "Ring" } };
+    FacesEffect::ImportStateOutline(missing, Definitions{}, states);
+    CHECK(missing.count(FacesEffect::STATE_OUTLINE_KEY) == 0);
+    CHECK(states.size() == 2);
 }

@@ -208,7 +208,7 @@ namespace {
                 },
                 "required": ["model", "layer", "id"]
               })") },
-            { "addEffect", "Deprecated (kept for existing scripts; effect ids are positions that change as effects are added): use editEffects instead (several effects in one undo step). Add a new effect to a model.", "addEffect",
+            { "addEffect", "Deprecated (kept for existing scripts; effect ids are positions that change as effects are added): use editEffects instead (several effects in one undo step). Add a new effect to a model. A Faces effect takes its face's stateOutline unless the settings give E_CHECKBOX_Faces_Outline or E_CHOICE_Faces_UseState.", "addEffect",
               Schema(R"({
                 "type": "object",
                 "properties": {

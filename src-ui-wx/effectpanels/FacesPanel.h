@@ -12,6 +12,8 @@
 
 #include "JsonEffectPanel.h"
 
+#include <string>
+
 class Model;
 class wxRadioButton;
 class wxChoice;
@@ -36,6 +38,7 @@ private:
     wxWindow* BuildTransparentBlackRow(wxWindow* parentWin, wxSizer* sizer);
     void PopulateLyricTimingTracks();
     void UpdateMouthMovementEnable();
+    void OnFaceDefinitionChosen();
 
     // Cached pointers to custom-created controls (not stored in properties_).
     wxRadioButton* _radioPhoneme = nullptr;
@@ -43,4 +46,6 @@ private:
     wxChoice* _phonemeChoice = nullptr;
     wxChoice* _timingTrackChoice = nullptr;
     wxCheckBox* _transparentBlackCheck = nullptr;
+    // whose faces the panel lists; a name, as models are rebuilt on layout edits
+    std::string _modelName;
 };

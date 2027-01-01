@@ -29,6 +29,7 @@
 #include "render/SequenceFaces.h"
 #include "render/EffectSymbol.h"
 #include "render/EffectSymbolManager.h"
+#include "render/SeqAutomation.h"
 #include "render/SequenceFile.h"
 #include "render/SequencePackage.h"
 #include "render/RenderEngine.h"
@@ -41,6 +42,7 @@
 #include "utils/ShowAutosave.h"
 #include "utils/ShowPresence.h"
 #include "utils/ShowFileGuard.h"
+#include "utils/SequencerDialogHelpers.h"
 #include "utils/ShowGuid.h"
 #include "utils/UtilFunctions.h"
 #include "utils/string_utils.h"
@@ -56,6 +58,7 @@
 #include "effects/GlediatorEffect.h"
 #include "effects/MovingHeadEffect.h"
 #include "effects/StateEffect.h"
+#include "effects/FacesEffect.h"
 #include "graphics/xlGraphicsAccumulators.h"
 #include "media/AudioManager.h"
 #include "media/NoteImporter.h"
@@ -762,7 +765,7 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
                     frameMS:(int)frameMS {
     if (!_context) return NO;
     if (savePath.length == 0) return NO;
-    if (durationMS <= 0 || frameMS <= 0) return NO;
+    if (frameMS <= 0 || !SequencerDialogs::HasOneFrame(durationMS, frameMS)) return NO;
     std::string typeStr([type UTF8String]);
     if (typeStr != "Media" && typeStr != "Animation" && typeStr != "Effect") {
         return NO;
@@ -785,14 +788,25 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
     // `seq_timing` from `frameMS`; the rest of the properties are set
     // via the public mutators, matching the desktop wizard flow
     // (`SeqFileUtilities.cpp:114`, `SeqSettingsDialog.cpp:1794-1828`).
-    SequenceFile sf(pathStr, (uint32_t)frameMS);
-    sf.SetSequenceType(typeStr);
-    sf.SetSequenceDurationMS(durationMS);
-    sf.SetSequenceTiming(std::to_string(frameMS) + " ms");
+    auto sf = std::make_unique<SequenceFile>(pathStr, (uint32_t)frameMS);
+    sf->SetSequenceType(typeStr);
+    sf->SetSequenceDurationMS(durationMS);
+    sf->SetSequenceTiming(std::to_string(frameMS) + " ms");
     if (typeStr == "Media" && mediaPath.length > 0) {
-        sf.SetMediaFile(_context->GetShowDirectory(),
-                        std::string([mediaPath UTF8String]),
-                        /*overwrite_tags=*/false);
+        // The wizard may have copied the file into the show folder just now.
+        // This forgets an earlier search that missed it.
+        const std::string& showDir = _context->GetShowDirectory();
+        std::string mediaFile([mediaPath UTF8String]);
+        std::string why;
+        if (!ResolveNewSequenceMedia(showDir, mediaFile, why)) {
+            spdlog::warn("XLSequenceDocument: new sequence: {}", why);
+        }
+        sf->SetMediaFile(showDir, mediaFile, /*overwrite_tags=*/false);
+        // As on the desktop, a musical sequence is as long as its audio. With
+        // less than one frame it could not be saved.
+        if (const AudioManager* media = sf->GetMedia(); media != nullptr && media->LengthMS() > 0) {
+            sf->SetSequenceDurationMS(std::max((int)media->LengthMS(), frameMS));
+        }
     }
 
     // Desktop "Default Model Blending for New Sequences" pref
@@ -824,9 +838,13 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
     // Save via the context's (just-cleared) SequenceElements.
     // `Save` only reads the elements to emit XML — no live model
     // wiring required, and CloseSequence above left them empty.
-    if (!sf.Save(_context->GetSequenceElements())) {
+    if (!sf->Save(_context->GetSequenceElements())) {
         return NO;
     }
+
+    // With audio its destructor also clears the audio of the Music value
+    // curves, so it goes before the sequence is opened.
+    sf.reset();
 
     // Fall through to the normal open path so SequenceElements,
     // render engine, row info, and audio all wire up through the
@@ -1205,6 +1223,7 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     if (!sf) return NO;
     std::string p = path ? std::string([path UTF8String]) : std::string();
     if (sf->GetMediaFile() == p) return NO;
+    FileUtils::ClearNonExistentFiles(); // the file may have been put there just now
     // Preserve any existing header metadata — user is swapping
     // the file, not re-tagging from the new one.
     sf->SetMediaFile(_context->GetShowDirectory(), p, /*overwrite_tags=*/false);
@@ -6487,6 +6506,11 @@ static NSDictionary<NSString*, NSDictionary<NSString*, NSString*>*>* faceStateTo
     if (!m) return NO;
     _context->AbortRender(5000);
     m->SetStateInfo(faceStateFromNSDict(entries));
+    FaceStateData faces = m->GetFaceInfo();
+    FacesEffect::PruneStateOutlines(faces, m->GetStateInfo());
+    if (faces != m->GetFaceInfo()) {
+        m->SetFaceInfo(faces);
+    }
     _context->MarkLayoutModelDirty(std::string(modelName.UTF8String));
     // States have a separate state-info save path (used by the
     // DMX state editor); make sure it picks up the change too.
@@ -13698,6 +13722,57 @@ std::string buildXccDocument(const std::string& serialised) {
                                                         std::string(state.UTF8String ?: "")));
 }
 
+// The iPad side of desktop's EffectsGrid::ApplyFaceStateOutline, on the
+// settings a new effect is about to be created with.
+- (NSString*)applyFaceStateOutline:(NSString*)settings forEffect:(NSString*)effectName onRow:(int)rowIndex {
+    if (!_context || !_context->IsSequenceLoaded() || ![effectName isEqualToString:@"Faces"]) return settings;
+    SettingsMap map;
+    map.Parse(nullptr, std::string(settings.UTF8String), "Faces");
+    const std::string state = FacesEffect::GetFaceStateOutline([self _targetModelForRow:rowIndex],
+                                                               map.Get("E_CHOICE_Faces_FaceDefinition", ""),
+                                                               &_context->GetSequenceElements().GetSequenceFaces());
+    if (state.empty()) return settings;
+    map["E_CHECKBOX_Faces_Outline"] = "1";
+    map["E_CHOICE_Faces_UseState"] = state;
+    return [NSString stringWithUTF8String:map.AsString().c_str()];
+}
+
+// The settings for an effect being moved onto another row.
+- (NSString*)settingsForMovedEffect:(NSString*)settings named:(NSString*)effectName fromRow:(int)fromRow toRow:(int)toRow {
+    if (!_context || !_context->IsSequenceLoaded() || ![effectName isEqualToString:@"Faces"]) return settings;
+    SettingsMap map;
+    map.Parse(nullptr, std::string(settings.UTF8String), "Faces");
+    if (!FacesEffect::ApplyModelChange(map, [self _targetModelForRow:fromRow], [self _targetModelForRow:toRow],
+                                       &_context->GetSequenceElements().GetSequenceFaces())) return settings;
+    return [NSString stringWithUTF8String:map.AsString().c_str()];
+}
+
+// The settings to write when the user picks another face on an effect: key to
+// value, "" meaning remove. Empty when the outline stays as it is.
+- (NSDictionary<NSString*, NSString*>*)outlineSettingsForFace:(NSString*)face useState:(NSString*)useState onRow:(int)rowIndex {
+    if (!_context || !_context->IsSequenceLoaded()) return @{};
+    SettingsMap map;
+    if (useState.length > 0) map["E_CHOICE_Faces_UseState"] = std::string(useState.UTF8String);
+    if (!FacesEffect::ApplyFaceChange(map, [self _targetModelForRow:rowIndex], std::string(face.UTF8String))) return @{};
+    return @{
+        @"E_CHECKBOX_Faces_Outline" : XLShowString(map.Get("E_CHECKBOX_Faces_Outline", "")),
+        @"E_CHOICE_Faces_UseState" : XLShowString(map.Get("E_CHOICE_Faces_UseState", ""))
+    };
+}
+
+- (NSArray<NSString*>*)outlineStatesForModel:(NSString*)modelName {
+    if (!_context || !_context->HasModelManager() || !modelName) return @[];
+    Model* m = _context->GetModelManager()[std::string(modelName.UTF8String)];
+    if (!m) return @[];
+    NSMutableArray<NSString*>* out = [NSMutableArray array];
+    for (const auto& [name, state] : m->GetStateInfo()) {
+        if (FacesEffect::IsOutlineState(state)) {
+            [out addObject:XLShowString(name)];
+        }
+    }
+    return out;
+}
+
 - (NSString*)seedSettingsForEffect:(NSString*)effectName onRow:(int)rowIndex {
     if (!_context || !_context->IsSequenceLoaded() || effectName.length == 0) return @"";
     std::string name([effectName UTF8String]);
@@ -13735,11 +13810,12 @@ std::string buildXccDocument(const std::string& serialised) {
     (void)effectIndex;
     Model* m = [self _targetModelForRow:rowIndex];
     // sequence-level face definitions are usable by any model; model
-    // definitions win on a name clash (map::insert keeps existing keys)
-    FaceStateData defs = m ? m->GetFaceInfo() : FaceStateData();
-    const auto& seqFaces = _context->GetSequenceElements().GetSequenceFaces().GetFaces();
-    defs.insert(seqFaces.begin(), seqFaces.end());
-    return [self _keysOfFaceStateData:defs];
+    // definitions win on a name clash and are listed first
+    NSMutableArray<NSString*>* out = [NSMutableArray array];
+    for (const auto& name : SequenceFaces::GetFaceNames(m ? m->GetFaceInfo() : FaceStateData(), &_context->GetSequenceElements().GetSequenceFaces())) {
+        [out addObject:[NSString stringWithUTF8String:name.c_str()]];
+    }
+    return out;
 }
 
 - (NSArray<NSString*>*)modelNodeNamesForRow:(int)rowIndex atIndex:(int)effectIndex {
