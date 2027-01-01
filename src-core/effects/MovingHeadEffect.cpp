@@ -917,13 +917,16 @@ void MovingHeadEffect::SplitCommand(const std::string& cmd, std::string& type, s
 
 bool MovingHeadEffect::GetHeadStartPosition(const std::string& mh_settings, int loc, long effStartMS, long effEndMS, float& pan, float& tilt)
 {
-    // Mirrors RenderMovingHead's parsing/position-calculation, but kept as an independent
-    // pass (rather than factored into RenderMovingHead) so this panel-time-only helper can
-    // never accidentally change the render-critical path. eff_pos is always 0 at the very
-    // start of an effect regardless of Cycles, so unlike RenderMovingHead we don't need the
-    // separate "find Cycles first" pass.
-    const double eff_pos = 0.0;
+    // eff_pos is always 0 at the very start of an effect regardless of Cycles, so unlike
+    // RenderMovingHead we don't need the separate "find Cycles first" pass.
+    return GetHeadPosition(mh_settings, loc, effStartMS, effEndMS, 0.0, pan, tilt);
+}
 
+bool MovingHeadEffect::GetHeadPosition(const std::string& mh_settings, int loc, long effStartMS, long effEndMS, double eff_pos, float& pan, float& tilt)
+{
+    // Mirrors RenderMovingHead's parsing/position-calculation, but kept as an independent
+    // pass (rather than factored into RenderMovingHead) so this helper can never
+    // accidentally change the render-critical path.
     float pan_pos = 0.0f;
     float tilt_pos = 0.0f;
     float pan_offset = 0.0f;

@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <list>
+#include <set>
 #include <unordered_set>
 
 #include <spdlog/spdlog.h>
@@ -274,31 +275,35 @@ std::vector<std::unique_ptr<BasicImportMappingNode>> BuildXsqImportTargets(xLigh
 }
 
 void RunXsqImportAutoMap(std::vector<std::unique_ptr<BasicImportMappingNode>>& targets, const std::vector<AvailableSource>& available,
-                         xLightsShowContext& rc) {
+                         xLightsShowContext& rc, const MovingHeadImport::Conversion* movingHeads) {
+    AutoMapper::AllowFn allow;
+    if (movingHeads != nullptr) {
+        allow = [&](const std::string& model, const std::string& source, bool wholeRow) { return MovingHeadImport::CanAutoMap(*movingHeads, source, model, wholeRow, rc); };
+    }
     std::vector<ImportMappingNode*> roots;
     roots.reserve(targets.size());
     for (const auto& r : targets) {
         roots.push_back(r.get());
     }
     std::unordered_set<const ImportMappingNode*> noSelection;
-    AutoMapper::Run(roots, available, rc, AutoMapper::MatchNorm, AutoMapper::MatchNorm, AutoMapper::MatchNorm, "", "", "B", false, noSelection);
+    AutoMapper::Run(roots, available, rc, AutoMapper::MatchNorm, AutoMapper::MatchNorm, AutoMapper::MatchNorm, "", "", "B", false, noSelection, allow);
     AutoMapper::Run(roots, available, rc, AutoMapper::MatchAggressive, AutoMapper::MatchAggressive, AutoMapper::MatchAggressive, "", "", "B",
-                    false, noSelection);
-    AutoMapper::RunSubModelFallback(roots, available, rc, false, noSelection);
+                    false, noSelection, allow);
+    AutoMapper::RunSubModelFallback(roots, available, rc, false, noSelection, allow);
     for (const auto& h : LoadMapHintsFromShowDir(rc.GetShowDirectory())) {
         AutoMapper::Run(roots, available, rc, AutoMapper::MatchRegex, AutoMapper::MatchRegex, AutoMapper::MatchNorm, h.toRegex, h.fromModel,
-                        h.applyTo, false, noSelection);
+                        h.applyTo, false, noSelection, allow);
     }
 }
 
-void ApplyXsqImport(XsqImportSource& source, const std::vector<std::unique_ptr<BasicImportMappingNode>>& targets,
-                    const XsqImportOptions& opt, xLightsShowContext& rc) {
-    ApplyXsqImport(*source.pkg, *source.elements, source.elementMap, source.layerMap, targets, opt, rc);
+MovingHeadImport::Applied ApplyXsqImport(XsqImportSource& source, const std::vector<std::unique_ptr<BasicImportMappingNode>>& targets,
+                                         const XsqImportOptions& opt, xLightsShowContext& rc) {
+    return ApplyXsqImport(*source.pkg, *source.elements, source.elementMap, source.layerMap, targets, opt, rc);
 }
 
-void ApplyXsqImport(SequencePackage& pkg, SequenceElements& sourceElements, const std::map<std::string, Element*>& sourceElementMap,
-                    const std::map<std::string, EffectLayer*>& sourceLayerMap, const std::vector<std::unique_ptr<BasicImportMappingNode>>& targets,
-                    const XsqImportOptions& opt, xLightsShowContext& rc) {
+MovingHeadImport::Applied ApplyXsqImport(SequencePackage& pkg, SequenceElements& sourceElements, const std::map<std::string, Element*>& sourceElementMap,
+                                         const std::map<std::string, EffectLayer*>& sourceLayerMap, const std::vector<std::unique_ptr<BasicImportMappingNode>>& targets,
+                                         const XsqImportOptions& opt, xLightsShowContext& rc) {
     SequenceElements& targetSE = rc.GetSequenceElements();
     // Without layout changes a face has nowhere else to go but the sequence's own faces.
     pkg.SetImportFacesToSequence(opt.importFaces || !opt.allowLayoutChanges);
@@ -373,10 +378,25 @@ void ApplyXsqImport(SequencePackage& pkg, SequenceElements& sourceElements, cons
         }
     };
 
+    // The mapped effects leave what is already there alone, so the converted
+    // moves go first and keep their rows.
+    MovingHeadImport::Applied converted;
+    std::set<std::string> convertedRows;
+    if (opt.movingHeads != nullptr) {
+        converted = MovingHeadImport::Apply(*opt.movingHeads, rc, opt.eraseExisting, opt.lock);
+        for (const auto& row : opt.movingHeads->rows) {
+            convertedRows.insert(row.model);
+        }
+    }
+    auto covered = [&](const std::string& source, const std::string& target, bool wholeRow = false) {
+        return opt.movingHeads != nullptr && !MovingHeadImport::CanMap(*opt.movingHeads, source, target, wholeRow, rc);
+    };
+
     for (const auto& root : targets) {
         if (!root->HasMapping()) {
             continue;
         }
+        const bool erase = opt.eraseExisting && convertedRows.count(root->_model) == 0;
         Element* targetEl = targetSE.GetElement(root->_model);
         if (targetEl == nullptr) {
             spdlog::warn("XsqImport: target row '{}' is not in the sequence", root->_model);
@@ -384,10 +404,14 @@ void ApplyXsqImport(SequencePackage& pkg, SequenceElements& sourceElements, cons
         }
         auto* targetModel = dynamic_cast<ModelElement*>(targetEl);
         if (!root->_mapping.empty()) {
-            MapXLightsEffects(targetEl, root->_mapping, sourceElements, elementMap, layerMap, mapped, opt.eraseExisting, pkg, opt.lock, mapping,
-                              opt.convertRender, mappingModelType);
+            if (!covered(root->_mapping, root->_model, true)) {
+                MapXLightsEffects(targetEl, root->_mapping, sourceElements, elementMap, layerMap, mapped, erase, pkg, opt.lock, mapping,
+                                  opt.convertRender, mappingModelType);
+            }
             for (const auto& s : root->_stackedMappings) {
-                appendStacked(targetEl, s);
+                if (!covered(s, root->_model, true)) {
+                    appendStacked(targetEl, s);
+                }
             }
         }
         if (targetModel == nullptr) {
@@ -402,10 +426,14 @@ void ApplyXsqImport(SequencePackage& pkg, SequenceElements& sourceElements, cons
             }
             SubModelElement* ste = targetModel->GetSubModel((int)j);
             if (!child->_mapping.empty() && ste != nullptr) {
-                MapXLightsEffects(ste, child->_mapping, sourceElements, elementMap, layerMap, mapped, opt.eraseExisting, pkg, opt.lock, mapping,
-                                  opt.convertRender, mappingModelType);
+                if (!covered(child->_mapping, root->_model)) {
+                    MapXLightsEffects(ste, child->_mapping, sourceElements, elementMap, layerMap, mapped, erase, pkg, opt.lock, mapping,
+                                      opt.convertRender, mappingModelType);
+                }
                 for (const auto& s : child->_stackedMappings) {
-                    appendStacked(ste, s);
+                    if (!covered(s, root->_model)) {
+                        appendStacked(ste, s);
+                    }
                 }
             }
             auto* stre = dynamic_cast<StrandElement*>(ste);
@@ -414,14 +442,14 @@ void ApplyXsqImport(SequencePackage& pkg, SequenceElements& sourceElements, cons
             }
             for (unsigned int n = 0; n < child->GetChildCount(); ++n) {
                 BasicImportMappingNode* nodeNode = child->GetNthChild(n);
-                if (nodeNode == nullptr || nodeNode->_mapping.empty()) {
+                if (nodeNode == nullptr || nodeNode->_mapping.empty() || covered(nodeNode->_mapping, root->_model)) {
                     continue;
                 }
                 NodeLayer* nl = stre->GetNodeLayer((int)n, true);
                 if (nl == nullptr) {
                     continue;
                 }
-                MapXLightsStrandEffects(nl, nodeNode->_mapping, layerMap, sourceElements, mapped, opt.eraseExisting, pkg, opt.lock, mapping,
+                MapXLightsStrandEffects(nl, nodeNode->_mapping, layerMap, sourceElements, mapped, erase, pkg, opt.lock, mapping,
                                         mappingModelType);
             }
         }
@@ -429,4 +457,5 @@ void ApplyXsqImport(SequencePackage& pkg, SequenceElements& sourceElements, cons
     if (opt.allowLayoutChanges) {
         rc.MarkRgbEffectsChanged();
     }
+    return converted;
 }

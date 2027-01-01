@@ -1129,7 +1129,13 @@ in a session limited to some rows)
     target model, importFaces keeps source face definitions, and timingTracks copies the named timing
     tracks. Media in a package is copied into the show's media folders (an existing file is never
     overwritten); undo removes the effects, not those copies. The layout itself is never changed: without
-    importFaces, a Faces effect keeps only its face name. Both commands read a file path, so only
+    importFaces, a Faces effect keeps only its face name.
+    Moving heads: when the source moves its heads with DMX values, previewImport also returns movingHeads
+    (the source's heads, the layout's heads, which one each would follow, and what is wrong with the head
+    setup). movingHeads true in importSequence converts those moves to Moving Head effects that aim the
+    layout's heads the same way, with their light and color rows; {"heads": {"Your head": "Source head"},
+    "oneRow": false, "waits": false} changes the choices. If the source came without its layout, give its
+    xlights_rgbeffects.xml as layout. Both commands read a file path, so only
     programs on this computer may use them; callers on other computers get 403.
 
     Layout. These commands read and change the layout (models, groups and view objects) live, so an

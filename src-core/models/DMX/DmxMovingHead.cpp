@@ -397,7 +397,8 @@ void DmxMovingHead::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xl
 
     // the dimmer and transparency apply to both colours of a split beam
     float dimmer_level = 1.0f;
-    if (dimmer_ability->GetDimmerChannel() > 0 && active) {
+    const bool already_dimmed = color_ability != nullptr && color_ability->DimsBeamFrom(dimmer_ability->GetDimmerChannel());
+    if (dimmer_ability->GetDimmerChannel() > 0 && active && !already_dimmed) {
         xlColor proxy;
         Nodes[dimmer_ability->GetDimmerChannel() - 1]->GetColor(proxy);
         dimmer_level = (float)proxy.asHSV().value;
