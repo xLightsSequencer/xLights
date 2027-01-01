@@ -2927,8 +2927,8 @@ private struct SelectionReadout: View {
                     }
                     .font(.body)
                     .foregroundStyle(.primary)
-                    .lineLimit(nil)
-                    .frame(maxWidth: 360, alignment: .leading)
+                    .frame(idealWidth: 360, maxWidth: 360, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)  // as tall as its lines need
                     .padding()
                     .presentationCompactAdaptation(.popover)
                     // Gone with its button: don't open again with the next note.
