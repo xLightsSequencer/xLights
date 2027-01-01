@@ -96,6 +96,7 @@
     <ClInclude Include="..\src-ui-wx\automation\automation.h" />
     <ClInclude Include="..\src-core\render\AutomationReply.h" />
     <ClInclude Include="..\src-core\utils\CurlManager.h" />
+    <ClInclude Include="..\src-core\utils\LogFormat.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

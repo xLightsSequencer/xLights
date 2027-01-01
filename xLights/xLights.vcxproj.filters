@@ -3161,6 +3161,9 @@
     <ClInclude Include="..\src-core\utils\CurlManager.h">
       <Filter>utils</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\utils\LogFormat.h">
+      <Filter>utils</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-ui-wx\controllerproperties\ControllerEthernetPropertyAdapter.h">
       <Filter>controllerproperties</Filter>
     </ClInclude>
