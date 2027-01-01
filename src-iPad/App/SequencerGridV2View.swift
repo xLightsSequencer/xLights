@@ -869,6 +869,9 @@ struct SequencerGridV2View: View {
                             .frame(height: timingBandH)
                         }
                         .frame(height: timingBandH)
+                        .onChange(of: max(0, rawTimingH - timingBandH), initial: true) { _, limit in
+                            timingScroll.maxOffsetPx = limit
+                        }
                         Divider()
                     }
 
@@ -957,6 +960,7 @@ struct SequencerGridV2View: View {
                     viewportWidth: geo.size.width - metrics.rowHeaderWidth,
                     availableGridH: availableGridH,
                     modelRows: modelRows,
+                    modelAreaH: modelAreaH,
                     timingBandH: timingBandH)
             }
         }
@@ -2303,6 +2307,7 @@ struct SequencerGridV2View: View {
         viewportWidth: CGFloat,
         availableGridH: CGFloat,
         modelRows: [SequencerViewModel.RowInfo],
+        modelAreaH: CGFloat,
         timingBandH: CGFloat
     ) {
         guard let sel = sel, viewportWidth > 0 else { return }
@@ -2329,6 +2334,8 @@ struct SequencerGridV2View: View {
         }
         let rowH = metrics.selectedRowHeight
         let visibleH = max(0, availableGridH - timingBandH)
+        // The selection made this row taller, and the limit may not know yet.
+        rowsScroll.maxOffsetPx = max(0, modelAreaH - visibleH)
         let curV = rowsScroll.vScrollOffsetPx
         if rowTop < curV + pad {
             rowsScroll.vScrollOffsetPx = max(0, rowTop - pad)
@@ -2560,6 +2567,11 @@ struct SequencerGridV2View: View {
             }
         }
         .frame(width: metrics.rowHeaderWidth)
+        // Also moves the rows back into sight when there are fewer of them
+        // (models collapsed, another view) or more room (the iPad was turned).
+        .onChange(of: max(0, modelAreaH - availableModelBandH), initial: true) { _, limit in
+            rowsScroll.maxOffsetPx = limit
+        }
         .confirmationDialog("",
                              isPresented: $emptyAreaMenuPresented,
                              titleVisibility: .hidden) {

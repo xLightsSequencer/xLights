@@ -2,17 +2,28 @@ import CoreGraphics
 import Observation
 
 /// Shared vertical-scroll state for the effects grid. Row 3's two cells
-/// (model headers and main grid) bind to this. Rows 1 and 2 do not —
-/// they're vertically locked.
+/// (model headers and main grid) bind to this, and the timing band's two
+/// cells to one of their own. Row 1 doesn't: it's vertically locked.
 @Observable
 final class RowsScrollState {
-    var vScrollOffsetPx: CGFloat = 0 {
-        didSet {
-            // Int() traps on NaN, infinity and out-of-range values.
-            let q = vScrollOffsetPx / Self.pageHeight
-            let p = q.isFinite ? Int(min(max(q, 0), 1_000_000)) : 0
+    /// Every scroll goes through here, so none can leave the rows.
+    var vScrollOffsetPx: CGFloat {
+        get { offset }
+        set {
+            let y = newValue.isFinite ? min(max(newValue, 0), maxOffsetPx) : 0
+            guard y != offset else { return }
+            offset = y
+            // Int() traps on out-of-range values.
+            let p = Int(min(y / Self.pageHeight, 1_000_000))
             if p != page { page = p }
         }
+    }
+    private var offset: CGFloat = 0
+
+    /// The offset that shows the end of the last row: the height of the rows
+    /// less the height of the area that shows them, or 0 when they all fit.
+    @ObservationIgnored var maxOffsetPx: CGFloat = .greatestFiniteMagnitude {
+        didSet { if offset > maxOffsetPx { vScrollOffsetPx = maxOffsetPx } }
     }
 
     static let pageHeight: CGFloat = 600

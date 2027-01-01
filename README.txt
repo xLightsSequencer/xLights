@@ -26,6 +26,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  they cannot use, so the effect did not react. An effect that
                                  already has one keeps it until you choose another track (#6809)
     -bug (ryanbuzzanca)          iPad - Stop ends the preview loop of a selected effect
+    -bug (ryanbuzzanca)          iPad - The model rows could be scrolled out of sight. Now they stop
+                                 at the last one
     -bug (ryanbuzzanca)          The log could show a user name and password that were part of a web
                                  or controller address
     -enh (AGFazio)               Import Effects: moving heads sequenced with DMX effects can be converted to Moving Head
