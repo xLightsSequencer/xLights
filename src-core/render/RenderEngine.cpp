@@ -1271,9 +1271,9 @@ public:
         return mainBuffer;
     }
 
-    // Only for a row that depends on no other, before its job is pushed, in a render
-    // that has just swapped in empty storage.
-    void ChooseDirectOutput()
+    // Before the job is pushed, and only in a render that has just swapped in empty
+    // storage.
+    void ChooseDirectOutput(bool hasUpstream)
     {
         constexpr size_t MIN_CHANNELS = 65536;
         if (mainBuffer == nullptr || !subModelInfos.empty() || !nodeBuffers.empty()) {
@@ -1305,6 +1305,7 @@ public:
         if (std::find(owned.begin(), owned.end(), false) == owned.end()) {
             directStart = start;
             directEnd = end;
+            directOverRows = hasUpstream;
         }
     }
 
@@ -1911,7 +1912,12 @@ public:
         // at the same offset in a page as the frame
         unsigned char* row = scratch.get();
         row += ((uintptr_t)&((*seqData)[frame][0]) - (uintptr_t)row) % PAGE;
-        memset(row + directStart, 0, directEnd - directStart);
+        if (directOverRows) {
+            // GetColors skips channel nodes no layer drives; those keep what the rows below wrote.
+            memcpy(row + directStart, &((*seqData)[frame][directStart]), directEnd - directStart);
+        } else {
+            memset(row + directStart, 0, directEnd - directStart);
+        }
         buffer->GetColors(row, rangeRestriction, numChannels);
         seqData->WriteFrame(frame, directStart, row + directStart, directEnd - directStart);
     }
@@ -1920,8 +1926,9 @@ public:
     // time does, so frames a parallel window renders on pool workers count too.
     void LoadSeqData(PixelBufferClass* buffer, int layer, int frame) {
         StageTimer st(profRender ? &profile.setColorsNs : nullptr);
-        // Nothing earlier in the render writes a direct row's channels, and they were just cleared.
-        const bool skipped = buffer->SetColors(layer, &((*seqData)[frame][0]), seqData->NumChannels(), directEnd != 0);
+        // The channels of a direct row with no rows below it were just cleared, and nothing has written them since.
+        const bool stillClear = directEnd != 0 && !directOverRows;
+        const bool skipped = buffer->SetColors(layer, &((*seqData)[frame][0]), seqData->NumChannels(), stillClear);
         if (profRender) {
             profile.setColorsCalls++;
             if (skipped) {
@@ -4178,6 +4185,8 @@ private:
     // The channels OutputDirect writes; directEnd is 0 for every other row.
     size_t directStart = 0;
     size_t directEnd = 0;
+    // Other rows write some of those channels first.
+    bool directOverRows = false;
     SequenceElements *_seqElements;
     ChannelRestriction rangeRestriction;
     bool supportsModelBlending;
@@ -5194,7 +5203,7 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
     for (row = 0; row < (size_t)numRows; ++row) {
         if (jobs[row] && !hasUpstream[row]) {
             if (directOutput) {
-                jobs[row]->ChooseDirectOutput();
+                jobs[row]->ChooseDirectOutput(false);
             }
             jobs[row]->setPreviousFrameDone(END_OF_RENDER_FRAME);
             _jobPool.PushJob(jobs[row]);
@@ -5206,6 +5215,9 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
     // Second pass: push the dependent jobs.
     for (row = 0; row < (size_t)numRows; ++row) {
         if (jobs[row] && hasUpstream[row]) {
+            if (directOutput) {
+                jobs[row]->ChooseDirectOutput(true);
+            }
             _jobPool.PushJob(jobs[row]);
         }
     }
