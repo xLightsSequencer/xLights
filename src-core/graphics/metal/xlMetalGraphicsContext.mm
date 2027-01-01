@@ -836,12 +836,12 @@ public:
                                                                                                    width:w
                                                                                                   height:h
                                                                                                mipmapped:false];
-            description.usage = MTLTextureUsageShaderWrite | MTLTextureUsageShaderRead;
+            description.usage = MTLTextureUsageShaderRead;
             id <MTLTexture> srcTexture = [MetalDeviceManager::instance().getMTLDevice() newTextureWithDescriptor:description];
             if (srcTexture == nil) {
                 // Device refused the allocation (memory pressure / size limits).
-                // Leave `texture` nil — Finalize and the draw paths skip nil
-                // textures, so this degrades to a missing texture, not a crash.
+                // Leave `texture` nil — the draw paths skip nil textures, so
+                // this degrades to a missing texture, not a crash.
                 spdlog::warn("Metal texture '{}' ({}x{}) allocation failed.", name, w, h);
                 texture = nil;
                 textureSize = MTLSizeMake(0, 0, 1);
@@ -913,69 +913,10 @@ public:
 
 
     void Finalize() override {
-        // Create a private texture.
-        @autoreleasepool {
-            id<MTLTexture> srcTexture = texture;
-            if (srcTexture == nil) {
-                // LoadImage failed (zero-sized image or allocation refusal);
-                // encoding a blit from a nil texture raises a Metal validation
-                // exception, so there is nothing to finalize.
-                return;
-            }
-            int levels = [srcTexture mipmapLevelCount];
-            if (levels == 0) {
-                levels = 1;
-            }
-            // Encode a blit pass to copy data from the source texture to the private texture.
-            std::string n2 = name + " Texture";
-            NSString *n = [NSString stringWithUTF8String:n2.c_str()];
-            id<MTLCommandBuffer> bltBuffer = [MetalDeviceManager::instance().getBltCommandQueue() commandBuffer];
-            [bltBuffer pushDebugGroup:n];
-
-            MTLTextureDescriptor *description = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
-                                                                                                   width:textureSize.width
-                                                                                                  height:textureSize.height
-                                                                                               mipmapped:(levels > 1 ? true : false)];
-            description.storageMode = MTLStorageModePrivate;
-            id <MTLTexture> privateTexture = [MetalDeviceManager::instance().getMTLDevice() newTextureWithDescriptor:description];
-            if (privateTexture == nil) {
-                // Keep the shared-storage texture rather than blitting into nil.
-                spdlog::warn("Metal texture '{}' private copy allocation failed; keeping shared texture.", name);
-                [bltBuffer popDebugGroup];
-                return;
-            }
-            [privateTexture setLabel:n];
-
-            id <MTLBlitCommandEncoder> blitCommandEncoder = [bltBuffer blitCommandEncoder];
-            n2 += "BltEncoder";
-            n = [NSString stringWithUTF8String:n2.c_str()];
-            [blitCommandEncoder setLabel:n];
-            MTLOrigin textureOrigin = MTLOriginMake(0, 0, 0);
-            MTLSize size = MTLSizeMake(textureSize.width, textureSize.height, 1);
-            for (int l = 0; l < levels; l++ ) {
-                [blitCommandEncoder copyFromTexture:srcTexture
-                                        sourceSlice:0
-                                        sourceLevel:l
-                                       sourceOrigin:textureOrigin
-                                         sourceSize:size
-                                          toTexture:privateTexture
-                                   destinationSlice:0
-                                   destinationLevel:l
-                                  destinationOrigin:textureOrigin];
-                size.width /= 2;
-                size.height /= 2;
-            }
-            [blitCommandEncoder optimizeContentsForGPUAccess:privateTexture];
-            [blitCommandEncoder endEncoding];
-            [bltBuffer popDebugGroup];
-            // Metal retains resources referenced by encoded commands for the
-            // duration of the command buffer's execution, so srcTexture stays
-            // alive until the GPU is done with it even after we reassign
-            // `texture` below.
-            [bltBuffer commit];
-
-            texture = privateTexture;
-        }
+        // Stays in the storage it was filled in, on purpose. Textures are made
+        // in the middle of a frame, and a copy to a private texture needs its
+        // own command queue there. Metal doesn't order two queues, so that
+        // frame could draw the private texture before it was filled.
     }
 
 
@@ -1032,6 +973,7 @@ xlTexture *xlMetalGraphicsContext::createTextureMipMaps(const std::vector<xlImag
                                                                                         height:images[0].GetHeight()
                                                                                         mipmapped:true];
         txt->texture = [delegate->getMTLDevice() newTextureWithDescriptor:desc];
+        [txt->texture setLabel:[NSString stringWithUTF8String:(name + " Texture").c_str()]];
         txt->textureSize = MTLSizeMake(images[0].GetWidth(), images[0].GetHeight(), 1);
 
         int levels = [txt->texture mipmapLevelCount];
