@@ -193,10 +193,23 @@ TEST_CASE("Matrix with unequal ports becomes a custom model", "[modelcore][matri
     CHECK(build({}) == nullptr);
 }
 
-TEST_CASE("Matrix ports are equal only on whole rows", "[modelcore][matrix]") {
-    CHECK(MatrixModel::CanSplitEqually(16, 4));
-    CHECK(MatrixModel::CanSplitEqually(16, 1));
-    CHECK_FALSE(MatrixModel::CanSplitEqually(16, 3));
+TEST_CASE("Matrix gives every port the same lights where it can", "[modelcore][matrix]") {
+    ShowFixture f;
+    auto* m = f.As<MatrixModel>(R"(<model name="M" DisplayAs="Matrix" StartChannel="1" NumStrings="1" NodesPerString="200" StrandsPerString="10"/>)");
+    m->SetMatrixPorts(8); // 25 each, partway along the rows
+    m->Setup();
+    REQUIRE(m->UsesStartNodes());
+    CHECK(m->GetNodeCount() == 200);
+    CHECK(m->GetMatrixStartNode(1) == 26);
+    CHECK(m->GetMatrixStartNode(7) == 176);
+    m->SetMatrixPorts(20); // more ports than rows
+    m->Setup();
+    CHECK(m->GetNodeCount() == 200);
+    CHECK(m->GetMatrixStartNode(19) == 191);
+
+    CHECK(MatrixModel::CanSplitEqually(800, 4));
+    CHECK(MatrixModel::CanSplitEqually(800, 1));
+    CHECK_FALSE(MatrixModel::CanSplitEqually(800, 3));
     CHECK_FALSE(MatrixModel::CanSplitEqually(2, 4));
     auto starts = MatrixModel::DefaultPortStarts(16, 50, 3);
     REQUIRE(starts.size() == 3);

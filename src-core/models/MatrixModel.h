@@ -74,11 +74,11 @@ class MatrixModel : public ModelWithScreenLocation<BoxedScreenLocation>
             bool farEnd = false;
         };
         static constexpr int MAX_CUSTOM_MODEL_PORTS = 100;
-        [[nodiscard]] static bool CanSplitEqually(int strands, int ports);
+        [[nodiscard]] static bool CanSplitEqually(int pixels, int ports);
         [[nodiscard]] static std::vector<PortStart> DefaultPortStarts(int strands, int strandPixels, int ports);
         [[nodiscard]] static bool ArePortStartsValid(const std::vector<PortStart>& starts, int pixels);
-        // A custom model of this size and place, for ports a matrix can't split
-        // equally. Each port zig-zags on from its start until the next port's.
+        // A custom model of this size and place, for ports with
+        // different numbers of pixels. Each port zig-zags on from its start until the next port's.
         // Null if the starts aren't valid; the caller owns the result.
         [[nodiscard]] Model* CreateCustomModel(const std::vector<PortStart>& starts) const;
 

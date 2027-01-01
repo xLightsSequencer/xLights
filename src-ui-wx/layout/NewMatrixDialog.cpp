@@ -66,13 +66,13 @@ NewMatrixDialog::NewMatrixDialog(wxWindow* parent) :
     _stringsSpin->SetToolTip(_("Number of controller ports feeding the matrix."));
     grid->Add(_stringsSpin, 0, wxALIGN_LEFT);
 
-    _equalLabel = new wxStaticText(this, wxID_ANY, _("Equally spaced:"));
+    _equalLabel = new wxStaticText(this, wxID_ANY, wxEmptyString);
     grid->Add(_equalLabel, 0, wxALIGN_CENTER_VERTICAL);
     _equalChoice = new wxChoice(this, wxID_ANY);
     _equalChoice->Append(_("Yes"));
     _equalChoice->Append(_("No"));
     _equalChoice->SetSelection(0);
-    _equalChoice->SetToolTip(_("Yes gives every port the same number of pixels. No asks where each port starts and makes a custom model."));
+    _equalChoice->SetToolTip(_("Yes gives every port this many lights. No asks where each port starts and makes a custom model."));
     grid->Add(_equalChoice, 0, wxALIGN_LEFT);
 
     mainSizer->Add(grid, 0, wxALL | wxEXPAND, 10);
@@ -141,7 +141,7 @@ int NewMatrixDialog::GetPixels() const
 
 bool NewMatrixDialog::CanSplitEqually() const
 {
-    return MatrixModel::CanSplitEqually(GetStrands(), GetStrings());
+    return MatrixModel::CanSplitEqually(GetPixels(), GetStrings());
 }
 
 bool NewMatrixDialog::WantsCustomModel() const
@@ -158,8 +158,8 @@ std::vector<MatrixModel::PortStart> NewMatrixDialog::GetPortStarts() const
     return starts;
 }
 
-// Asks about spacing once there is more than one port, and for the starting
-// pixels when the ports aren't equally spaced.
+// Offers the lights per port when they divide evenly, and lists the starting
+// pixels when they don't or the user says no.
 void NewMatrixDialog::UpdatePorts()
 {
     const int ports = GetStrings();
@@ -179,14 +179,12 @@ void NewMatrixDialog::UpdatePorts()
         RebuildPortRows();
     }
 
-    _equalLabel->Show(ports > 1);
-    _equalChoice->Show(ports > 1);
-    _equalChoice->Enable(equalPossible);
+    _equalLabel->Show(ports > 1 && equalPossible);
+    _equalLabel->SetLabel(wxString::Format(_("%d lights per port?"), GetPixels() / ports));
+    _equalChoice->Show(ports > 1 && equalPossible);
     _equalChoice->SetSelection(custom ? 1 : 0);
     _unevenText->Show(!equalPossible);
-    _unevenText->SetLabel(wxString::Format(IsVertical() ? _("%d columns don't divide evenly across %d ports.")
-                                                        : _("%d rows don't divide evenly across %d ports."),
-                                           GetStrands(), ports));
+    _unevenText->SetLabel(wxString::Format(_("%d lights don't divide evenly across %d ports."), GetPixels(), ports));
     _portPanel->Show(listPorts);
     if (listPorts) {
         wxSize size = _portGrid->CalcMin();
@@ -233,7 +231,7 @@ void NewMatrixDialog::OnOk(wxCommandEvent& event)
     if (WantsCustomModel()) {
         wxString problem;
         if (GetStrings() > MatrixModel::MAX_CUSTOM_MODEL_PORTS) {
-            problem = wxString::Format(_("More than %d ports have to be equally spaced."), MatrixModel::MAX_CUSTOM_MODEL_PORTS);
+            problem = wxString::Format(_("More than %d ports need the same number of lights on each."), MatrixModel::MAX_CUSTOM_MODEL_PORTS);
         } else if (!MatrixModel::ArePortStartsValid(GetPortStarts(), GetPixels())) {
             problem = _("Each port needs its own starting pixel, and one port has to start at pixel 1.");
         }

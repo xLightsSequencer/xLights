@@ -36,8 +36,8 @@ public:
     bool IsVertical() const;
     int GetStrings() const;
 
-    // True when the ports aren't equally spaced, or can't be, which makes this
-    // a custom model.
+    // True when the ports don't all get the same number of lights, which makes
+    // this a custom model.
     bool WantsCustomModel() const;
     std::vector<MatrixModel::PortStart> GetPortStarts() const;
 

@@ -7,7 +7,7 @@ struct NewMatrixSize {
     var height: Int
     var vertical: Bool
     var strings: Int
-    /// Filled in only when the ports aren't equally spaced, which makes a custom model.
+    /// Filled in only when the ports don't all get the same number of lights, which makes a custom model.
     var portStarts: [MatrixPortStart] = []
 }
 
@@ -48,7 +48,7 @@ struct NewMatrixSheet: View {
     @AppStorage("NewMatrixHeight") private var height = 16
     @AppStorage("NewMatrixVertical") private var vertical = false
     @AppStorage("NewMatrixStrings") private var strings = 1
-    @State private var equallySpaced = true
+    @State private var sameLights = true
     @State private var portStarts: [MatrixPortStart] = []
     let onApply: (NewMatrixSize) -> Void
     let onCancel: () -> Void
@@ -62,9 +62,9 @@ struct NewMatrixSheet: View {
     private var pixels: Int { width.clamped(to: Self.range) * height.clamped(to: Self.range) }
 
     /// Mirrors MatrixModel::CanSplitEqually.
-    private var canSplitEqually: Bool { strings > 0 && strands % strings == 0 }
+    private var canSplitEqually: Bool { strings > 0 && pixels % strings == 0 }
 
-    private var wantsCustomModel: Bool { strings > 1 && !(equallySpaced && canSplitEqually) }
+    private var wantsCustomModel: Bool { strings > 1 && !(sameLights && canSplitEqually) }
 
     /// Mirrors MatrixModel::ArePortStartsValid.
     private var portStartsValid: Bool {
@@ -97,18 +97,15 @@ struct NewMatrixSheet: View {
                 Text("Number of controller ports feeding the matrix.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                if strings > 1 {
-                    Picker("Equally spaced", selection: Binding(
-                        get: { !wantsCustomModel }, set: { equallySpaced = $0 })) {
+                if strings > 1 && canSplitEqually {
+                    Picker("\(pixels / strings) lights per port?", selection: $sameLights) {
                         Text("Yes").tag(true)
                         Text("No").tag(false)
                     }
-                    .disabled(!canSplitEqually)
-                    if !canSplitEqually {
-                        Text("\(strands) \(vertical ? "columns" : "rows") don't divide evenly across \(strings) ports.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
+                } else if strings > 1 {
+                    Text("\(pixels) lights don't divide evenly across \(strings) ports.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
                 if wantsCustomModel {
                     portSection
@@ -157,7 +154,7 @@ struct NewMatrixSheet: View {
             Text("Starting pixel of each port")
         } footer: {
             Text(strings > Self.maxCustomPorts
-                 ? "More than \(Self.maxCustomPorts) ports have to be equally spaced."
+                 ? "More than \(Self.maxCustomPorts) ports need the same number of lights on each."
                  : "This makes a custom model. Pixels are counted \(vertical ? "down the columns, starting from the left" : "along the rows, starting from the top"). Each port needs its own starting pixel, and one port has to start at pixel 1.")
         }
     }

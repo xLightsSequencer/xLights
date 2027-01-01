@@ -250,11 +250,15 @@ void MatrixModel::ApplyGeometry(int strands, int strandPixels)
     SyncLegacyCounts();
 }
 
+// The same number of pixels on every port if that works out, otherwise whole strands.
 void MatrixModel::ResetStartNodesEvenly()
 {
+    const int pixels = _strandCount * _strandPixels;
+    const bool equal = CanSplitEqually(pixels, _numStrings);
     _indivStartNodes.resize(_numStrings);
     for (int i = 0; i < _numStrings; ++i) {
-        _indivStartNodes[i] = (int)((long long)i * _strandCount / _numStrings) * _strandPixels + 1;
+        _indivStartNodes[i] = equal ? i * (pixels / _numStrings) + 1
+                                    : (int)((long long)i * _strandCount / _numStrings) * _strandPixels + 1;
     }
 }
 
@@ -324,10 +328,9 @@ void MatrixModel::InitStartNodeMatrix()
     }
 }
 
-// Equal means the same number of whole strands on every port.
-bool MatrixModel::CanSplitEqually(int strands, int ports)
+bool MatrixModel::CanSplitEqually(int pixels, int ports)
 {
-    return ports > 0 && strands % ports == 0;
+    return ports > 0 && pixels % ports == 0;
 }
 
 // Whole strands while there are enough to go round.
