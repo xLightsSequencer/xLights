@@ -106,6 +106,15 @@ struct ImportEffectsView: View {
     // #6477 — edit display elements mid-import so newly-added models become
     // mapping targets without leaving the wizard.
     @State private var showingDisplayElements = false
+    // Heads the source moves with DMX values. An empty mapping: not converted.
+    @State private var movingHeads: XLMovingHeadScan?
+    @State private var headMapping: [Int] = []
+    @State private var showingMovingHeads = false
+    @State private var askingMovingHeads = false
+    @State private var movingHeadReport: MovingHeadReport?
+    @AppStorage("import.movingHeads.oneRow") private var headsOnOneRow = true
+    @AppStorage("import.movingHeads.waits") private var headsWait = true
+    @AppStorage("import.movingHeads.report") private var headsReport = false
 
     var body: some View {
         NavigationStack {
@@ -118,7 +127,29 @@ struct ImportEffectsView: View {
                                         onCancel: { onDismiss() },
                                         onApplied: { onDismiss() })
                 } else {
+                    if !headMapping.isEmpty {
+                        movingHeadsBanner
+                        Divider()
+                    }
                     mappingPanes
+                        .sheet(isPresented: $showingMovingHeads) {
+                            if let session {
+                                MovingHeadImportSheet(session: session,
+                                                      mapping: headMapping,
+                                                      oneRow: $headsOnOneRow,
+                                                      waits: $headsWait,
+                                                      report: $headsReport) { mapping in
+                                    headMapping = mapping
+                                    movingHeads = session.movingHeads()
+                                    session.setMovingHeads(mapping: mapping.map { NSNumber(value: $0) },
+                                                           oneRow: headsOnOneRow, waits: headsWait)
+                                    refreshSnapshots()
+                                }
+                            }
+                        }
+                        .sheet(item: $movingHeadReport, onDismiss: { onDismiss() }) { report in
+                            MovingHeadReportSheet(report: report)
+                        }
                     Divider()
                     optionsBar
                 }
@@ -132,7 +163,7 @@ struct ImportEffectsView: View {
                     if sourcePath != nil {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Apply") { applyImport() }
-                                .disabled(mappedCount == 0 && selectedTimingCount == 0)
+                                .disabled(mappedCount == 0 && selectedTimingCount == 0 && headMapping.isEmpty)
                         }
                     }
                 }
@@ -147,9 +178,20 @@ struct ImportEffectsView: View {
                        get: { loadWarning != nil },
                        set: { if !$0 { loadWarning = nil } }),
                    presenting: loadWarning) { _ in
-                Button("OK", role: .cancel) { loadWarning = nil }
+                Button("OK", role: .cancel) {
+                    loadWarning = nil
+                    // One alert has to be gone before the next can show.
+                    DispatchQueue.main.async { askAboutMovingHeads() }
+                }
             } message: { msg in
                 Text(msg)
+            }
+            .alert("Convert the DMX moves to Moving Head effects?", isPresented: $askingMovingHeads,
+                   presenting: movingHeads) { _ in
+                Button("Convert…") { showingMovingHeads = true }
+                Button("Skip", role: .cancel) { }
+            } message: { heads in
+                Text("Your heads will aim the same way as in the sequence. You don't need to adjust any moves or channels.\n\nDMX moving heads in the sequence: \(heads.sourceHeads.count)\nMoving heads in your layout: \(heads.heads.count)\n\nHeads that already use only Moving Head effects aren't converted. Map those on the import screen, with everything else.\n\nIf you skip this, the Moving Heads button there does the same.")
             }
             .alert("Missing Media", isPresented: Binding(
                        get: { applyWarning != nil },
@@ -210,6 +252,24 @@ struct ImportEffectsView: View {
             Spacer()
         }
         .padding()
+    }
+
+    private var movingHeadsBanner: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "light.beacon.max")
+                .foregroundStyle(.secondary)
+            Text("The moves will be converted for \(headMapping.filter { $0 >= 0 }.count) of your heads when you import.")
+                .font(.subheadline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Change…") { showingMovingHeads = true }
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+    }
+
+    // Both layouts have moving heads.
+    private func askAboutMovingHeads() {
+        askingMovingHeads = movingHeads?.canConvert ?? false
     }
 
     private var mappingPanes: some View {
@@ -323,7 +383,7 @@ struct ImportEffectsView: View {
     private func mappingActions(compact: Bool) -> some View {
         HStack(spacing: 12) {
             Button("Map →") { mapSelected() }
-                .disabled(selectedSourceDisplay == nil || selectedDestNodeID == 0)
+                .disabled(!canMapSelected)
             Button("Unmap") { unmapSelected() }
                 .disabled(selectedDestNodeID == 0)
             Button("Auto Map") { autoMap() }
@@ -391,6 +451,10 @@ struct ImportEffectsView: View {
                 Spacer()
             }
             .toggleStyle(.switch)
+            if movingHeads != nil && headMapping.isEmpty {
+                Button("Moving Heads…") { showingMovingHeads = true }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .padding()
         .fileExporter(isPresented: $showingSaveHints,
@@ -550,8 +614,11 @@ struct ImportEffectsView: View {
             mode = .xsq
             sourcePath = url.path
             sourceHasRGBEffects = session.sourceHasRGBEffects()
+            movingHeads = session.movingHeads()
+            headMapping = []
             refreshSnapshots()
             checkSourceWarnings()
+            if loadWarning == nil { askAboutMovingHeads() }
         } catch {
             importError = error.localizedDescription
         }
@@ -567,6 +634,11 @@ struct ImportEffectsView: View {
         if src > 0 && tgt > 0 && src != tgt {
             loadWarning = "This sequence was created at \(src) FPS but the current sequence runs at \(tgt) FPS. Imported effect timings will be snapped to the current frame rate."
         }
+    }
+
+    private var canMapSelected: Bool {
+        guard let session, let src = selectedSourceDisplay, selectedDestNodeID != 0 else { return false }
+        return session.canMap(source: src, toRow: intptr_t(selectedDestNodeID))
     }
 
     private func mapSelected() {
@@ -667,6 +739,8 @@ struct ImportEffectsView: View {
         defer {
             if document.endEditCapture() { viewModel.registerCoreUndo("Import Effects") }
         }
+        session.setMovingHeads(mapping: headMapping.map { NSNumber(value: $0) },
+                               oneRow: headsOnOneRow, waits: headsWait)
         do {
             try session.applyImport(withEraseExisting: eraseExisting,
                                      lock: lockEffects,
@@ -681,10 +755,18 @@ struct ImportEffectsView: View {
             // acknowledges, otherwise onDismiss() closes the sheet first and
             // the alert never shows.
             let missing = session.sourceMissingMedia()
+            var missingMedia: String?
             if !missing.isEmpty {
                 let shown = missing.prefix(10).joined(separator: "\n")
                 let more = missing.count > 10 ? "\n…and \(missing.count - 10) more" : ""
-                applyWarning = "Effects were imported, but \(missing.count) media file\(missing.count == 1 ? "" : "s") referenced by the source could not be found:\n\(shown)\(more)\n\nAdd them to your show or media folder and re-import to restore those effects' media."
+                missingMedia = "Effects were imported, but \(missing.count) media file\(missing.count == 1 ? "" : "s") referenced by the source could not be found:\n\(shown)\(more)\n\nAdd them to your show or media folder and re-import to restore those effects' media."
+            }
+            if !headMapping.isEmpty && headsReport {
+                movingHeadReport = MovingHeadReport(summary: session.movingHeadSummary(),
+                                                    notes: session.movingHeadNotes(),
+                                                    missingMedia: missingMedia)
+            } else if let missingMedia {
+                applyWarning = missingMedia
             } else {
                 onDismiss()
             }
@@ -845,7 +927,11 @@ private struct DestinationRowView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(rowLabel)
                         .font(depth == 0 ? .body : .callout)
-                    if !row.mapping.isEmpty {
+                    if row.isConverted {
+                        Text("Converted - Do Not Map")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if !row.mapping.isEmpty {
                         Text("← \(row.mapping)")
                             .font(.caption)
                             .foregroundStyle(.tint)

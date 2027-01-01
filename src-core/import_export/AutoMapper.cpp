@@ -136,7 +136,8 @@ void Run(const std::vector<ImportMappingNode*>& roots,
          const std::string& extra1, const std::string& extra2,
          const std::string& mg,
          bool selectOnly,
-         const std::unordered_set<const ImportMappingNode*>& selectedTargets) {
+         const std::unordered_set<const ImportMappingNode*>& selectedTargets,
+         const AllowFn& allow) {
     bool selectMapAvail = false;
     bool selectMapTarget = false;
     if (selectOnly) {
@@ -228,7 +229,7 @@ void Run(const std::vector<ImportMappingNode*>& roots,
                         }
                     }
 
-                    if (strandMatched) {
+                    if (strandMatched && (!allow || allow(model->GetCoreModel(), src.displayName, false))) {
                         if (parts.size() == 2) {
                             if (strand->GetMapping().empty()) {
                                 strand->Map(src.displayName, "Strand");
@@ -248,7 +249,8 @@ void Run(const std::vector<ImportMappingNode*>& roots,
             } else {
                 // match model to model
                 if (model->GetMapping().empty() &&
-                    lambda_model(model->GetCoreModel(), availName, extra1, extra2, aliases)) {
+                    lambda_model(model->GetCoreModel(), availName, extra1, extra2, aliases) &&
+                    (!allow || allow(model->GetCoreModel(), src.displayName, true))) {
                     model->Map(src.displayName, src.modelType);
                 }
             }
@@ -276,6 +278,7 @@ void Run(const std::vector<ImportMappingNode*>& roots,
                     if (sm == nullptr) continue;
                     const auto& smAliases = sm->GetAliases();
                     if (!submodel->GetMapping().empty()) continue;
+                    if (allow && !allow(model->GetCoreModel(), src.displayName, false)) continue;
 
                     if (lambda_strand(submodel->GetModelName(), availName, extra1, extra2, smAliases)) {
                         submodel->Map(src.displayName, "SubModel");
@@ -298,7 +301,8 @@ void RunSubModelFallback(const std::vector<ImportMappingNode*>& roots,
                          const std::vector<AvailableSource>& available,
                          RenderContext& renderContext,
                          bool selectOnly,
-                         const std::unordered_set<const ImportMappingNode*>& selectedTargets) {
+                         const std::unordered_set<const ImportMappingNode*>& selectedTargets,
+                         const AllowFn& allow) {
     bool selectMapAvail = false;
     bool selectMapTarget = false;
     if (selectOnly) {
@@ -324,7 +328,7 @@ void RunSubModelFallback(const std::vector<ImportMappingNode*>& roots,
                 if (!sm->GetMapping().empty()) break;
                 const std::string& availName = src.canonicalName;
                 if (availName.find('/') != std::string::npos) continue;
-                if (smName == availName) {
+                if (smName == availName && (!allow || allow(model->GetCoreModel(), src.displayName, false))) {
                     sm->Map(src.displayName, "Unknown");
                 }
             }
@@ -353,6 +357,7 @@ void RunSubModelFallback(const std::vector<ImportMappingNode*>& roots,
                 const std::string strippedAvail = StripPunctuation(availName);
                 for (const auto& alias : smAliases) {
                     if (alias == availName || StripPunctuation(alias) == strippedAvail) {
+                        if (allow && !allow(model->GetCoreModel(), src.displayName, false)) break;
                         sm->Map(src.displayName, "Unknown");
                         break;
                     }

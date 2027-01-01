@@ -21,6 +21,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  already has one keeps it until you choose another track (#6809)
     -bug (ryanbuzzanca)          The log could show a user name and password that were part of a web
                                  or controller address
+    -enh (AGFazio)               Import Effects: moving heads sequenced with DMX effects can be converted to Moving Head
+                                 effects aimed for your own heads, with their dimmer, shutter and color rows
+    -bug (AGFazio)               Import Effects: long model names no longer squeeze the Map To column until it can't be read
+    -bug (AGFazio)               Moving heads with a colour wheel: the preview no longer applies the dimmer twice, which drew
+                                 dimmed beams too dark
     -enh (ryanbuzzanca)          New sequence wizard: new pictures, the default frame rate marked,
                                  what Done makes, and the length of an animation or effect sequence
     -bug (ryanbuzzanca)          Sequence Settings: the frame rate was cut to a whole number. 33 ms

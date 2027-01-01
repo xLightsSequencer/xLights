@@ -476,6 +476,35 @@ TEST_CASE("Colour wheel split and scroll ranges save and load", "[dmx][colorwhee
     CHECK(attrs.count("DmxColorWheelScroll0Min") == 0);
 }
 
+TEST_CASE("Colour wheel moving heads dim the preview beam once", "[dmx][colorwheel]") {
+    TempDir dir;
+    dir.Write("cube.mtl", kCubeMtl);
+    std::string obj = dir.Write("cube.obj", kCubeObj);
+    auto mesh = [&](const std::string& n) { return "<" + n + " ObjFile=\"" + obj + "\"/>"; };
+    auto beam = [&](const std::string& type, const std::string& dimmers, int wheelValue) {
+        Show s;
+        auto* mh = s.Add(Dmx(type, "DmxChannelCount=\"12\" DmxStyle=\"Moving Head 3D\" DmxBeamWidth=\"30\" DmxBeamLength=\"4\" " + kWheelAttrs + dimmers,
+                             kMotors + (type == "DmxMovingHeadAdv" ? mesh("BaseMesh") + mesh("YokeMesh") + mesh("HeadMesh") : "")));
+        Chan(mh, 4, wheelValue);
+        Chan(mh, 9, 128);
+        FakePreview p;
+        p.frameTime = 1000;
+        DrawEffect(mh, p);
+        REQUIRE(p.TransAcc().v.size() == (size_t)DmxBeamRenderer::CONE_SEGMENTS * 3);
+        return p.TransAcc().v[2].c;
+    };
+    for (const std::string type : { "DmxMovingHead", "DmxMovingHeadAdv" }) {
+        INFO(type);
+        // the wheel and the head can each name the dimmer channel; naming it in both must not dim twice
+        for (const std::string dimmers : { "DmxDimmerChannel=\"9\" MhDimmerChannel=\"9\"", "DmxDimmerChannel=\"9\"", "MhDimmerChannel=\"9\"" }) {
+            INFO(dimmers);
+            CHECK((int)beam(type, dimmers, 10).green == Approx(128).margin(1));
+            CHECK((int)beam(type, dimmers, 30).red == Approx(128).margin(1));
+        }
+        CHECK(beam(type, "", 10) == xlWHITE);
+    }
+}
+
 TEST_CASE("Moving head preview splits the beam between two wheel colours", "[dmx][colorwheel]") {
     Show s;
     auto* mh = WheelHead(s, "DmxColorWheelSplit=\"1\"");
