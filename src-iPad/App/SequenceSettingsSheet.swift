@@ -163,7 +163,7 @@ private struct InfoTab: View {
                 guard !new.isEmpty else { return }
                 if viewModel.document.sequenceType() != new {
                     _ = viewModel.document.setSequenceType(new)
-                    audioChanged()
+                    if viewModel.document.currentMediaFilePath() != currentMediaPath { audioChanged() }
                 }
             }
             Text("Changing from Musical clears the attached audio file.")
@@ -182,8 +182,7 @@ private struct InfoTab: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if !currentMediaPath.isEmpty {
                     Button {
-                        _ = viewModel.document.setMediaFilePath("")
-                        audioChanged()
+                        if viewModel.document.setMediaFilePath("") { audioChanged() }
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
@@ -223,8 +222,7 @@ private struct InfoTab: View {
             picked: $pickedMediaURL,
             subdirectory: ""
         ) { storedPath in
-            _ = viewModel.document.setMediaFilePath(storedPath)
-            audioChanged()
+            if viewModel.document.setMediaFilePath(storedPath) { audioChanged() }
             if overwriteTags {
                 let title = viewModel.document.audioTitle()
                 let artist = viewModel.document.audioArtist()
@@ -238,9 +236,7 @@ private struct InfoTab: View {
 
     /// The waveform, volume slider and transport follow the document.
     private func audioChanged() {
-        let path = viewModel.document.currentMediaFilePath()
-        guard path != currentMediaPath else { return }
-        currentMediaPath = path
+        currentMediaPath = viewModel.document.currentMediaFilePath()
         viewModel.sequenceAudioChanged()
     }
 
