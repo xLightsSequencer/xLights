@@ -688,6 +688,21 @@ kernel void AdditiveFunction(constant LayerBlendingData &data,
         result[index] = {(uchar)r, (uchar)g, (uchar)b, 255};
     }
 }
+kernel void AdditiveNormalizedFunction(constant LayerBlendingData &data,
+                                       device uchar4* result,
+                                       const device uchar4* src,
+                                       uint index [[thread_position_in_grid]]) {
+    if (index >= (uint)data.nodeCount) return;
+    uchar4 fg = src[index];
+    if (!data.isChromaKey || !applyChroma(data, fg)) {
+        uint3 sum = uint3(fg.rgb) + uint3(result[index].rgb);
+        uint peak = max(sum.r, max(sum.g, sum.b));
+        if (peak > 255u) {
+            sum = (sum * 255u + peak / 2u) / peak;
+        }
+        result[index] = uchar4(uchar3(sum), 255);
+    }
+}
 kernel void SubtractiveFunction(constant LayerBlendingData &data,
                           device uchar4* result,
                           const device uchar4* src,

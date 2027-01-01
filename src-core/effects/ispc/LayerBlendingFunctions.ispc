@@ -727,6 +727,28 @@ export void AdditiveFunction(uniform const LayerBlendingData &data,
     }
 }
 
+export void AdditiveNormalizedFunction(uniform const LayerBlendingData &data,
+                                       uniform uint32 result[],
+                                       const uniform uint32 src[],
+                                       const uniform uint32 indexes[]) {
+    foreach (index = data.startNode...data.endNode) {
+        uint32 fg = src[index];
+        if (!data.isChromaKey || !applyChroma(data, fg)) {
+            uint32 bg = result[index];
+            int r = (int)red(fg) + (int)red(bg);
+            int g = (int)green(fg) + (int)green(bg);
+            int b = (int)blue(fg) + (int)blue(bg);
+            int peak = max(r, max(g, b));
+            if (peak > 255) {
+                r = (r * 255 + peak / 2) / peak;
+                g = (g * 255 + peak / 2) / peak;
+                b = (b * 255 + peak / 2) / peak;
+            }
+            result[index] = fromComponents((uint8)r, (uint8)g, (uint8)b, 255);
+        }
+    }
+}
+
 export void SubtractiveFunction(uniform const LayerBlendingData &data,
                                 uniform uint32 result[],
                                 const uniform uint32 src[],

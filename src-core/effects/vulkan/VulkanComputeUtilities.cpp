@@ -62,6 +62,7 @@
 #include "shaders/compiled/Blend_Reveal12.spv.h"
 #include "shaders/compiled/Blend_Reveal21.spv.h"
 #include "shaders/compiled/Blend_Additive.spv.h"
+#include "shaders/compiled/Blend_AdditiveNormalized.spv.h"
 #include "shaders/compiled/Blend_Subtractive.spv.h"
 #include "shaders/compiled/Blend_Max.spv.h"
 #include "shaders/compiled/Blend_Min.spv.h"
@@ -948,6 +949,7 @@ bool VulkanComputeUtilities::buildPipelines() {
     XLVK_BLEND(Mix_1_reveals_2, Blend_Reveal12)
     XLVK_BLEND(Mix_2_reveals_1, Blend_Reveal21)
     XLVK_BLEND(Mix_Additive, Blend_Additive)
+    XLVK_BLEND(Mix_Additive_Normalized, Blend_AdditiveNormalized)
     XLVK_BLEND(Mix_Subtractive, Blend_Subtractive)
     XLVK_BLEND(Mix_Max, Blend_Max)
     XLVK_BLEND(Mix_Min, Blend_Min)

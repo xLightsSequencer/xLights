@@ -1319,6 +1319,7 @@ static std::map<std::string, MixTypes> MixTypesMap = {
     { "Highlight", MixTypes::Mix_Highlight },
     { "Highlight Vibrant", MixTypes::Mix_Highlight_Vibrant },
     { "Additive", MixTypes::Mix_Additive },
+    { "Additive (Normalized)", MixTypes::Mix_Additive_Normalized },
     { "Subtractive", MixTypes::Mix_Subtractive },
     { "Brightness", MixTypes::Mix_AsBrightness },
     { "Average", MixTypes::Mix_Average },
@@ -1579,6 +1580,19 @@ void PixelBufferClass::mixColors(int x, int y, xlColor& fg, xlColor& bg, int lay
             g = 255;
         if (b > 255)
             b = 255;
+        bg.Set(r, g, b);
+    } break;
+    case MixTypes::Mix_Additive_Normalized: {
+        int r = fg.red + bg.red;
+        int g = fg.green + bg.green;
+        int b = fg.blue + bg.blue;
+        int peak = std::max({ r, g, b });
+
+        if (peak > 255) {
+            r = (r * 255 + peak / 2) / peak;
+            g = (g * 255 + peak / 2) / peak;
+            b = (b * 255 + peak / 2) / peak;
+        }
         bg.Set(r, g, b);
     } break;
     case MixTypes::Mix_Subtractive: {

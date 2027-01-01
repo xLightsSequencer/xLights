@@ -40,11 +40,11 @@ int CountNodes(const Rendered& r, unsigned frame, unsigned nodes, const Rgb& c) 
 
 TEST_CASE("Mix type list names every blend mode", "[render][blend]") {
     auto names = PixelBufferClass::GetMixTypes();
-    for (const char* n : { "Normal", "Effect 1", "Effect 2", "1 is Mask", "2 is Mask", "1 is Unmask", "2 is Unmask", "1 is True Unmask", "2 is True Unmask", "1 reveals 2", "2 reveals 1", "Shadow 1 on 2", "Shadow 2 on 1", "Layered", "Highlight", "Highlight Vibrant", "Additive", "Subtractive", "Brightness", "Average", "Bottom-Top", "Left-Right", "Max", "Min" }) {
+    for (const char* n : { "Normal", "Effect 1", "Effect 2", "1 is Mask", "2 is Mask", "1 is Unmask", "2 is Unmask", "1 is True Unmask", "2 is True Unmask", "1 reveals 2", "2 reveals 1", "Shadow 1 on 2", "Shadow 2 on 1", "Layered", "Highlight", "Highlight Vibrant", "Additive", "Additive (Normalized)", "Subtractive", "Brightness", "Average", "Bottom-Top", "Left-Right", "Max", "Min" }) {
         INFO(n);
         CHECK(std::find(names.begin(), names.end(), n) != names.end());
     }
-    CHECK(names.size() == 24);
+    CHECK(names.size() == 25);
 }
 
 TEST_CASE("Normal blend shows the top layer when opaque", "[render][blend]") {
@@ -138,6 +138,18 @@ TEST_CASE("Additive adds channels and clamps at 255", "[render][blend]") {
     CHECK(Mix("#FF0000", "#0000FF", "Additive") == Rgb{ 255, 0, 255 });
     CHECK(Mix("#102030", "#010203", "Additive") == Rgb{ 0x11, 0x22, 0x33 });
     CHECK(Mix("#C0C0C0", "#C0C0C0", "Additive") == Rgb{ 255, 255, 255 });
+}
+
+TEST_CASE("Additive (Normalized) scales all channels only when a sum exceeds 255", "[render][blend]") {
+    const char* mode = "Additive (Normalized)";
+    CHECK(Mix("#000000", "#000000", mode) == Rgb{ 0, 0, 0 });
+    CHECK(Mix("#102030", "#010203", mode) == Rgb{ 17, 34, 51 });
+    CHECK(Mix("#FF0000", "#008040", mode) == Rgb{ 255, 128, 64 });
+    // A peak of 510 halves the other channels, rounding half levels up.
+    CHECK(Mix("#FF0000", "#FFFF01", mode) == Rgb{ 255, 128, 1 });
+    CHECK(Mix("#64C832", "#64C832", mode) == Rgb{ 128, 255, 64 });
+    CHECK(Mix("#8001FF", "#010002", mode) == Rgb{ 128, 1, 255 });
+    CHECK(Mix("#804080", "#804080", mode) == Rgb{ 255, 128, 255 });
 }
 
 TEST_CASE("Subtractive subtracts the top from the bottom and clamps at zero", "[render][blend]") {

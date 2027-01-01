@@ -1,0 +1,23 @@
+#version 450
+// Port of AdditiveNormalizedFunction in LayerBlendingFunctions.metal.
+
+layout(local_size_x = 64) in;
+
+#include "blend_common.glsl"
+
+layout(std430, set = 0, binding = 0) buffer Result { uint result[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Src { uint src[]; };
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= uint(data.nodeCount)) return;
+    uvec4 fg = unpackPx(src[index]);
+    if (data.isChromaKey == 0u || !applyChroma(fg)) {
+        uvec3 sum = fg.rgb + unpackPx(result[index]).rgb;
+        uint peak = max(sum.r, max(sum.g, sum.b));
+        if (peak > 255u) {
+            sum = (sum * 255u + peak / 2u) / peak;
+        }
+        result[index] = packPx(uvec4(sum, 255u));
+    }
+}
