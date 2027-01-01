@@ -47,16 +47,18 @@ const ControllerColumnDef CTRL_COLS[] = {
     { "Proxy", 15 },
     { "Keep Channels", 16 },
     { "Full xLights Control", 17 },
+    { "Upload Status", UPLOAD_STATUS_COL },
 };
 const size_t CTRL_COL_COUNT = sizeof(CTRL_COLS) / sizeof(CTRL_COLS[0]);
 
 const int CTRL_FULL_COLUMN_ORDER[] = {
-    0, 2, 1, 3, 4, 8, 5, 6, 7, 15, 9, 12, 10, 17, 13, 14, 16, 11
+    0, 2, 1, 3, 4, 8, 18, 5, 6, 7, 15, 9, 12, 10, 17, 13, 14, 16, 11
 };
 const size_t CTRL_FULL_COLUMN_ORDER_COUNT = sizeof(CTRL_FULL_COLUMN_ORDER) / sizeof(CTRL_FULL_COLUMN_ORDER[0]);
 
-std::string ControllerColumnLabel(const Controller* c, int id) {
+std::string ControllerColumnLabel(const Controller* c, int id, const xLightsFrame* frame) {
     switch (id) {
+    case UPLOAD_STATUS_COL: return frame->GetControllerUploadStatusLabel(c->GetName());
     case 1: return c->GetColumn1Label();
     case 2: return c->GetColumn2Label();
     case 3: return c->GetColumn3Label();

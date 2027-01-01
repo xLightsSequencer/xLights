@@ -488,6 +488,7 @@ Response
         "canvisualise": true,
         "active": true,
         "ip": "192.168.1.209",
+        "uploadStatus": "needsUpload",
         "controllercap": {
             "pixelports": 32,
             "serialports": 2,

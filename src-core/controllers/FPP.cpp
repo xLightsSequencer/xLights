@@ -3007,17 +3007,17 @@ bool FPP::UploadForImmediateOutput(ModelManager* allmodels, OutputManager* outpu
     _ui = ui;
     bool b = AuthenticateAndUpdateVersions();
     if (!b) return b;
-    UploadPanelOutputs(allmodels, outputManager, controller);
-    UploadVirtualMatrixOutputs(allmodels, outputManager, controller);
-    UploadPixelOutputs(allmodels, outputManager, controller);
-    UploadSerialOutputs(allmodels, outputManager, controller);
-    UploadPWMOutputs(allmodels, outputManager, controller);
-    SetInputUniversesBridge(controller);
+    bool failed = UploadPanelOutputs(allmodels, outputManager, controller);
+    failed |= UploadVirtualMatrixOutputs(allmodels, outputManager, controller);
+    failed |= UploadPixelOutputs(allmodels, outputManager, controller);
+    failed |= UploadSerialOutputs(allmodels, outputManager, controller);
+    failed |= UploadPWMOutputs(allmodels, outputManager, controller);
+    failed |= SetInputUniversesBridge(controller);
     
     if (restartNeeded) {
         Restart();
     }
-    return b;
+    return !failed && !IsUnreachable();
 }
 
 nlohmann::json FPP::CreateUniverseFile(const std::list<Controller*>& selected, bool input, std::map<int, int> *rngs) {

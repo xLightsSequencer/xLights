@@ -2585,6 +2585,7 @@ xLightsFrame::~xLightsFrame()
     _presenceTimer.Stop();
     _postStartupTimer.Stop();
     _startupTipTimer.Stop();
+    _controllerUploadStatusDelay.Stop();
     StopShowFileWatch();
     TextDrawingContext::CleanUp();
     EffectIconCache::Clear();
@@ -3458,8 +3459,11 @@ bool xLightsFrame::UploadControllerForImmediateOutput(Controller* controller)
     BaseController* bc = BaseController::CreateBaseController(controller);
     bool ok = false;
     if (bc != nullptr && bc->IsConnected()) {
+        const std::string controllerName = controller->GetName();
+        const ControllerConfigHashes hashes = HashControllerConfig(controller, &_outputManager, &AllModels);
         ok = bc->UploadForImmediateOutput(&AllModels, &_outputManager, controller, this);
-        SetStatusText(controller->GetName() + (ok ? " Upload Complete." : " Upload Failed."));
+        if (ok) RecordControllerUpload(controllerName, hashes, true, true);
+        SetStatusText(controllerName + (ok ? " Upload Complete." : " Upload Failed."));
     } else {
         SetStatusText(controller->GetName() + " Upload Failed. Unable to connect");
     }

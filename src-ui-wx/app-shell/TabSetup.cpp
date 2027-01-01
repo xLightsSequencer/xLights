@@ -1158,6 +1158,14 @@ void xLightsFrame::DoWork(uint32_t work, const std::string& type, BaseObject* m,
     auto logger_work = spdlog::get("work");
     if (work == OutputModelManager::WORK_NOTHING) return;
 
+    constexpr uint32_t UPLOAD_CONFIG_WORK = OutputModelManager::WORK_NETWORK_CHANGE | OutputModelManager::WORK_NETWORK_CHANNELSCHANGE |
+                                            OutputModelManager::WORK_MODELS_REWORK_STARTCHANNELS | OutputModelManager::WORK_CALCULATE_START_CHANNELS |
+                                            OutputModelManager::WORK_RESEND_CONTROLLER_CONFIG | OutputModelManager::WORK_RGBEFFECTS_CHANGE |
+                                            OutputModelManager::WORK_RELOAD_ALLMODELS;
+    if (work & UPLOAD_CONFIG_WORK) {
+        _controllerUploadStatusDelay.StartOnce(500);
+    }
+
     std::string selectedModel = selected;
     if (selectedModel == "") selectedModel = _outputModelManager.GetSelectedModel();
 
@@ -1814,8 +1822,61 @@ void xLightsFrame::RefreshControllerStatusColumn() {
 void xLightsFrame::RefreshControllerStatusNow() {
     // show the last known state now; fresh results arrive via OnControllerPingComplete
     RefreshControllerStatusColumn();
+    _controllerUploadStatusDelay.StartOnce(1);
     PingActiveControllers();
     RestartPingTimer();
+}
+
+ControllerUploadStatus xLightsFrame::CalculateControllerUploadStatus(Controller* controller) {
+    if (!ControllerSupportsOutputUpload(controller) ||
+        _outputManager.GetControllerCount(controller->GetType(), controller->GetColumn2Label()) != 1) {
+        return {};
+    }
+    auto* config = GetXLightsConfig();
+    auto recorded = [&](const char* prefix) {
+        wxString hash;
+        config->Read(MakeControllerTimestampKey(prefix, controller->GetName(), showDirectory), &hash);
+        return ToUTF8(hash);
+    };
+    return GetControllerUploadStatus(controller, GetControllerCaps(controller->GetName()), HashControllerConfig(controller, &_outputManager, &AllModels),
+                                     recorded("LastInputUploadHash"), recorded("LastOutputUploadHash"));
+}
+
+void xLightsFrame::RefreshControllerUploadStatuses() {
+    if (!IsControllerListVisible()) {
+        return; // worked out when the list is shown again
+    }
+    if (_controllerUploadDepth > 0 || LayoutPanel::IsFinalizingModel() || _outputModelManager.PeekASAPWork() != OutputModelManager::WORK_NOTHING) {
+        _controllerUploadStatusDelay.StartOnce(500);
+        return;
+    }
+    wxStopWatch sw;
+    _controllerUploadStatuses.clear();
+    for (auto* controller : _outputManager.GetControllers()) {
+        _controllerUploadStatuses[controller->GetName()] = CalculateControllerUploadStatus(controller);
+    }
+    layoutPanel->GetControllerListPanel()->RefreshUploadStatus();
+    if (sw.Time() > 200) {
+        spdlog::debug("RefreshControllerUploadStatuses took {}ms", sw.Time());
+    }
+}
+
+std::string xLightsFrame::GetControllerUploadStatusLabel(const std::string& controllerName) const {
+    auto it = _controllerUploadStatuses.find(controllerName);
+    return it == _controllerUploadStatuses.end() ? std::string() : it->second.Label();
+}
+
+void xLightsFrame::RecordControllerUpload(const std::string& controllerName, const ControllerConfigHashes& hashes, bool input, bool output) {
+    auto* config = GetXLightsConfig();
+    const wxString ts = wxString::FromUTF8(FormatTimestamp());
+    auto record = [&](const std::string& prefix, const std::string& hash) {
+        config->Write(MakeControllerTimestampKey(prefix, controllerName, showDirectory), ts);
+        config->Write(MakeControllerTimestampKey(prefix + "Hash", controllerName, showDirectory), wxString::FromUTF8(hash));
+    };
+    if (input) record("LastInputUpload", hashes.input);
+    if (output) record("LastOutputUpload", hashes.output);
+    config->Flush();
+    _controllerUploadStatusDelay.StartOnce(500);
 }
 
 ControllerCaps* xLightsFrame::GetControllerCaps(const std::string& name) {
@@ -1930,17 +1991,13 @@ bool xLightsFrame::UploadInputToController(Controller* controller, wxString &mes
             if (bc != nullptr) {
                 if (bc->IsConnected()) {
                     ControllerUploadScope uploading(this);
+                    const std::string controllerName = controller->GetName();
+                    const ControllerConfigHashes hashes = HashControllerConfig(controller, &_outputManager, &AllModels);
                     if (bc->SetInputUniverses(controller, this)) {
                         spdlog::debug("Attempt to upload controller inputs successful on controller {}:{}:{}", (const char*)controller->GetVendor().c_str(), (const char*)controller->GetModel().c_str(), (const char*)controller->GetVariant().c_str());
                         message = vendor + " Input Upload complete.";
                         res = true;
-                        {
-                            auto ts = FormatTimestamp();
-                            auto* config = GetXLightsConfig();
-                            auto ctrlName = controller->GetName();
-                            config->Write(MakeControllerTimestampKey("LastInputUpload", ctrlName, showDirectory), wxString::FromUTF8(ts.c_str()));
-                            config->Flush();
-                        }
+                        RecordControllerUpload(controllerName, hashes, true, false);
                     }
                     else {
                         spdlog::error("Attempt to upload controller inputs failed on controller {}:{}:{}", (const char*)controller->GetVendor().c_str(), (const char*)controller->GetModel().c_str(), (const char*)controller->GetVariant().c_str());
@@ -2029,16 +2086,12 @@ bool xLightsFrame::UploadOutputToController(Controller* controller, wxString& me
             if (bc != nullptr) {
                 if (bc->IsConnected()) {
                     ControllerUploadScope uploading(this);
+                    const std::string controllerName = controller->GetName();
+                    const ControllerConfigHashes hashes = HashControllerConfig(controller, &_outputManager, &AllModels);
                     if (bc->SetOutputs(&AllModels, &_outputManager, controller, this)) {
                         message = vendor + " Output Upload Complete.";
                         res = true;
-                        {
-                            auto ts = FormatTimestamp();
-                            auto* config = GetXLightsConfig();
-                            auto ctrlName = controller->GetName();
-                            config->Write(MakeControllerTimestampKey("LastOutputUpload", ctrlName, showDirectory), wxString::FromUTF8(ts.c_str()));
-                            config->Flush();
-                        }
+                        RecordControllerUpload(controllerName, hashes, false, true);
                     } else {
                         message = vendor + " Output Upload Failed.";
                     }

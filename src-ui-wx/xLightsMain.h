@@ -81,6 +81,7 @@
 //#endif
 
 #include "../common/xlBaseApp.h"
+#include "controllers/ControllerConfigHash.h"
 #include "outputs/OutputManager.h"
 #include "utils/LayoutObjectId.h"
 #include "render/PixelBuffer.h"
@@ -91,6 +92,7 @@
 #include "shared/utils/wxUtilities.h"
 #include "models/ModelManager.h"
 #include "models/ViewObjectManager.h"
+#include "shared/utils/wxFilterQuery.h"
 #include "shared/utils/xLightsTimer.h"
 #include "JobPool.h"
 #include "render/SequenceViewManager.h"
@@ -1778,6 +1780,16 @@ public:
     void OnControllerPingComplete();
     void RefreshControllerStatusNow();
     bool IsControllerListVisible() const;
+
+    // Whether controllers need uploading again (ControllerConfigHash.h). The
+    // list shows the cached statuses; they are worked out again shortly after
+    // layout or controller changes, while the list is on screen.
+    FilterDelay _controllerUploadStatusDelay{ [this] { RefreshControllerUploadStatuses(); } };
+    std::map<std::string, ControllerUploadStatus> _controllerUploadStatuses;
+    void RefreshControllerUploadStatuses();
+    ControllerUploadStatus CalculateControllerUploadStatus(Controller* controller);
+    std::string GetControllerUploadStatusLabel(const std::string& controllerName) const;
+    void RecordControllerUpload(const std::string& controllerName, const ControllerConfigHashes& hashes, bool input, bool output);
     ControllerCaps* GetControllerCaps(const std::string& name);
     bool ControllerSupportsOutputUpload(Controller* controller);
     bool UploadInputToController(Controller* controller, wxString& message);

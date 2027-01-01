@@ -459,7 +459,7 @@ void ControllerListPanel::UpdateControllerList() {
         int iconIndex = GetControllerIconIndex(it, _frame, _ledIcons);
         wxTreeListItem item = _tree->AppendItem(root, it->GetName(), iconIndex, iconIndex);
         for (size_t col = 1; col < CTRL_COL_COUNT; col++) {
-            _tree->SetItemText(item, _colIdx[col], ControllerColumnLabel(it, CTRL_COLS[col].id));
+            _tree->SetItemText(item, _colIdx[col], ControllerColumnLabel(it, CTRL_COLS[col].id, _frame));
         }
         wxTreeListItem ph = _tree->AppendItem(item, "loading...");
         _tree->SetItemData(ph, new CtrlRowData(CtrlRowData::Kind::Placeholder, it->GetName()));
@@ -529,6 +529,21 @@ void ControllerListPanel::RefreshStatusColumn() {
                 RefreshPingIndicator(controller);
             }
         }
+    }
+}
+
+void ControllerListPanel::RefreshUploadStatus() {
+    const int col = ColIndex(ControllerColumnTitle(UPLOAD_STATUS_COL));
+    for (wxTreeListItem item = _tree->GetFirstChild(_tree->GetRootItem()); item.IsOk(); item = _tree->GetNextSibling(item)) {
+        const wxString status = _frame->GetControllerUploadStatusLabel(_tree->GetItemText(item, 0).ToStdString());
+        if (col >= 0 && _tree->GetItemText(item, col) != status) {
+            _tree->SetItemText(item, col, status);
+        }
+    }
+    auto* controller = GetFirstSelectedController();
+    auto* p = _propGrid != nullptr ? _propGrid->GetProperty("UploadStatus") : nullptr;
+    if (controller != nullptr && p != nullptr) {
+        p->SetValue(wxString(_frame->GetControllerUploadStatusLabel(controller->GetName())));
     }
 }
 
@@ -1577,6 +1592,16 @@ void ControllerListPanel::UpdateControllerProperties() {
                 p->SetTextColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
                 if (!config->Read(MakeControllerTimestampKey("LastOutputUpload", ctrlName, _frame->GetShowDirectory()), &ts)) ts = "Never";
                 p->SetValue(ts);
+
+                p = _propGrid->GetProperty("UploadStatus");
+                if (!p) {
+                    p = _propGrid->AppendIn(_propGrid->GetRoot(), new wxStringProperty("Upload Status", "UploadStatus", ""));
+                    p->SetHelpString("Whether the layout or the controller's settings changed since xLights on this computer last uploaded to it. "
+                                     "Changes made on the controller itself are not seen.");
+                }
+                p->ChangeFlag(wxPGFlags::ReadOnly, true);
+                p->SetTextColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
+                p->SetValue(wxString(_frame->GetControllerUploadStatusLabel(ctrlName)));
             }
 
             {

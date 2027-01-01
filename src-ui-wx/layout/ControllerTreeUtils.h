@@ -39,6 +39,7 @@ struct ControllerColumnDef {
 
 extern const ControllerColumnDef CTRL_COLS[];
 extern const size_t CTRL_COL_COUNT;
+constexpr int UPLOAD_STATUS_COL = 18;
 
 // Fixed display order for ControllerFullColumnsDialog: identity/description,
 // then addressing, then upload/behavior settings, then everything else.
@@ -46,7 +47,7 @@ extern const size_t CTRL_COL_COUNT;
 extern const int CTRL_FULL_COLUMN_ORDER[];
 extern const size_t CTRL_FULL_COLUMN_ORDER_COUNT;
 
-std::string ControllerColumnLabel(const Controller* c, int id);
+std::string ControllerColumnLabel(const Controller* c, int id, const xLightsFrame* frame);
 
 // Linear lookup of a column's display title by its stable id; used when
 // iterating CTRL_FULL_COLUMN_ORDER (which stores ids, not titles).

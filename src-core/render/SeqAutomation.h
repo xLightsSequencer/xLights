@@ -154,6 +154,9 @@ public:
         why = "This app can't render from automation.";
         return false;
     }
+    // Whether the controller needs uploading again: ControllerUploadStatus::Token(),
+    // "" when it can't be uploaded to or this app keeps no record of uploads.
+    virtual std::string ControllerUploadStatusToken(const std::string& controllerName) { (void)controllerName; return {}; }
     // The last whole-sequence render was stopped or left something out, so the
     // rendered data has dark or stale parts.
     virtual bool LastFullRenderIncomplete() const { return false; }

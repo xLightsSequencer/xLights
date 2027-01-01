@@ -106,7 +106,7 @@ void ControllerFullColumnsDialog::PopulateAllControllers() {
         for (size_t pos = 0; pos < CTRL_FULL_COLUMN_ORDER_COUNT; pos++) {
             int id = CTRL_FULL_COLUMN_ORDER[pos];
             if (id == 0) continue; // Name is the item's own label, column 0
-            _tree->SetItemText(item, (int)pos, ControllerColumnLabel(it, id));
+            _tree->SetItemText(item, (int)pos, ControllerColumnLabel(it, id, _frame));
         }
         wxTreeListItem ph = _tree->AppendItem(item, "loading...");
         _tree->SetItemData(ph, new CtrlRowData(CtrlRowData::Kind::Placeholder, it->GetName()));

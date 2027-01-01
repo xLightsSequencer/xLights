@@ -79,6 +79,20 @@ std::unique_ptr<Falcon> ConnectV3(FalconV3& fv) {
 
 } // namespace
 
+TEST_CASE("Falcon3 UploadForImmediateOutput reports whether the upload worked", "[vendors3]") {
+    FalconV3 fv;
+    auto f = ConnectV3(fv);
+    REQUIRE(f->IsConnected());
+    {
+        VendorShow s("Falcon", "F16V3", "No Expansion Boards", 4);
+        s.Pixels("Arch", 1, 50, 1);
+        CHECK(f->UploadForImmediateOutput(&s.mm, &s.om, s.ctl, &s.ui));
+    }
+    VendorShow wrongBoard("Falcon", "F16V4", "No Expansion Boards", 4);
+    wrongBoard.Pixels("Arch", 1, 50, 1);
+    CHECK_FALSE(f->UploadForImmediateOutput(&wrongBoard.mm, &wrongBoard.om, wrongBoard.ctl, &wrongBoard.ui));
+}
+
 // SetOutputs sorts the strings with FalconString::operator>; it must be a strict weak
 // ordering or libc++'s debug check aborts the upload.
 TEST_CASE("Falcon3 V3 SetOutputs posts string ports built from the models", "[vendors3]") {

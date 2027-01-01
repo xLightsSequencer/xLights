@@ -13,6 +13,8 @@
 
 #include "test_seq_automation_common.h"
 
+#include "outputs/ControllerEthernet.h"
+#include "outputs/OutputManager.h"
 #include "render/SeqAutomationConsent.h"
 #include "support/TempDir.h"
 
@@ -56,6 +58,15 @@ TEST_CASE("App commands: show folder, open sequence and controllers", "[automati
     auto controllers = f.Run("getControllers");
     REQUIRE(controllers.code == 200);
     CHECK(controllers.body["controllers"].is_array());
+
+    auto* ctl = new ControllerEthernet(f.host.ctx.GetOutputManager());
+    ctl->SetName("Yard");
+    f.host.ctx.GetOutputManager()->AddController(ctl);
+    auto last = f.Run("getControllers").body["controllers"].back();
+    CHECK(last["name"] == "Yard");
+    CHECK_FALSE(last.contains("uploadStatus"));
+    f.host.uploadStatus = "needsUpload";
+    CHECK(f.Run("getControllers").body["controllers"].back()["uploadStatus"] == "needsUpload");
 
     // These answer with nothing open (getOpenSequence says so).
     f.host.open = false;
