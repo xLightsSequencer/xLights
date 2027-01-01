@@ -27,6 +27,7 @@
 #include "../effects/EffectManager.h"
 #include "../effects/EffectMetadataKeys.h"
 #include "../effects/RenderableEffect.h"
+#include "../effects/VUMeterEffect.h"
 #include "../models/Model.h"
 #include "../models/ModelManager.h"
 #include "../utils/ExternalHooks.h"
@@ -165,6 +166,11 @@ std::optional<std::vector<std::string>> DynamicOptions(DescribeContext& ctx, con
         if (!ctx.host.HasOpenSequence()) return std::nullopt;
         return TimingTrackNames(ctx.host, true);
     }
+    if (source == "vuMeterTimingTracks") {
+        if (!ctx.host.HasOpenSequence()) return std::nullopt;
+        // The type is not known here. Pulse takes every track that some type can use.
+        return VUMeterEffect::TimingTrackChoices(Seq(ctx.host), "Pulse", "");
+    }
     if (source == "elementsWithEffects") {
         if (!ctx.host.HasOpenSequence()) return std::nullopt;
         std::vector<std::string> names;
@@ -202,6 +208,7 @@ std::optional<std::vector<std::string>> DynamicOptions(DescribeContext& ctx, con
 const char* SourceMeaning(const std::string& source) {
     if (source == "timingTracks") return "a timing track of the open sequence";
     if (source == "lyricTimingTracks") return "a lyric timing track (phrases / words / phonemes) of the open sequence";
+    if (source == "vuMeterTimingTracks") return "a timing track of the open sequence: the Timing Event types need one with a single layer (not a lyric track), Pulse takes any";
     if (source == "elementsWithEffects") return "a model, submodel or strand with effects in the open sequence (pass 'row' to leave out the effect's own)";
     if (source == "states") return "a state definition of the effect's model (pass 'row' to list them)";
     if (source == "stateNames") return "a state of the chosen state definition, or <ALL>";

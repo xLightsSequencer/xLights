@@ -18,6 +18,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -change (cybercop23)         Faces effect: a model with no face lights nothing, instead of some random pixels
     -change (cybercop23)         Opening a show saved by a different xLights version no longer marks the layout unsaved
 
+    -bug (ryanbuzzanca)          iPad - VU Meter effect: the Timing Track list was empty, so the
+                                 Timing Event types and Pulse could not be set up
     -bug (derwin12)              Automation: runScript runs Python scripts. It treated every file as Lua,
                                  so a .py file failed
     -bug (getjboards)            Value Curve: Flip gave the wrong levels on a slider that does not start at 0, such as

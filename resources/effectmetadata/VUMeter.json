@@ -75,7 +75,7 @@
             "description": "The timing track used for timing-event-based VU meter types. Events on this track trigger visual responses like spikes, sweeps, and color changes.",
             "type": "enum",
             "controlType": "choice",
-            "options": [],
+            "dynamicOptions": "vuMeterTimingTracks",
             "default": "",
             "lockable": true
         },

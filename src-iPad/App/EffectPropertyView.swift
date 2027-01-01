@@ -378,18 +378,25 @@ struct EffectPropertyView: View {
     /// precedence over the metadata's static `options` array — matches
     /// desktop's JsonEffectPanel (settings re-populated per selection
     /// change). If the dynamic source returns empty the list degrades to
-    /// just the current value so the menu isn't blank.
+    /// just the current value so the menu isn't blank, except where
+    /// `choiceView` adds an entry for it.
     private var choiceOptions: [String] {
         if let source = property.dynamicOptions, !source.isEmpty {
             let dyn = viewModel.dynamicOptions(source: source,
                                                 propertyId: property.id)
-            if !dyn.isEmpty { return dyn }
+            if !dyn.isEmpty || marksMissingChoice { return dyn }
             // Keep the current value selectable even when the source is
             // empty (e.g. a model with no states yet).
             let v = rawValue.isEmpty ? defaultValueString : rawValue
             return v.isEmpty ? [] : [v]
         }
         return property.options ?? []
+    }
+
+    /// Not chosen yet, a model that no longer has effects, or a timing
+    /// track that is gone gets an entry that says so.
+    private var marksMissingChoice: Bool {
+        ["Duplicate_Model", "VUMeter_TimingTrack"].contains(property.id)
     }
 
     private var choiceView: some View {
@@ -415,8 +422,7 @@ struct EffectPropertyView: View {
                 ForEach(options, id: \.self) { opt in
                     Text(opt).tag(opt)
                 }
-                // Not chosen yet, or a model that no longer has effects.
-                if property.id == "Duplicate_Model" && !options.contains(rawValue) {
+                if marksMissingChoice && !options.contains(rawValue) {
                     Text(rawValue.isEmpty ? "(none)" : "\(rawValue) (missing)")
                         .tag(rawValue)
                 }

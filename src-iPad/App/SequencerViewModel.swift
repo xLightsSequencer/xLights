@@ -4900,6 +4900,41 @@ class SequencerViewModel {
     static let stateDefinitionKey = "E_CHOICE_State_StateDefinition"
     static let stateNameKey = "E_CHOICE_State_State"
 
+    static let vuMeterTypeKey = "E_CHOICE_VUMeter_Type"
+    static let vuMeterTimingTrackKey = "E_CHOICE_VUMeter_TimingTrack"
+
+    /// The track a type change took from a VU Meter effect. It comes back
+    /// with a type it fits, unless another track was picked since.
+    private struct VUMeterReplacedTrack {
+        let effectUid: UInt64
+        let track: String
+        let replacement: String
+    }
+    @ObservationIgnored private var vuMeterReplacedTrack: VUMeterReplacedTrack?
+
+    /// As desktop's VUMeterPanel::OnTypeChanged, for the selected effect.
+    private func updateVUMeterTimingTrack(_ sel: EffectSelection, fromType oldType: String, toType newType: String) {
+        let uid = document.effectUid(forRow: Int32(sel.rowIndex), at: Int32(sel.effectIndex))
+        let track = settingValue(forKey: Self.vuMeterTimingTrackKey, defaultValue: "")
+        var replaced = ""
+        if let r = vuMeterReplacedTrack, r.effectUid == uid, r.replacement == track {
+            replaced = r.track
+        }
+        let new = document.vuMeterTimingTrack(track, fromType: oldType, toType: newType, replaced: replaced)
+        if !replaced.isEmpty && new == replaced {
+            replaced = ""
+        } else if new != track && !track.isEmpty {
+            replaced = track
+        }
+        // Not part of a burst of track picks: undoing the type change must
+        // bring back the track it had.
+        settingEditBurst = nil
+        setSettingValue(new, forKey: Self.vuMeterTimingTrackKey, suppressIfDefault: "")
+        // After the call above, which forgets it as any pick of a track does.
+        vuMeterReplacedTrack = replaced.isEmpty
+            ? nil : VUMeterReplacedTrack(effectUid: uid, track: replaced, replacement: new)
+    }
+
     /// The states of the definition the selected State effect uses,
     /// with <ALL> first. The "states" dynamic source lists definitions.
     func stateNamesForSelectedEffect() -> [String] {
@@ -4921,6 +4956,14 @@ class SequencerViewModel {
             return document.timingTrackNames()
         case "lyricTimingTracks":
             return document.lyricTimingTrackNames()
+        case "vuMeterTimingTracks":
+            // The document isn't observed: these change when tracks are
+            // added, renamed or deleted, here or by another client.
+            _ = timingRows
+            _ = inspectorRevision
+            return document.vuMeterTimingTrackNames(
+                forType: settingValue(forKey: Self.vuMeterTypeKey, defaultValue: ""),
+                chosen: settingValue(forKey: Self.vuMeterTimingTrackKey, defaultValue: ""))
         case "cameras":
             // PerPreviewCamera: "2D" plus every 3D camera defined in
             // the show's ViewpointMgr. Populated by Phase D-3's
@@ -5016,6 +5059,12 @@ class SequencerViewModel {
                 setSettingValue(document.state(state, forDefinition: value,
                                                onRow: Int32(sel.rowIndex)),
                                 forKey: Self.stateNameKey)
+            }
+            if key == Self.vuMeterTimingTrackKey {
+                vuMeterReplacedTrack = nil
+            }
+            if key == Self.vuMeterTypeKey && sel.name == "VU Meter" {
+                updateVUMeterTimingTrack(sel, fromType: prev, toType: value)
             }
             // Picking another face brings its outline state along. Written
             // through here so it undoes together with the face.
@@ -5295,6 +5344,20 @@ class SequencerViewModel {
                         prevValues.append(Prev(rowIndex: sel.rowIndex,
                                                 effectIndex: sel.effectIndex,
                                                 key: Self.stateNameKey, value: state))
+                    }
+                }
+                if key == Self.vuMeterTypeKey && sel.name == "VU Meter" {
+                    let track = document.effectSettingValue(forKey: Self.vuMeterTimingTrackKey,
+                                                            inRow: Int32(sel.rowIndex),
+                                                            at: Int32(sel.effectIndex))
+                    let new = document.vuMeterTimingTrack(track, fromType: prev, toType: value, replaced: "")
+                    if new != track,
+                       document.setEffectSettingValue(new, forKey: Self.vuMeterTimingTrackKey,
+                                                      inRow: Int32(sel.rowIndex),
+                                                      at: Int32(sel.effectIndex)) {
+                        prevValues.append(Prev(rowIndex: sel.rowIndex,
+                                                effectIndex: sel.effectIndex,
+                                                key: Self.vuMeterTimingTrackKey, value: track))
                     }
                 }
                 if key == "E_CHOICE_Faces_FaceDefinition" {
@@ -6291,7 +6354,17 @@ class SequencerViewModel {
             // A value curve would override the new value of its slider.
             replaced.insert(prop.valueCurveKey(prefix: prefix))
         }
-        return current.filter { !replaced.contains($0.key) } + random
+        var result = current.filter { !replaced.contains($0.key) } + random
+        if let type = random.first(where: { $0.key == Self.vuMeterTypeKey })?.value {
+            let oldType = current.first { $0.key == Self.vuMeterTypeKey }?.value ?? ""
+            let track = current.first { $0.key == Self.vuMeterTimingTrackKey }?.value ?? ""
+            let new = document.vuMeterTimingTrack(track, fromType: oldType, toType: type, replaced: "")
+            if new != track {
+                result.removeAll { $0.key == Self.vuMeterTimingTrackKey }
+                if !new.isEmpty { result.append((key: Self.vuMeterTimingTrackKey, value: new)) }
+            }
+        }
+        return result
     }
 
     /// Pick a single random value appropriate for `prop.controlType`.
@@ -7353,7 +7426,11 @@ class SequencerViewModel {
         let ok = performCoreUndoableEdit("Rename Timing Track") {
             document.renameTimingTrack(at: Int32(rowIndex), newName: name)
         }
-        if ok { reloadRows() }
+        if ok {
+            reloadRows()
+            // the selected effect may name the track
+            refreshSelectedEffectSettings()
+        }
         return ok
     }
 

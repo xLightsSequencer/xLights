@@ -410,6 +410,39 @@ bool VUMeterEffect::TimingTrackFits(const std::string& type, size_t layers)
     return !type.starts_with("Timing Event") || layers == 1;
 }
 
+std::vector<std::string> VUMeterEffect::TimingTrackChoices(const SequenceElements& elements, const std::string& type, const std::string& chosen)
+{
+    std::vector<std::string> res;
+    for (size_t i = 0; i < elements.GetElementCount(); ++i) {
+        const Element* e = elements.GetElement(i);
+        if (e == nullptr || e->GetType() != ElementType::ELEMENT_TYPE_TIMING) continue;
+        if (TimingTrackFits(type, e->GetEffectLayerCount()) || e->GetName() == chosen) {
+            res.push_back(e->GetName());
+        }
+    }
+    return res;
+}
+
+std::string VUMeterEffect::TimingTrackForType(const SequenceElements& elements, const std::string& oldType, const std::string& newType,
+                                              const std::string& track, const std::string& replaced)
+{
+    auto fits = [&](const std::string& name, const std::string& type) {
+        const Element* e = name.empty() ? nullptr : elements.GetElement(name);
+        return e != nullptr && e->GetType() == ElementType::ELEMENT_TYPE_TIMING && TimingTrackFits(type, e->GetEffectLayerCount());
+    };
+    if (fits(replaced, newType)) return replaced;
+
+    const bool dropped = fits(track, oldType) && !fits(track, newType);
+    const std::vector<std::string> existing = TimingTrackChoices(elements, newType, track);
+    if (!dropped && std::find(existing.begin(), existing.end(), track) != existing.end()) return track;
+
+    if (newType == "Pulse" || newType.starts_with("Timing Event")) {
+        const std::vector<std::string> fitting = TimingTrackChoices(elements, newType, "");
+        if (!fitting.empty()) return fitting.front();
+    }
+    return dropped ? std::string() : track;
+}
+
 void VUMeterEffect::Render(Effect* effect, const SettingsMap& SettingsMap, RenderBuffer& buffer)
 {
     // Resolve alternate audio track override

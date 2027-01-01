@@ -16,10 +16,13 @@
 
 #include <string>
 #include <list>
+#include <vector>
 
 // Use prefixed nanosvg type to avoid conflicts with wxWidgets' bundled version
 #define NSVGimage xl_NSVGimage
 struct NSVGimage;
+
+class SequenceElements;
 
 class VUMeterEffect : public RenderableEffect
 {
@@ -44,6 +47,14 @@ public:
     // Whether a timing track with that many layers works with the type. GetTimingEvent only takes
     // one-layer tracks, so not lyric tracks; Pulse reads the first layer of any track.
     static bool TimingTrackFits(const std::string& type, size_t layers);
+    // The timing tracks that fit the type, and the chosen one even if it does not: it must not
+    // change on its own.
+    static std::vector<std::string> TimingTrackChoices(const SequenceElements& elements, const std::string& type, const std::string& chosen);
+    // The track to use after the type changed. The current one is replaced only when the old type
+    // could use it and the new one can't, or when the new type needs a track and it is not there.
+    // "replaced" is the track an earlier change took away (or empty): it comes back if it fits.
+    static std::string TimingTrackForType(const SequenceElements& elements, const std::string& oldType, const std::string& newType,
+                                          const std::string& track, const std::string& replaced);
     virtual void RenameTimingTrack(std::string oldname, std::string newname, Effect* effect) override;
     virtual std::list<std::string> CheckEffectSettings(const SettingsMap& settings, AudioManager* media, Model* model, Effect* eff, bool renderCache) override;
     virtual bool needToAdjustSettings(const std::string& version) override;
