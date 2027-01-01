@@ -29,6 +29,7 @@
 #include "render/SequenceFaces.h"
 #include "render/EffectSymbol.h"
 #include "render/EffectSymbolManager.h"
+#include "render/SeqAutomation.h"
 #include "render/SequenceFile.h"
 #include "render/SequencePackage.h"
 #include "render/RenderEngine.h"
@@ -41,6 +42,7 @@
 #include "utils/ShowAutosave.h"
 #include "utils/ShowPresence.h"
 #include "utils/ShowFileGuard.h"
+#include "utils/SequencerDialogHelpers.h"
 #include "utils/ShowGuid.h"
 #include "utils/UtilFunctions.h"
 #include "utils/string_utils.h"
@@ -762,7 +764,7 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
                     frameMS:(int)frameMS {
     if (!_context) return NO;
     if (savePath.length == 0) return NO;
-    if (durationMS <= 0 || frameMS <= 0) return NO;
+    if (frameMS <= 0 || !SequencerDialogs::HasOneFrame(durationMS, frameMS)) return NO;
     std::string typeStr([type UTF8String]);
     if (typeStr != "Media" && typeStr != "Animation" && typeStr != "Effect") {
         return NO;
@@ -785,14 +787,25 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
     // `seq_timing` from `frameMS`; the rest of the properties are set
     // via the public mutators, matching the desktop wizard flow
     // (`SeqFileUtilities.cpp:114`, `SeqSettingsDialog.cpp:1794-1828`).
-    SequenceFile sf(pathStr, (uint32_t)frameMS);
-    sf.SetSequenceType(typeStr);
-    sf.SetSequenceDurationMS(durationMS);
-    sf.SetSequenceTiming(std::to_string(frameMS) + " ms");
+    auto sf = std::make_unique<SequenceFile>(pathStr, (uint32_t)frameMS);
+    sf->SetSequenceType(typeStr);
+    sf->SetSequenceDurationMS(durationMS);
+    sf->SetSequenceTiming(std::to_string(frameMS) + " ms");
     if (typeStr == "Media" && mediaPath.length > 0) {
-        sf.SetMediaFile(_context->GetShowDirectory(),
-                        std::string([mediaPath UTF8String]),
-                        /*overwrite_tags=*/false);
+        // The wizard may have copied the file into the show folder just now.
+        // This forgets an earlier search that missed it.
+        const std::string& showDir = _context->GetShowDirectory();
+        std::string mediaFile([mediaPath UTF8String]);
+        std::string why;
+        if (!ResolveNewSequenceMedia(showDir, mediaFile, why)) {
+            spdlog::warn("XLSequenceDocument: new sequence: {}", why);
+        }
+        sf->SetMediaFile(showDir, mediaFile, /*overwrite_tags=*/false);
+        // As on the desktop, a musical sequence is as long as its audio. With
+        // less than one frame it could not be saved.
+        if (const AudioManager* media = sf->GetMedia(); media != nullptr && media->LengthMS() > 0) {
+            sf->SetSequenceDurationMS(std::max((int)media->LengthMS(), frameMS));
+        }
     }
 
     // Desktop "Default Model Blending for New Sequences" pref
@@ -824,9 +837,13 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
     // Save via the context's (just-cleared) SequenceElements.
     // `Save` only reads the elements to emit XML — no live model
     // wiring required, and CloseSequence above left them empty.
-    if (!sf.Save(_context->GetSequenceElements())) {
+    if (!sf->Save(_context->GetSequenceElements())) {
         return NO;
     }
+
+    // With audio its destructor also clears the audio of the Music value
+    // curves, so it goes before the sequence is opened.
+    sf.reset();
 
     // Fall through to the normal open path so SequenceElements,
     // render engine, row info, and audio all wire up through the
@@ -1205,6 +1222,7 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     if (!sf) return NO;
     std::string p = path ? std::string([path UTF8String]) : std::string();
     if (sf->GetMediaFile() == p) return NO;
+    FileUtils::ClearNonExistentFiles(); // the file may have been put there just now
     // Preserve any existing header metadata — user is swapping
     // the file, not re-tagging from the new one.
     sf->SetMediaFile(_context->GetShowDirectory(), p, /*overwrite_tags=*/false);
