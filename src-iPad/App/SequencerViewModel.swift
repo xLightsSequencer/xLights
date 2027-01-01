@@ -4671,6 +4671,9 @@ class SequencerViewModel {
     /// The effect may also have another type now (linked to a symbol,
     /// converted, or either undone), so the names and the panel follow too.
     func refreshSelectedEffectSettings() {
+        // The grid draws some effects from their settings and colours. No
+        // render tells it to while rendering is suspended.
+        inspectorRevision &+= 1
         refreshSelectedEffectTypes()
         guard let sel = selectedEffect else { return }
         var merged: [String: String] = [:]
