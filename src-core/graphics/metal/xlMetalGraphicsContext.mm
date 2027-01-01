@@ -113,6 +113,18 @@ void xlMetalGraphicsContext::Commit(bool displayOnScreen, id<MTLBuffer> captureB
     if (encoder != nil) {
         @autoreleasepool {
             [encoder endEncoding];
+            if (!finalizedTextures.empty()) {
+                // Runs after this frame has drawn from them. Every window draws on
+                // this one queue, and Metal orders the use of a texture within a
+                // queue, so no frame can see a texture half done.
+                id<MTLBlitCommandEncoder> optimizeEncoder = [buffer blitCommandEncoder];
+                [optimizeEncoder setLabel:@"OptimizeNewTextures"];
+                for (id<MTLTexture> t : finalizedTextures) {
+                    [optimizeEncoder optimizeContentsForGPUAccess:t];
+                }
+                [optimizeEncoder endEncoding];
+                finalizedTextures.clear();
+            }
             if (!displayOnScreen) {
                 // Offscreen render. When a capture buffer is supplied, blit the
                 // target into it for CPU readback. When it's nil, the caller
@@ -790,16 +802,28 @@ public:
 extern void VideoToolboxCopyToTexture(CIImage *image, id<MTLTexture> texture, id<MTLCommandBuffer> cmdBuf);
 #endif
 
+// For a texture that is filled from the CPU and drawn. Commit() can speed up
+// drawing from it, on Apple GPUs only in shared storage, which is not the default
+// on macOS. Other GPUs have no shared textures.
+static MTLTextureDescriptor *ImageTextureDescriptor(id<MTLDevice> device, NSUInteger w, NSUInteger h, bool mipmapped) {
+    MTLTextureDescriptor *description = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+                                                                                           width:w
+                                                                                          height:h
+                                                                                       mipmapped:mipmapped];
+    description.usage = MTLTextureUsageShaderRead;
+    if ([device supportsFamily:MTLGPUFamilyApple1]) {
+        description.storageMode = MTLStorageModeShared;
+    }
+    return description;
+}
+
 class xlMetalTexture : public xlTexture {
 public:
     xlMetalTexture() : xlTexture(), texture(nil) {
     }
-    xlMetalTexture(const xlImage &image, const std::string &name, bool finalize) : xlTexture(), texture(nil) {
+    xlMetalTexture(const xlImage &image, const std::string &name) : xlTexture(), texture(nil) {
         SetName(name);
         LoadImage(image);
-        if (finalize) {
-            Finalize();
-        }
     }
     xlMetalTexture(int w, int h, bool bgr, bool alpha) {
         @autoreleasepool {
@@ -832,12 +856,8 @@ public:
                 return;
             }
 
-            MTLTextureDescriptor *description = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
-                                                                                                   width:w
-                                                                                                  height:h
-                                                                                               mipmapped:false];
-            description.usage = MTLTextureUsageShaderRead;
-            id <MTLTexture> srcTexture = [MetalDeviceManager::instance().getMTLDevice() newTextureWithDescriptor:description];
+            id<MTLDevice> device = MetalDeviceManager::instance().getMTLDevice();
+            id <MTLTexture> srcTexture = [device newTextureWithDescriptor:ImageTextureDescriptor(device, w, h, false)];
             if (srcTexture == nil) {
                 // Device refused the allocation (memory pressure / size limits).
                 // Leave `texture` nil — the draw paths skip nil textures, so
@@ -911,15 +931,6 @@ public:
         }
     }
 
-
-    void Finalize() override {
-        // Stays in the storage it was filled in, on purpose. Textures are made
-        // in the middle of a frame, and a copy to a private texture needs its
-        // own command queue there. Metal doesn't order two queues, so that
-        // frame could draw the private texture before it was filled.
-    }
-
-
     virtual void UpdatePixel(int x, int y, const xlColor &c, bool copyAlpha) override {
         uint8_t bytes[4];
         bytes[0] = c.red;
@@ -953,8 +964,21 @@ xlVertexTextureAccumulator *xlMetalGraphicsContext::createVertexTextureAccumulat
     return new xlMetalVertexTextureAccumulator();
 }
 
+void xlMetalGraphicsContext::finalizeTexture(id<MTLTexture> texture) {
+    // Textures are made in the middle of a frame that draws them, so the frame
+    // draws them as they were filled and Commit() optimizes them in place. Don't
+    // copy them to private textures on another command queue: Metal doesn't order
+    // two queues, and this frame could draw a copy before it is filled.
+    if (texture != nil) {
+        finalizedTextures.push_back(texture);
+    }
+}
 xlTexture *xlMetalGraphicsContext::createTexture(const xlImage &image, bool pvt, const std::string &name) {
-    return new xlMetalTexture(image, name, pvt);
+    xlMetalTexture *txt = new xlMetalTexture(image, name);
+    if (pvt) {
+        finalizeTexture(txt->texture);
+    }
+    return txt;
 }
 xlTexture *xlMetalGraphicsContext::createTexture(const xlImage &image, const std::string &name, bool finalize) {
     return createTexture(image, finalize, name);
@@ -968,11 +992,8 @@ xlTexture *xlMetalGraphicsContext::createTextureMipMaps(const std::vector<xlImag
     }
 
     @autoreleasepool {
-        MTLTextureDescriptor * desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
-                                                                                        width:images[0].GetWidth()
-                                                                                        height:images[0].GetHeight()
-                                                                                        mipmapped:true];
-        txt->texture = [delegate->getMTLDevice() newTextureWithDescriptor:desc];
+        id<MTLDevice> device = delegate->getMTLDevice();
+        txt->texture = [device newTextureWithDescriptor:ImageTextureDescriptor(device, images[0].GetWidth(), images[0].GetHeight(), true)];
         [txt->texture setLabel:[NSString stringWithUTF8String:(name + " Texture").c_str()]];
         txt->textureSize = MTLSizeMake(images[0].GetWidth(), images[0].GetHeight(), 1);
 
@@ -992,7 +1013,7 @@ xlTexture *xlMetalGraphicsContext::createTextureMipMaps(const std::vector<xlImag
             MTLRegion region = {0, 0, 0, w, h , 1};
             [txt->texture replaceRegion:region mipmapLevel:x withBytes:img.GetData() bytesPerRow:rlen];
         }
-        txt->Finalize();
+        finalizeTexture(txt->texture);
     }
     return txt;
 }
