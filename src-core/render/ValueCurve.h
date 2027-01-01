@@ -131,6 +131,8 @@ class ValueCurve
 public:
 
     static void SetAudio(AudioManager* am) { __audioManager = am; }
+    // For a track that goes away. Another sequence may have set its own by now.
+    static void ForgetAudio(const AudioManager* am) { if (__audioManager == am) __audioManager = nullptr; }
     static void SetAltAudio(const std::string& name, AudioManager* am) { __altAudioManagers[name] = am; }
     static void ClearAltAudio() { __altAudioManagers.clear(); }
     static AudioManager* GetAltAudio(const std::string& name) {

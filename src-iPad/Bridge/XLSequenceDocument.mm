@@ -1222,7 +1222,8 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     auto* sf = _context->GetSequenceFile();
     if (!sf) return NO;
     std::string p = path ? std::string([path UTF8String]) : std::string();
-    if (sf->GetMediaFile() == p) return NO;
+    // The same file again is loaded if it could not be read before.
+    if (sf->GetMediaFile() == p && (p.empty() || (sf->GetMedia() != nullptr && sf->GetMedia()->IsOk()))) return NO;
     FileUtils::ClearNonExistentFiles(); // the file may have been put there just now
     // Preserve any existing header metadata — user is swapping
     // the file, not re-tagging from the new one.
