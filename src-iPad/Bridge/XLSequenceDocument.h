@@ -54,6 +54,18 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 @property (nonatomic, readonly) NSString* device;
 @end
 
+@interface XLChangedModelRange : NSObject
+@property (nonatomic, readonly) NSString* modelName;
+@property (nonatomic, readonly) int startMS;
+@property (nonatomic, readonly) int endMS;
+@end
+
+// What applying a preset changed.
+@interface XLPresetApplyResult : NSObject
+@property (nonatomic, readonly) BOOL applied; // any effect was added
+@property (nonatomic, readonly) NSArray<XLChangedModelRange*>* changedRanges;
+@end
+
 @interface XLSequenceDocument : NSObject
 
 // Show folder
@@ -174,14 +186,6 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // original (`<name>_mine_<stamp>.xsq`), leaving the original and the
 // dirty state alone. Returns the copy's path, nil on failure.
 - (nullable NSString*)saveSequenceCopy NS_SWIFT_NAME(saveSequenceCopy());
-
-// Tier 1 memory mitigation — drop the undo / redo history.
-// Per-step snapshots (settings + palette strings for every
-// captured effect) add up fast in long editing sessions. Called
-// from the Swift save path after a successful save so the app
-// reclaims memory at the natural "I'm done with those edits"
-// checkpoint. Safe to call with no sequence open — no-op.
-- (void)clearUndoHistory;
 
 /// Groups the edits made until the matching `endCommandBatch` into one
 /// labelled change for command observers (one paste, one drag commit).
@@ -1700,6 +1704,10 @@ typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
 // Re-applies the core step the last -undoLastCoreStep undid.
 - (BOOL)redoLastCoreStep;
 
+// Set while the app's undo manager undoes or redoes any step: the edits
+// that makes then don't drop the core's redo steps, which stay next in line.
+- (void)setHistoryReplaying:(BOOL)replaying;
+
 // Records the sequence edits made until -endEditCapture (e.g. by an
 // XLImportSession or XLSuperStarImport apply) as one core undo step named
 // `label`. Captures don't nest; a second begin is ignored. -endEditCapture
@@ -2767,13 +2775,16 @@ typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
     NS_SWIFT_NAME(jukeboxResolveButton(_:));
 
 // Paste / scripted add: insert a new effect with settings+palette pre-populated.
-// Returns the index of the new effect, or -1 on failure.
+// Returns the index of the new effect, or -1 on failure. `uid` is 0, or for
+// an effect put back by undo / redo the id it had (-effectUidForRow:atIndex:),
+// so the core undo steps that name it still find it.
 - (int)addEffectToRow:(int)rowIndex
                  name:(NSString*)effectName
              settings:(NSString*)settings
               palette:(NSString*)palette
               startMS:(int)startMS
-                endMS:(int)endMS;
+                endMS:(int)endMS
+                  uid:(uint64_t)uid;
 
 // Kick off a background re-render for the range of a single effect's model.
 - (void)renderEffectForRow:(int)rowIndex atIndex:(int)effectIndex;
@@ -4419,11 +4430,14 @@ typedef NS_ENUM(NSInteger, XLEffectBracketState) {
                       name:(NSString*)name
     NS_SWIFT_NAME(savePreset(fromRows:effectIndices:groupPath:name:));
 
-// Apply the preset at `path` onto `rowIndex`, anchoring its earliest
-// effect at `startMS`. Multi-effect / multi-row presets lay their
-// remaining effects out relative to that anchor (same model trail as
-// desktop paste). Returns NO if the path isn't a preset or the row is
-// invalid. Routes through the same AddEffect path the clipboard uses.
+// Apply the preset at `path` (of the read-only base library if `base`)
+// to every target: replace effect `effectIndices[i]` of row `rows[i]`
+// (-1 = no effect to replace), anchoring the preset's earliest effect at
+// `startTimes[i]`. Multi-effect / multi-row presets lay their remaining
+// effects out relative to that anchor (same model trail as desktop
+// paste). A locked effect stays and gets no preset. All of it is one
+// core undo step (register it with performCoreUndoableEdit). Nothing is
+// rendered: the caller renders `changedRanges`, also after undo and redo.
 //
 // `usingLayers` mirrors desktop EffectTreeDialog's Relative vs Using
 // Layers radios: when NO (Relative), the preset's effects spread across
@@ -4431,11 +4445,21 @@ typedef NS_ENUM(NSInteger, XLEffectBracketState) {
 // Layers), every effect lands on the anchor row's element, stacked onto
 // successive effect layers (added as needed) — preserving the preset's
 // multi-layer structure on a single model.
-- (BOOL)applyPresetAtPath:(NSString*)path
-                    toRow:(int)rowIndex
-                atStartMS:(int)startMS
-              usingLayers:(BOOL)usingLayers
-    NS_SWIFT_NAME(applyPreset(atPath:toRow:atStartMS:usingLayers:));
+- (XLPresetApplyResult*)applyPresetAtPath:(NSString*)path
+                                 fromBase:(BOOL)base
+                                   toRows:(NSArray<NSNumber*>*)rows
+                            effectIndices:(NSArray<NSNumber*>*)effectIndices
+                               startTimes:(NSArray<NSNumber*>*)startTimes
+                              usingLayers:(BOOL)usingLayers
+    NS_SWIFT_NAME(applyPreset(atPath:fromBase:toRows:effectIndices:startTimes:usingLayers:));
+
+// Render a time range of a model by name, for changes whose row may be
+// gone by now.
+- (void)renderRangeForModel:(NSString*)modelName
+                    startMS:(int)startMS
+                      endMS:(int)endMS
+                      clear:(BOOL)clear
+    NS_SWIFT_NAME(renderRange(forModel:startMS:endMS:clear:));
 
 // Whether the preset at `path` was authored with layer structure (its
 // blob carries a `LAYER:` token). Mirrors desktop's auto-detect that
@@ -4605,14 +4629,6 @@ typedef NS_ENUM(NSInteger, XLEffectBracketState) {
 // Pre-order flat snapshot of the base preset tree (same dictionary
 // shape as `presetTree`). Empty when no base library is loaded.
 - (NSArray<NSDictionary*>*)basePresetTree;
-
-// Apply the base preset at `path` — same semantics as `applyPreset`,
-// reading from the base library instead of the show library.
-- (BOOL)applyBasePresetAtPath:(NSString*)path
-                        toRow:(int)rowIndex
-                    atStartMS:(int)startMS
-                  usingLayers:(BOOL)usingLayers
-    NS_SWIFT_NAME(applyBasePreset(atPath:toRow:atStartMS:usingLayers:));
 
 // Layer auto-detect for a base preset path (see `presetUsesLayers`).
 - (BOOL)basePresetUsesLayersAtPath:(NSString*)path

@@ -58,6 +58,29 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  longest is one hour
     -bug (ryanbuzzanca)          iPad - Sequence Settings: an audio file chosen from the show folder
                                  was only loaded when the sequence was opened again
+    -bug (ryanbuzzanca)          Circles effect: Bubbles drifted to the left, some of them downward,
+                                 and now rise. Existing effects look as before, with the new option
+                                 Pre v2027.01 Bubbles ticked
+    -bug (ryanbuzzanca)          Effect symbols of a sequence saved by an older version were not
+                                 brought up to date, so some linked effects (such as Fire) could
+                                 look different after saving and reopening it
+    -change (ryanbuzzanca)       iPad - Randomize Settings leaves the check boxes alone that the
+                                 desktop also leaves alone, such as Pre v2027.01 Bubbles
+    -bug (ryanbuzzanca)          iPad - Effect Presets saved with an older version were not brought
+                                 up to date when applied, so some looked different than on the
+                                 desktop
+    -bug (ryanbuzzanca)          Preview pictures of Effect Presets saved with an older version
+                                 could look different than the effect they give
+    -bug (ryanbuzzanca)          iPad - Undo after applying an effect preset left the preset's
+                                 effects on top of the restored effect, and undo after deleting a
+                                 locked effect, which stays, added a second one
+    -change (ryanbuzzanca)       iPad - Applying an effect preset leaves selected effects that are
+                                 locked as they are, and adds the preset's effects unlocked
+    -bug (ryanbuzzanca)          iPad - Undo of Promote Node Effects and similar edits left an
+                                 effect behind if its delete or row move had been undone before
+    -bug (ryanbuzzanca)          iPad - Redo of such an edit did nothing if an earlier delete, move
+                                 or setting change had been undone too
+    -bug (ryanbuzzanca)          iPad - Undo of such an edit did nothing after a save
 
 
 2026.25  December 30, 2026

@@ -318,7 +318,8 @@ bool CommandExecutor::InSequence(const Effect* effect) const {
 }
 
 Effect* CommandExecutor::AddEffect(EffectLayer* layer, const std::string& name, const std::string& settings, const std::string& palette,
-                                   int startTimeMS, int endTimeMS, int selected, bool isProtected, bool recordUndo) {
+                                   int startTimeMS, int endTimeMS, int selected, bool isProtected, bool recordUndo,
+                                   SeqObjectId uid) {
     if (layer == nullptr) {
         return nullptr;
     }
@@ -327,6 +328,7 @@ Effect* CommandExecutor::AddEffect(EffectLayer* layer, const std::string& name, 
         return layer->AddEffect(0, name, settings, palette, startTimeMS, endTimeMS, selected, isProtected);
     }
     EffectState state;
+    state.uid = uid;
     state.name = name;
     state.settings = settings;
     state.palette = palette;

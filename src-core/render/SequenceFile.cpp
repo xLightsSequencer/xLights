@@ -27,6 +27,7 @@
 
 #include "SequenceFile.h"
 #include "SequenceElements.h"
+#include "EffectSymbol.h"
 #include "SequenceElementCommands.h"
 #include "RenderContext.h"
 #include "UICallbacks.h"
@@ -2184,6 +2185,19 @@ void SequenceFile::AdjustEffectSettingsForVersion(SequenceElements& elements, Re
                     }
                 }
             }
+        }
+        // A symbol's settings replace those of its linked effects on the next open, when the
+        // file no longer has an old version. The stand-in element has no model, because a
+        // symbol can be linked on several and must not take a change meant for one of them.
+        ModelElement symbolElement(&elements, "", false);
+        EffectLayer symbolLayer(&symbolElement);
+        for (EffectSymbol* symbol : elements.GetEffectSymbolManager().GetAllSymbols()) {
+            const int effectIndex = ctx->GetEffectManager().GetEffectIndex(symbol->GetEffectType());
+            if (effectIndex < 0 || effects[effectIndex] == nullptr) continue;
+            Effect standIn(&ctx->GetEffectManager(), &symbolLayer, 0, symbol->GetEffectType(), symbol->GetSettingsAsString(),
+                           symbol->GetPalette(), 0, elements.GetFrameMS(), 0, false, true);
+            adjust(&standIn);
+            symbol->SetSettings(standIn.GetSettings());
         }
         if (profileLoad) {
             std::vector<int> ranked;

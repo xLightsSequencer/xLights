@@ -172,8 +172,11 @@ public:
         RecordApplied(std::move(applied), std::move(inverse), recordUndo);
     }
 
+    // `uid` puts back an effect deleted earlier under the id it had, so the
+    // recorded steps that name it still find it (kNoSeqObjectId: a new id).
     Effect* AddEffect(EffectLayer* layer, const std::string& name, const std::string& settings, const std::string& palette,
-                      int startTimeMS, int endTimeMS, int selected, bool isProtected, bool recordUndo = true);
+                      int startTimeMS, int endTimeMS, int selected, bool isProtected, bool recordUndo = true,
+                      SeqObjectId uid = kNoSeqObjectId);
     bool DeleteEffect(Effect* effect, bool recordUndo = true);
     bool MoveEffect(Effect* effect, int startTimeMS, int endTimeMS, bool recordUndo = true);
     bool ModifyEffect(Effect* effect, std::optional<std::string> effectName, SettingsChange settings, SettingsChange palette,

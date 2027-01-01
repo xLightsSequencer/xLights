@@ -138,7 +138,7 @@ void UndoManager::DocumentEdited() {
     // Redo entries replay leniently against whatever the document is now, so
     // once it has changed underneath them they could put back effects that
     // overlap the new edit. Edits that undo/redo itself make don't count.
-    if (mReplayDepth == 0 && !mRedoSteps.empty()) {
+    if (mReplayDepth == 0 && !mHostReplaying && !mRedoSteps.empty()) {
         mRedoSteps.clear();
         ++mHistorySerial;
     }
