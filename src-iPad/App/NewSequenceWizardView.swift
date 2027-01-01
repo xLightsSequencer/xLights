@@ -11,7 +11,7 @@ import UniformTypeIdentifiers
 //      or a configured media folder); Animation / Effect ask for
 //      a duration + frame rate.
 //   3. Save — pick a destination under the show folder. Presents
-//      the system file exporter with a suggested filename.
+//      the system Save window with a suggested filename.
 //
 // On completion the view model's `newSequence(...)` call creates
 // the on-disk `.xsq` via the bridge and hands off to the normal
@@ -122,7 +122,10 @@ struct NewSequenceWizardView: View {
             ) { storedPath in
                 mediaPath = storedPath
             }
-            .sheet(isPresented: $showingSavePicker) {
+            .sheet(isPresented: $showingSavePicker, onDismiss: {
+                // Still there after Cancel; a save has moved it away.
+                try? FileManager.default.removeItem(at: placeholderURL)
+            }) {
                 SaveLocationPicker(file: placeholderURL, directory: showFolderURL) { url in
                     finishWizard(with: url.path)
                 }
