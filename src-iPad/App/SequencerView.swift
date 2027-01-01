@@ -245,7 +245,7 @@ struct SequencerView: View {
                     // this is an informational guard: warn (non-blocking) when
                     // the new location is outside the show / media folders, so
                     // the user knows it won't be auto-managed with the show.
-                    if !viewModel.document.pathIs(inShowOrMediaFolder: url.path) {
+                    if viewModel.isOutsideShow(url.path) {
                         saveAsOutsideWarning = url.path
                     }
                 }
@@ -268,7 +268,7 @@ struct SequencerView: View {
                )) {
             Button("OK", role: .cancel) { saveAsOutsideWarning = nil }
         } message: {
-            Text("The sequence was saved outside the show folder and configured media folders. It won't be automatically found or packaged with the show. Consider saving it inside the show folder.")
+            Text("The sequence was saved outside the show folder and configured media folders. \(SequencerViewModel.outsideShowWarning) Consider saving it inside the show folder.")
         }
         .alert("Output to Lights",
                isPresented: Binding(

@@ -6782,20 +6782,26 @@ class SequencerViewModel {
 
     /// Whether a path already lives under the show folder or one of the
     /// configured media folders, in which case a dropped file needs no
-    /// copy. Prefix comparison on standardised paths — the drop case
-    /// this guards is an inbox temp path, nowhere near either root.
+    /// copy. Compares whole path components with links resolved: the Files
+    /// picker gives `/private/var/…` where the show folder can be `/var/…`.
     private func isUnderShowOrMediaFolder(_ path: String) -> Bool {
-        let target = (path as NSString).standardizingPath
+        let components = { (path: String) -> [String] in
+            let parts = URL(fileURLWithPath: path).resolvingSymlinksInPath().pathComponents
+            return parts.starts(with: ["/", "private"]) ? ["/"] + parts.dropFirst(2) : parts
+        }
+        let target = components(path)
         var roots = mediaFolderPaths
         if let show = showFolderPath { roots.append(show) }
-        for root in roots where !root.isEmpty {
-            let base = (root as NSString).standardizingPath
-            if target == base || target.hasPrefix(base.hasSuffix("/") ? base : base + "/") {
-                return true
-            }
-        }
-        return false
+        return roots.contains { !$0.isEmpty && target.starts(with: components($0)) }
     }
+
+    /// Whether the show won't find or package a sequence saved at `path`.
+    func isOutsideShow(_ path: String) -> Bool {
+        guard let show = showFolderPath, !show.isEmpty else { return false }
+        return !isUnderShowOrMediaFolder(path)
+    }
+
+    static let outsideShowWarning = "It won't be automatically found or packaged with the show."
 
     /// The `E_*` setting a file-backed effect stores its path in, taken
     /// from the effect's metadata so the four file effects don't need
