@@ -972,6 +972,12 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
                   startMS:(int)startMS
                     endMS:(int)endMS
                     label:(NSString*)label;
+// `uid` is the id of the deleted mark this puts back, 0 for a new one.
+- (int)addTimingMarkAtRow:(int)rowIndex
+                  startMS:(int)startMS
+                    endMS:(int)endMS
+                    label:(NSString*)label
+                      uid:(uint64_t)uid;
 - (BOOL)deleteTimingMarkAtRow:(int)rowIndex atIndex:(int)markIndex;
 
 // B70: rename a timing mark's label in-place. `label` may be empty
@@ -2552,6 +2558,16 @@ typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
 // of each effect as it was; the answer holds @[row, index] for each, in the same
 // order, with -1 for an effect that is gone or not shown.
 - (NSArray<NSArray<NSNumber*>*>*)locationsOfEffects:(NSArray<NSArray<NSNumber*>*>*)places NS_SWIFT_NAME(locations(ofEffects:));
+// For undo steps, which outlive the rows: @[element id, layer id] of the layer a
+// row edits, and the row of that layer now. A layer that no row shows gets a
+// number beyond all rows, which the calls that edit an effect accept as a row.
+// -1 when the layer is gone.
+- (nullable NSArray<NSNumber*>*)layerIdsForRow:(int)rowIndex NS_SWIFT_NAME(layerIds(forRow:));
+- (int)rowOfLayer:(uint64_t)layer element:(uint64_t)element was:(int)rowIndex NS_SWIFT_NAME(row(ofLayer:element:was:));
+// Index of the effect in the layer of that row, -1 when it is not there.
+- (int)indexOfEffectUid:(uint64_t)uid inRow:(int)rowIndex NS_SWIFT_NAME(index(ofEffectUid:inRow:));
+// @[start, end] in ms, nil when there is no such effect.
+- (nullable NSArray<NSNumber*>*)effectTimesForRow:(int)rowIndex atIndex:(int)effectIndex NS_SWIFT_NAME(effectTimes(forRow:at:));
 
 // Effect settings for selected effect
 - (NSDictionary<NSString*, NSString*>*)effectSettingsForRow:(int)rowIndex atIndex:(int)effectIndex;

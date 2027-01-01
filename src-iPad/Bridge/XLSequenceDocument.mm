@@ -1659,7 +1659,10 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
 
 - (NSString*)rowLayerNameAtIndex:(int)rowIndex {
     auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
-    if (!row) return @"";
+    if (!row) {
+        auto* layer = _context->GetSequenceElements().GetLayerFromHandle(rowIndex);
+        return layer ? [NSString stringWithUTF8String:layer->GetLayerName().c_str()] : @"";
+    }
     return [NSString stringWithUTF8String:row->layerName.c_str()];
 }
 
@@ -3268,10 +3271,15 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
                   startMS:(int)startMS
                     endMS:(int)endMS
                     label:(NSString*)label {
-    auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
-    if (!row || !row->element) return -1;
-    if (row->element->GetType() != ElementType::ELEMENT_TYPE_TIMING) return -1;
-    auto* layer = [self effectLayerForRow:rowIndex];
+    return [self addTimingMarkAtRow:rowIndex startMS:startMS endMS:endMS label:label uid:0];
+}
+
+- (int)addTimingMarkAtRow:(int)rowIndex
+                  startMS:(int)startMS
+                    endMS:(int)endMS
+                    label:(NSString*)label
+                      uid:(uint64_t)uid {
+    auto* layer = [self timingLayerForRow:rowIndex];
     if (!layer) return -1;
     if (startMS < 0) startMS = 0;
     if (endMS <= startMS) return -1;
@@ -3284,7 +3292,7 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
         if (startMS < oe && endMS > os) return -1;
     }
     std::string lbl = label ? std::string([label UTF8String]) : std::string();
-    Effect* e = _context->GetSequenceElements().GetCommandExecutor().AddEffect(layer, lbl, "", "", startMS, endMS, 0, false, false);
+    Effect* e = _context->GetSequenceElements().GetCommandExecutor().AddEffect(layer, lbl, "", "", startMS, endMS, 0, false, false, uid);
     if (!e) return -1;
     for (int i = 0; i < layer->GetEffectCount(); i++) {
         if (layer->GetEffect(i) == e) return i;
@@ -3293,10 +3301,7 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
 }
 
 - (BOOL)deleteTimingMarkAtRow:(int)rowIndex atIndex:(int)markIndex {
-    auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
-    if (!row || !row->element) return NO;
-    if (row->element->GetType() != ElementType::ELEMENT_TYPE_TIMING) return NO;
-    auto* layer = [self effectLayerForRow:rowIndex];
+    auto* layer = [self timingLayerForRow:rowIndex];
     if (!layer || markIndex < 0 || markIndex >= layer->GetEffectCount()) return NO;
     // DeleteEffectByIndex semantics: a locked mark stays.
     Effect* e = layer->GetEffect(markIndex);
@@ -3309,10 +3314,7 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
 - (BOOL)setTimingMarkLabelAtRow:(int)rowIndex
                         atIndex:(int)markIndex
                           label:(NSString*)label {
-    auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
-    if (!row || !row->element) return NO;
-    if (row->element->GetType() != ElementType::ELEMENT_TYPE_TIMING) return NO;
-    auto* layer = [self effectLayerForRow:rowIndex];
+    auto* layer = [self timingLayerForRow:rowIndex];
     if (!layer || markIndex < 0 || markIndex >= layer->GetEffectCount()) return NO;
     Effect* e = layer->GetEffect(markIndex);
     if (!e) return NO;
@@ -4468,8 +4470,41 @@ static void SetElementMasterVisible(SequenceElements& se, Element* elem, bool vi
 
 - (EffectLayer*)effectLayerForRow:(int)rowIndex {
     auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
-    if (!row || !row->element) return nullptr;
+    if (!row) return _context->GetSequenceElements().GetLayerFromHandle(rowIndex);
+    if (!row->element) return nullptr;
     return row->element->GetEffectLayer(row->layerIndex);
+}
+
+- (EffectLayer*)timingLayerForRow:(int)rowIndex {
+    auto* layer = [self effectLayerForRow:rowIndex];
+    if (!layer || !layer->GetParentElement()) return nullptr;
+    return layer->GetParentElement()->GetType() == ElementType::ELEMENT_TYPE_TIMING ? layer : nullptr;
+}
+
+- (nullable NSArray<NSNumber*>*)layerIdsForRow:(int)rowIndex {
+    const LayerLocator loc = LocatorOf([self effectLayerForRow:rowIndex]);
+    if (loc.layer == kNoSeqObjectId) return nil;
+    return @[ @(loc.element), @(loc.layer) ];
+}
+
+- (int)rowOfLayer:(uint64_t)layer element:(uint64_t)element was:(int)rowIndex {
+    return _context->GetSequenceElements().FindLayerRow(
+        element, layer, rowIndex, [self](int row) { return [self effectLayerForRow:row]; });
+}
+
+- (int)indexOfEffectUid:(uint64_t)uid inRow:(int)rowIndex {
+    auto* layer = [self effectLayerForRow:rowIndex];
+    for (int i = 0; layer && i < layer->GetEffectCount(); i++) {
+        if (layer->GetEffect(i)->GetUid() == uid) return i;
+    }
+    return -1;
+}
+
+- (nullable NSArray<NSNumber*>*)effectTimesForRow:(int)rowIndex atIndex:(int)effectIndex {
+    auto* layer = [self effectLayerForRow:rowIndex];
+    if (!layer || effectIndex < 0 || effectIndex >= layer->GetEffectCount()) return nil;
+    const Effect* e = layer->GetEffect(effectIndex);
+    return @[ @(e->GetStartTimeMS()), @(e->GetEndTimeMS()) ];
 }
 
 - (int)effectCountForRow:(int)rowIndex {
@@ -17393,13 +17428,13 @@ static EffectLookup lookupEffect(iPadRenderContext& ctx,
     EffectLookup out;
     auto& se = ctx.GetSequenceElements();
     auto* rowInfo = se.GetRowInformation(rowIndex);
-    if (!rowInfo || !rowInfo->element) return out;
-    int layerIndex = rowInfo->layerIndex;
-    if (layerIndex < 0
-        || layerIndex >= rowInfo->element->GetEffectLayerCount()) {
-        return out;
+    EffectLayer* layer = nullptr;
+    if (!rowInfo) {
+        layer = se.GetLayerFromHandle(rowIndex);
+    } else if (rowInfo->element && rowInfo->layerIndex >= 0
+               && rowInfo->layerIndex < rowInfo->element->GetEffectLayerCount()) {
+        layer = rowInfo->element->GetEffectLayer(rowInfo->layerIndex);
     }
-    auto* layer = rowInfo->element->GetEffectLayer(layerIndex);
     if (!layer) return out;
     if (effectIndex < 0
         || effectIndex >= layer->GetEffectCount()) {
@@ -17407,7 +17442,7 @@ static EffectLookup lookupEffect(iPadRenderContext& ctx,
     }
     auto* eff = layer->GetEffect(effectIndex);
     if (!eff) return out;
-    out.element = rowInfo->element;
+    out.element = layer->GetParentElement();
     out.layer = layer;
     out.effect = eff;
     return out;
