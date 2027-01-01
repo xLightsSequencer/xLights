@@ -137,6 +137,10 @@ class SequencerViewModel {
     /// them: locked effects, Disable Render, the chosen view.
     private(set) var rowsRevision = 0
     var sequenceFiles: [SequenceEntry] = []
+    /// The document's preview groups and the one on show, for every view that
+    /// has a control for them. `refreshLayoutGroups()` keeps them in step.
+    private(set) var layoutGroups: [String] = ["Default"]
+    private(set) var activeLayoutGroup = "Default"
 
     // Audio state
     var hasAudio = false
@@ -1455,6 +1459,7 @@ class SequencerViewModel {
     private func applyLoadResult(loaded: Bool, sequenceFiles: [SequenceEntry], path: String) async {
         self.isShowFolderLoaded = loaded
         refreshLayoutLock()
+        refreshLayoutGroups()
         self.sequenceFiles = sequenceFiles
         if loaded {
             // The show load runs detached so it is off the first-frame path,
@@ -2061,6 +2066,7 @@ class SequencerViewModel {
                 // during the package session.
                 self.showFolderPath = self.document.showFolderPath()
                 self.isShowFolderLoaded = true
+                self.refreshLayoutGroups()  // the package is a show of its own
                 self.isSequenceLoaded = true
                 self.isDirty = false
                 self.isReadOnly = false
@@ -3002,6 +3008,7 @@ class SequencerViewModel {
                 try? FileManager.default.removeItem(at: sandbox)
             }
         }.value
+        if wasPackaged { refreshLayoutGroups() }  // back in the own show
 
         collab.clientDocument = false
         collab.overlay = CollabOverlay()
@@ -3174,6 +3181,23 @@ class SequencerViewModel {
             syncPlaybackToWaveformFilter()
         }
         placeAudio(atMS: playPositionMS)
+    }
+
+    /// Show another preview group. The House Preview and the Layout Editor
+    /// show the same one. So do the Layout tab and the House Preview on
+    /// desktop, which catches up with a new group only when
+    /// `LayoutPanel::UpdateModelList` sets `PreviewModels` the next time.
+    func setActiveLayoutGroup(_ name: String) {
+        document.setActiveLayoutGroup(name)
+        refreshLayoutGroups()
+    }
+
+    /// Call after every change of the document's preview groups.
+    func refreshLayoutGroups() {
+        let groups = document.layoutGroups()
+        if groups != layoutGroups { layoutGroups = groups }
+        let active = document.activeLayoutGroup()
+        if active != activeLayoutGroup { activeLayoutGroup = active }
     }
 
     func refreshLayoutLock() {

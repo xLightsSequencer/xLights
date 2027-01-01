@@ -7464,6 +7464,9 @@ static NSDictionary* SubModelImportDataToDict(const XmlSerialize::SubModelImport
     if ([self refusesLayoutEdit]) return NO;
     if (!_context || name.length == 0) return NO;
     if (!_context->DeleteNamedLayoutGroup(std::string(name.UTF8String))) return NO;
+    // Its background goes with it when it was on show.
+    [[NSNotificationCenter defaultCenter]
+        postNotificationName:@"XLLayoutGroupChanged" object:self];
     [self recalcModelStartChannels];
     return YES;
 }

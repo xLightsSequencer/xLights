@@ -28,6 +28,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  file after another one or none was chosen in Sequence Settings
     -bug (ryanbuzzanca)          iPad - A newly opened sequence or audio track played at full volume until
                                  the volume slider was moved
+    -bug (ryanbuzzanca)          iPad - House Preview went black when a preview was created in the Layout
+                                 Editor, and could not go back to Default. Its list now follows too
     -bug (getjboards)            Value Curve: Flip gave the wrong levels on a slider that does not start at 0, such as
                                  X-axis Center, and changed the hold length of Ramp Up/Down Hold
     -bug (ryanbuzzanca)          VU Meter effect: the Timing Event types listed lyric tracks, which

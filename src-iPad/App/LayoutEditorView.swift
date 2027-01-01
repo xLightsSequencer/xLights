@@ -123,12 +123,17 @@ enum ModelSortMode: String, CaseIterable, Identifiable {
 struct LayoutEditorView: View {
     @Environment(SequencerViewModel.self) var viewModel
 
+    /// The view model's, so the House Preview in the other window shows and
+    /// offers the same.
+    private var layoutGroups: [String] { viewModel.layoutGroups }
+    private var activeLayoutGroup: String {
+        get { viewModel.activeLayoutGroup }
+        nonmutating set { viewModel.setActiveLayoutGroup(newValue) }
+    }
     /// Cached at view onAppear / show-folder change so SwiftUI re-
     /// renders when the underlying C++ render context swaps groups.
     /// `viewModel.document` is a stable reference; reading it inside
     /// `body` won't re-fire when its internals change.
-    @State private var layoutGroups: [String] = ["Default"]
-    @State private var activeLayoutGroup: String = "Default"
     @State private var modelNames: [String] = []
     @State private var displayState: [String: Any] = [:]
     /// The show's 2D/3D setting last adopted into `settings.is3D`, so a
@@ -675,10 +680,7 @@ struct LayoutEditorView: View {
         .onAppear { refresh() }
         .onDisappear { resetLayoutEditorTransientState() }
         .onChange(of: viewModel.isShowFolderLoaded) { _, _ in refresh() }
-        .onChange(of: activeLayoutGroup) { _, newValue in
-            viewModel.document.setActiveLayoutGroup(newValue)
-            refreshModelList()
-        }
+        .onChange(of: activeLayoutGroup) { _, _ in refreshModelList() }
         .onChange(of: viewModel.layoutEditorSelectedModel) { _, newSelection in
             // Seed the toolbar tool from the newly-selected
             // model's axis_tool so switching models doesn't leak
@@ -1568,8 +1570,7 @@ struct LayoutEditorView: View {
             renamePreviewError = "Couldn't rename the preview."
             return
         }
-        layoutGroups = viewModel.document.layoutGroups()
-        activeLayoutGroup = name
+        viewModel.refreshLayoutGroups()
         renamePreviewSheetVisible = false
         refreshModelList()
         hasUnsavedChanges = viewModel.document.hasUnsavedLayoutChanges()
@@ -1579,8 +1580,7 @@ struct LayoutEditorView: View {
     /// than disappearing with it, so the view drops back to Default.
     private func handlePreviewDelete() {
         guard viewModel.document.deleteLayoutGroup(activeLayoutGroup) else { return }
-        layoutGroups = viewModel.document.layoutGroups()
-        activeLayoutGroup = viewModel.document.activeLayoutGroup()
+        viewModel.refreshLayoutGroups()
         refreshModelList()
         NotificationCenter.default.post(name: .layoutEditorModelMoved, object: nil)
         hasUnsavedChanges = viewModel.document.hasUnsavedLayoutChanges()
@@ -2021,7 +2021,6 @@ struct LayoutEditorView: View {
             return
         }
         newPreviewSheetVisible = false
-        layoutGroups = viewModel.document.layoutGroups()
         activeLayoutGroup = name
         hasUnsavedChanges = viewModel.document.hasUnsavedLayoutChanges()
     }
@@ -3841,8 +3840,7 @@ struct LayoutEditorView: View {
     // MARK: - Refresh
 
     private func refresh() {
-        layoutGroups = viewModel.document.layoutGroups()
-        activeLayoutGroup = viewModel.document.activeLayoutGroup()
+        viewModel.refreshLayoutGroups()
         if viewModel.isShowFolderLoaded {
             settings.is3D = viewModel.document.layoutMode3D()
             adoptedMode3D = settings.is3D
@@ -5025,8 +5023,7 @@ struct LayoutEditorView: View {
         refreshModelList()
         // The change may have brought backgrounds, layout groups or a new
         // 2D/3D setting (a collaboration session, automation).
-        layoutGroups = viewModel.document.layoutGroups()
-        activeLayoutGroup = viewModel.document.activeLayoutGroup()
+        viewModel.refreshLayoutGroups()
         displayState = viewModel.document.layoutDisplayState()
         if viewModel.isShowFolderLoaded {
             let mode3D = viewModel.document.layoutMode3D()

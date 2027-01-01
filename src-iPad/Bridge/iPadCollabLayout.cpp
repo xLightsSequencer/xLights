@@ -151,11 +151,6 @@ void iPadRenderContext::ReloadHostLayoutSections(pugi::xml_node root, const std:
     }
     if (sections.count("layoutGroups")) {
         LoadNamedLayoutGroups(root);
-        bool found = _activeLayoutGroup == "Default";
-        for (const auto& g : _namedLayoutGroups) {
-            found |= g.name == _activeLayoutGroup;
-        }
-        if (!found) _activeLayoutGroup = "Default";
     }
     if (sections.count("colors")) {
         LoadPalette(root);

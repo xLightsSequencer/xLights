@@ -570,6 +570,8 @@ void iPadRenderContext::LoadNamedLayoutGroups(pugi::xml_node root) {
         spdlog::info("iPadRenderContext: Loaded {} named layout groups",
                      _namedLayoutGroups.size());
     }
+    // Another show may not have the group that was on show.
+    SetActiveLayoutGroup(std::string(_activeLayoutGroup));
 }
 
 void iPadRenderContext::LoadPalette(pugi::xml_node root) {
