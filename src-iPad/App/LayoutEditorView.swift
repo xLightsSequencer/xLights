@@ -4101,7 +4101,7 @@ struct LayoutEditorView: View {
             ("MatrixStringCount", 1),
             ("MatrixWidth", size.width),
             ("MatrixHeight", size.height),
-            ("MatrixStringCount", size.strings),
+            ("MatrixStringCount", size.portStarts.isEmpty ? size.strings : 1),
         ]
         var anyChanged = false
         for (key, value) in values where doc.setPerTypeProperty(key, onModel: modelName, value: value) {
@@ -4109,7 +4109,7 @@ struct LayoutEditorView: View {
         }
         if !size.portStarts.isEmpty,
            doc.convertMatrix(toCustomModel: modelName,
-                             portStrands: size.portStarts.map { NSNumber(value: $0.strand - 1) },
+                             portPixels: size.portStarts.map { NSNumber(value: $0.pixel) },
                              portFarEnds: size.portStarts.map { NSNumber(value: $0.farEnd) }) {
             anyChanged = true
         }

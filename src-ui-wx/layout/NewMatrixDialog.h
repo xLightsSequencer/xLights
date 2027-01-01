@@ -10,6 +10,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <array>
 #include <vector>
 
 #include <wx/dialog.h>
@@ -35,8 +36,8 @@ public:
     bool IsVertical() const;
     int GetStrings() const;
 
-    // True when the ports don't divide evenly and the user is wiring each one
-    // separately, which only a custom model can hold.
+    // True when the ports aren't equally spaced, or can't be, which makes this
+    // a custom model.
     bool WantsCustomModel() const;
     std::vector<MatrixModel::PortStart> GetPortStarts() const;
 
@@ -45,13 +46,14 @@ public:
 
 private:
     struct PortRow {
-        wxSpinCtrl* strand = nullptr;
+        wxSpinCtrl* pixel = nullptr;
         wxChoice* side = nullptr;
     };
 
     int GetStrands() const;
-    bool CanChoosePortStarts() const;
-    void UpdateWiring();
+    int GetPixels() const;
+    bool CanSplitEqually() const;
+    void UpdatePorts();
     void RebuildPortRows();
     void OnOk(wxCommandEvent& event);
 
@@ -59,11 +61,12 @@ private:
     wxSpinCtrl* _heightSpin = nullptr;
     wxChoice* _directionChoice = nullptr;
     wxSpinCtrl* _stringsSpin = nullptr;
-    wxStaticText* _wiringLabel = nullptr;
-    wxChoice* _wiringChoice = nullptr;
+    wxStaticText* _equalLabel = nullptr;
+    wxChoice* _equalChoice = nullptr;
+    wxStaticText* _unevenText = nullptr;
     wxScrolledWindow* _portPanel = nullptr;
     wxFlexGridSizer* _portGrid = nullptr;
     std::vector<PortRow> _portRows;
-    int _rowsStrands = 0;
-    bool _rowsVertical = false;
+    std::array<int, 4> _shape = {}; // width, height, vertical, ports last shown
+    bool _equal = true;             // the user's answer, kept while it can't apply
 };

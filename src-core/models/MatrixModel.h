@@ -66,18 +66,19 @@ class MatrixModel : public ModelWithScreenLocation<BoxedScreenLocation>
         void SetStartNodeGeometry(int strands, int strandPixels) { _strandCount = strands; _strandPixels = strandPixels; }
         [[nodiscard]] const std::string StartNodeAttrName(int idx) const override { return "NodeStart" + std::to_string(idx + 1); }
 
-        // Where a port feeds in: the row (column if vertical) counted from the
-        // top (left), and whether it enters at the right (bottom) end.
+        // Where a port feeds in: its first pixel, counted from 1 along the rows
+        // from the top (columns from the left if vertical), and whether it
+        // enters at the right (bottom) end.
         struct PortStart {
-            int strand = 0;
+            int pixel = 1;
             bool farEnd = false;
         };
         static constexpr int MAX_CUSTOM_MODEL_PORTS = 100;
-        [[nodiscard]] static bool CanChoosePortStarts(int strands, int ports);
-        [[nodiscard]] static std::vector<PortStart> DefaultPortStarts(int strands, int ports);
-        [[nodiscard]] static bool ArePortStartsValid(const std::vector<PortStart>& starts, int strands);
-        // A custom model of this size and place, for wiring a matrix can't
-        // describe. Each port zig-zags on from its start until the next port's.
+        [[nodiscard]] static bool CanSplitEqually(int strands, int ports);
+        [[nodiscard]] static std::vector<PortStart> DefaultPortStarts(int strands, int strandPixels, int ports);
+        [[nodiscard]] static bool ArePortStartsValid(const std::vector<PortStart>& starts, int pixels);
+        // A custom model of this size and place, for ports a matrix can't split
+        // equally. Each port zig-zags on from its start until the next port's.
         // Null if the starts aren't valid; the caller owns the result.
         [[nodiscard]] Model* CreateCustomModel(const std::vector<PortStart>& starts) const;
 

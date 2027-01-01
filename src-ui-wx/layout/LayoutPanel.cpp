@@ -7527,7 +7527,7 @@ void LayoutPanel::FinalizeModel()
                     matrix->SetVertical(dlg.IsVertical());
                     // Size first: the string split is worked out from the final size.
                     matrix->SetMatrixSize(dlg.GetMatrixWidth(), dlg.GetMatrixHeight());
-                    matrix->SetMatrixPorts(dlg.GetStrings());
+                    matrix->SetMatrixPorts(dlg.WantsCustomModel() ? 1 : dlg.GetStrings());
                     matrix->Setup();
                     if (dlg.WantsCustomModel()) {
                         ReplaceNewMatrixWithCustom(*matrix, dlg);

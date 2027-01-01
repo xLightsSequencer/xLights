@@ -20,6 +20,7 @@
 #include "../XmlSerializer/XmlNodeKeys.h"
 
 #include <algorithm>
+#include <numeric>
 #include <set>
 
 #include <log.h>
@@ -323,37 +324,43 @@ void MatrixModel::InitStartNodeMatrix()
     }
 }
 
-// Offered only where the ports can't share the strands equally.
-bool MatrixModel::CanChoosePortStarts(int strands, int ports)
+// Equal means the same number of whole strands on every port.
+bool MatrixModel::CanSplitEqually(int strands, int ports)
 {
-    return ports > 1 && ports <= MAX_CUSTOM_MODEL_PORTS && ports <= strands && strands % ports != 0;
+    return ports > 0 && strands % ports == 0;
 }
 
-std::vector<MatrixModel::PortStart> MatrixModel::DefaultPortStarts(int strands, int ports)
+// Whole strands while there are enough to go round.
+std::vector<MatrixModel::PortStart> MatrixModel::DefaultPortStarts(int strands, int strandPixels, int ports)
 {
+    const int unit = ports <= strands ? strandPixels : 1;
+    const long long units = ports <= strands ? strands : (long long)strands * strandPixels;
     std::vector<PortStart> starts(std::max(0, ports));
     for (int i = 0; i < ports; ++i) {
-        starts[i].strand = (int)((long long)i * strands / ports);
+        starts[i].pixel = (int)(i * units / ports) * unit + 1;
     }
     return starts;
 }
 
-bool MatrixModel::ArePortStartsValid(const std::vector<PortStart>& starts, int strands)
+bool MatrixModel::ArePortStartsValid(const std::vector<PortStart>& starts, int pixels)
 {
+    if (starts.size() > MAX_CUSTOM_MODEL_PORTS) {
+        return false;
+    }
     std::set<int> used;
     for (const auto& s : starts) {
-        if (s.strand < 0 || s.strand >= strands || !used.insert(s.strand).second) {
+        if (s.pixel < 1 || s.pixel > pixels || !used.insert(s.pixel).second) {
             return false;
         }
     }
-    return used.count(0) == 1;
+    return used.count(1) == 1;
 }
 
 Model* MatrixModel::CreateCustomModel(const std::vector<PortStart>& starts) const
 {
-    const int strands = GetMatrixStrands();
     const int strandPixels = GetMatrixStrandPixels();
-    if (!SupportsStartNodes() || (int)starts.size() > MAX_CUSTOM_MODEL_PORTS || !ArePortStartsValid(starts, strands)) {
+    const int pixels = GetMatrixStrands() * strandPixels;
+    if (!SupportsStartNodes() || !ArePortStartsValid(starts, pixels)) {
         return nullptr;
     }
     auto* custom = dynamic_cast<CustomModel*>(GetModelManager().CreateDefaultModel("Custom", ModelStartChannel));
@@ -361,25 +368,36 @@ Model* MatrixModel::CreateCustomModel(const std::vector<PortStart>& starts) cons
         return nullptr;
     }
 
-    std::set<int> firstStrands;
-    for (const auto& s : starts) {
-        firstStrands.insert(s.strand);
+    std::vector<size_t> order(starts.size());
+    std::iota(order.begin(), order.end(), 0);
+    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return starts[a].pixel < starts[b].pixel; });
+    std::vector<int> counts(starts.size());
+    for (size_t i = 0; i < order.size(); ++i) {
+        const int end = i + 1 < order.size() ? starts[order[i + 1]].pixel : pixels + 1;
+        counts[order[i]] = end - starts[order[i]].pixel;
+    }
+    std::vector<int> startNodes(starts.size(), 1);
+    for (size_t i = 1; i < starts.size(); ++i) {
+        startNodes[i] = startNodes[i - 1] + counts[i - 1];
     }
 
     const int width = GetMatrixWidth();
     const int height = GetMatrixHeight();
     std::vector<std::vector<std::vector<int>>> data(1, std::vector<std::vector<int>>(height, std::vector<int>(width, 0)));
-    std::vector<int> startNodes;
-    int node = 1;
-    for (const auto& s : starts) {
-        startNodes.push_back(node);
-        const auto next = firstStrands.upper_bound(s.strand);
-        const int end = next == firstStrands.end() ? strands : *next;
-        for (int strand = s.strand; strand < end; ++strand) {
-            const bool backwards = s.farEnd != ((strand - s.strand) % 2 == 1);
-            for (int p = 0; p < strandPixels; ++p) {
-                const int along = backwards ? strandPixels - 1 - p : p;
-                (_vMatrix ? data[0][along][strand] : data[0][strand][along]) = node++;
+    // [first, last] is what earlier ports have left free on the current strand.
+    int strand = 0;
+    int first = 0;
+    int last = strandPixels - 1;
+    for (size_t port : order) {
+        bool backwards = starts[port].farEnd;
+        for (int i = 0; i < counts[port]; ++i) {
+            const int along = backwards ? last-- : first++;
+            (_vMatrix ? data[0][along][strand] : data[0][strand][along]) = startNodes[port] + i;
+            if (first > last) {
+                ++strand;
+                first = 0;
+                last = strandPixels - 1;
+                backwards = !backwards;
             }
         }
     }

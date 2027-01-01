@@ -6831,18 +6831,18 @@ static void repointSequenceFaceReferences(iPadRenderContext* ctx,
 }
 
 - (BOOL)convertMatrixToCustomModel:(NSString*)modelName
-                       portStrands:(NSArray<NSNumber*>*)strands
+                        portPixels:(NSArray<NSNumber*>*)pixels
                        portFarEnds:(NSArray<NSNumber*>*)farEnds {
     if ([self refusesLayoutEdit]) return NO;
     if (!_context || !_context->HasModelManager() || !modelName) return NO;
-    if (strands.count == 0 || strands.count != farEnds.count) return NO;
+    if (pixels.count == 0 || pixels.count != farEnds.count) return NO;
     auto& mgr = _context->GetModelManager();
     const std::string name = modelName.UTF8String;
     auto* matrix = dynamic_cast<MatrixModel*>(mgr[name]);
     if (!matrix || matrix->IsFromBase()) return NO;
     std::vector<MatrixModel::PortStart> starts;
-    for (NSUInteger i = 0; i < strands.count; ++i) {
-        starts.push_back({ strands[i].intValue, farEnds[i].boolValue ? true : false });
+    for (NSUInteger i = 0; i < pixels.count; ++i) {
+        starts.push_back({ pixels[i].intValue, farEnds[i].boolValue ? true : false });
     }
     if (!_context->AbortRender(5000)) return NO;
     Model* custom = matrix->CreateCustomModel(starts);
