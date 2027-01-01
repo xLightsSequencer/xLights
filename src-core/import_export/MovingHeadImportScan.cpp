@@ -915,7 +915,7 @@ ScanResult Scan(SequenceElements& source, const pugi::xml_node& root, xLightsSho
     scan.source = &source;
     const int frameMS = std::max(1, source.GetFrameMS());
     std::map<std::string, Head> sourceHeads;
-    std::map<std::string, int> namedShutters; // of heads without the setting
+    std::map<std::string, int> namedShutters; // of heads without the setting, or with one that is another channel's
     for (pugi::xml_node node : root.child("models").children("model")) {
         if (std::string(node.attribute("DisplayAs").as_string()).find("MovingHead") == std::string::npos) {
             continue;
@@ -945,7 +945,10 @@ ScanResult Scan(SequenceElements& source, const pugi::xml_node& root, xLightsSho
         if (head.dimmer == 0) {
             head.dimmer = OneChannelLight(*model, head);
         }
-        if (head.shutter == 0 && shutter != 0) {
+        // The setting may be on the channel of the dimmer, pan or tilt, and the real shutter on
+        // another. One named strobe may be open at 0, so then only the word shutter will do.
+        const bool notItsOwn = head.shutter == head.dimmer || head.shutter == head.pan.channel || head.shutter == head.tilt.channel;
+        if (shutter != 0 && (head.shutter == 0 || (notItsOwn && Lower(names[shutter - 1]).find("shutter") != std::string::npos))) {
             namedShutters[node.attribute("name").as_string()] = shutter;
         }
         head.name = node.attribute("name").as_string();
