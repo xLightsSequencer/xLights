@@ -836,10 +836,12 @@ struct ContentView: View {
         let path = url.path
         guard !path.isEmpty else { return }
         let file = IncomingFile(url: url, answered: answered)
-        // The newest file replaces one that is still waiting.
+        // The newest file replaces one that is still waiting. When it needs a
+        // question too, the one on the screen is then about this file.
         pendingOpenURL = nil
         heldFile = nil
-        viewModel.pendingPresenceOpen = nil
+        viewModel.dropWaitingOpens()
+        defer { if heldFile == nil { viewModel.openQuestionWithdrawals += 1 } }
         // A load or open in progress would drop this one (after a package
         // was already copied into the sandbox for it). Replayed when it ends.
         if viewModel.isBusyLoading {
@@ -869,7 +871,11 @@ struct ContentView: View {
         if closeFirst && !closed {
             Task {
                 await viewModel.closeSequence()
-                handleIncomingSequenceURL(url, answered: answered, closed: true)
+                if let newer = pendingOpenURL {
+                    handleIncomingSequenceURL(newer)
+                } else {
+                    handleIncomingSequenceURL(url, answered: answered, closed: true)
+                }
             }
             return
         }
@@ -906,7 +912,8 @@ struct ContentView: View {
                 }
                 viewModel.openPackagedSequence(sandboxPath: sandboxURL.path,
                                                 originalURL: url,
-                                                discardingChanges: answered.contains(.sequence))
+                                                discardingChanges: answered.contains(.sequence),
+                                                discardingLayout: answered.contains(.layout))
             }
             return
         }
@@ -1727,6 +1734,10 @@ private struct OpenFromOutsideModifier: ViewModifier {
                 asked = file
                 question = needed
                 asking = true
+            }
+            .onChange(of: viewModel.openQuestionWithdrawals) {
+                asking = false
+                asked = nil
             }
             .task(id: viewModel.openErrorMessage) {
                 guard viewModel.openErrorMessage != nil else { return }

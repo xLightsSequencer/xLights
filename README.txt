@@ -25,10 +25,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          VU Meter effect: the Timing Event types listed lyric tracks, which
                                  they cannot use, so the effect did not react. An effect that
                                  already has one keeps it until you choose another track (#6809)
-    -bug (ryanbuzzanca)          iPad - A file opened from the Files app replaced the open sequence and
-                                 its unsaved changes without asking. Now it asks, like Close
-    -bug (ryanbuzzanca)          iPad - A damaged sequence or package did not open and gave no message, and
-                                 a sequence that was already closed could stay on the screen
+    -bug (ryanbuzzanca)          iPad - A file opened from the Files app replaced the open sequence
+                                 and its unsaved changes without asking. Now it asks, like Close
+    -bug (ryanbuzzanca)          iPad - A damaged sequence or package did not open and gave no
+                                 message, and a sequence that was already closed could stay on the
+                                 screen
     -bug (ryanbuzzanca)          iPad - After a package was closed, the recent sequences were
                                  missing and files in the media folders were not found
     -bug (ryanbuzzanca)          iPad - A package that was saved held data about your iPad, such as

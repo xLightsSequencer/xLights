@@ -191,6 +191,8 @@ class SequencerViewModel {
     var accessReprompt: AccessRepromptRequest?
     @ObservationIgnored private var accessRepromptQueue: [AccessRepromptRequest] = []
     @ObservationIgnored private var afterAccessQueueEmpty: (() -> Void)?
+    /// The sequence to open once access to its folder is granted again.
+    @ObservationIgnored private var sequenceAwaitingAccess: String?
 
     /// True while a `loadShowFolder` call is between its initial entry
     /// and its terminal `applyLoadResult` / `queueStaleRepromptsThenReload`
@@ -272,6 +274,10 @@ class SequencerViewModel {
     func endPreparing(_ path: String) {
         if preparingPath == path { preparingPath = nil }
     }
+
+    /// Goes up when a newer file needs no question, so that one about an
+    /// older file leaves the screen, in every window.
+    var openQuestionWithdrawals = 0
 
     /// Why a sequence or package was not opened; the app shell shows it.
     var openErrorMessage: String?
@@ -1783,8 +1789,10 @@ class SequencerViewModel {
                 self.enqueueAccessReprompt(label: "sequence file",
                                             originalPath: path,
                                             pickPath: parent)
+                self.sequenceAwaitingAccess = path
                 self.afterAccessQueueEmpty = { [weak self] in
-                    guard let self else { return }
+                    guard let self, self.sequenceAwaitingAccess == path else { return }
+                    self.sequenceAwaitingAccess = nil
                     self.prepareToOpen(path)
                     Task {
                         defer { self.endPreparing(path) }
@@ -1815,6 +1823,12 @@ class SequencerViewModel {
             }
             self.performOpenSequence(path: path, forceRender: forceRender)
         }
+    }
+
+    /// A newer file takes the place of a sequence that waits for an answer.
+    func dropWaitingOpens() {
+        pendingPresenceOpen = nil
+        sequenceAwaitingAccess = nil
     }
 
     /// The user chose to open a sequence someone else has open.
@@ -2032,8 +2046,10 @@ class SequencerViewModel {
     /// should copy back to on save — iCloud Drive / external items
     /// need this round-trip because their path-based filesystem
     /// access is denied without special entitlements.
-    /// `discardingChanges`: the user chose to drop those of the open sequence.
-    func openPackagedSequence(sandboxPath: String, originalURL: URL?, discardingChanges: Bool = false) {
+    /// `discardingChanges`: the user chose to drop those of the open sequence,
+    /// and `discardingLayout` those of the layout and controllers.
+    func openPackagedSequence(sandboxPath: String, originalURL: URL?,
+                              discardingChanges: Bool = false, discardingLayout: Bool = false) {
         let incomingDir = URL(fileURLWithPath: sandboxPath).deletingLastPathComponent()
         guard !isExtractingPackage, !openInFlight else {
             print("openPackagedSequence: ignoring \(sandboxPath) while the document is busy")
@@ -2048,17 +2064,22 @@ class SequencerViewModel {
             let extracted = await Task.detached(priority: .userInitiated) { [document] in
                 document.extractPackage(atPath: sandboxPath)
             }.value
-            // A detached window or someone in the session can have changed
-            // the open sequence meanwhile.
-            let changed = extracted && !discardingChanges && checkDirtyNow()
-            guard extracted, !changed else {
+            // Another window or someone in the session can have changed the
+            // open sequence or the layout meanwhile.
+            var changed: String?
+            if extracted && !discardingChanges && checkDirtyNow() {
+                changed = "the open sequence was changed"
+            } else if extracted && !discardingLayout && hasUnsavedLayoutOfOwnShow {
+                changed = "the layout or controllers were changed"
+            }
+            guard extracted, changed == nil else {
                 document.dropExtractedPackage()
                 try? FileManager.default.removeItem(at: incomingDir)
                 isExtractingPackage = false
-                openErrorMessage = changed
-                    ? "\((sandboxPath as NSString).lastPathComponent) was not opened, because the open sequence was changed in the meantime. "
+                openErrorMessage = changed.map {
+                    "\((sandboxPath as NSString).lastPathComponent) was not opened, because \($0) in the meantime. "
                         + "Open it again to choose what to do with the changes."
-                    : Self.openFailedMessage(sandboxPath)
+                } ?? Self.openFailedMessage(sandboxPath)
                 return
             }
             // Playback, the timers and the grid read the open sequence, which
