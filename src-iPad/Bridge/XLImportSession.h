@@ -48,8 +48,31 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign, readonly) BOOL isGroup;
 @property (nonatomic, assign, readonly) BOOL isSubmodel;
 @property (nonatomic, assign, readonly) NSInteger effectCount;
+@property (nonatomic, assign, readonly) BOOL isConverted;      // the moving head conversion fills this row; nothing to map
 @property (nonatomic, copy, readonly) NSArray<XLImportMappingRow*>* children;
 @end
+
+// The moving heads of the source and of the layout, when the source moves its
+// heads with DMX values (MovingHeadImport in src-core/import_export).
+@interface XLMovingHeadScan : NSObject
+@property (nonatomic, assign, readonly) BOOL canConvert;
+// Set when canConvert is NO: why, in words for the user.
+@property (nonatomic, copy, readonly) NSString* problem;
+// The source came without its layout: ask for the file, then loadMovingHeadLayout.
+@property (nonatomic, assign, readonly) BOOL needsLayout;
+@property (nonatomic, copy, readonly) NSArray<NSString*>* sourceHeads; // left to right
+@property (nonatomic, copy, readonly) NSArray<NSString*>* heads;       // left to right
+@property (nonatomic, copy, readonly) NSArray<NSNumber*>* suggested;   // for each head, an index into sourceHeads
+@property (nonatomic, copy, readonly) NSArray<NSString*>* notes;
+@end
+
+typedef NS_ENUM(NSInteger, XLMovingHeadFill) {
+    XLMovingHeadFillSpread = 0,
+    XLMovingHeadFillMirror,
+    XLMovingHeadFillRepeat,
+    XLMovingHeadFillEnds,
+    XLMovingHeadFillCenter,
+};
 
 // Bridge for the iPad Import Effects flow. Holds:
 //   - the source `.xsq` parsed once (available list + element map)
@@ -93,6 +116,9 @@ NS_ASSUME_NONNULL_BEGIN
 // Toggle whether a timing track from the source should be imported.
 // `name` matches XLImportTimingTrack.name. Unknown names are ignored.
 - (void)setTimingTrackImport:(NSString*)name enabled:(BOOL)enabled;
+
+// NO where the moving head conversion takes care of the row.
+- (BOOL)canMapSource:(NSString*)sourceDisplayName toRow:(intptr_t)nodeID NS_SWIFT_NAME(canMap(source:toRow:));
 
 // Set / clear the mapping on a destination row. `nodeID` is the
 // `intptr_t` from XLImportMappingRow.nodeID; `sourceDisplayName` is
@@ -177,6 +203,27 @@ NS_ASSUME_NONNULL_BEGIN
 // other reader reports NO. Gates the import-faces-into-the-sequence toggle,
 // mirroring the desktop dialog hiding its checkbox for non-xLights imports.
 - (BOOL)sourceHasRGBEffects;
+
+// nil unless the source has moving heads to convert, or something in the way
+// that the user can change.
+- (nullable XLMovingHeadScan*)movingHeads;
+// Scan again with the source's xlights_rgbeffects.xml. Returns nil, or what is wrong.
+- (nullable NSString*)loadMovingHeadLayoutAtPath:(NSString*)path NS_SWIFT_NAME(loadMovingHeadLayout(atPath:));
+// For each head, the source head it follows with this pattern; nil when it doesn't suit the number of heads.
+- (nullable NSArray<NSNumber*>*)movingHeadMappingForFill:(XLMovingHeadFill)fill NS_SWIFT_NAME(movingHeadMapping(for:));
+// What the pattern does, for the user.
+- (NSString*)movingHeadNoteForFill:(XLMovingHeadFill)fill NS_SWIFT_NAME(movingHeadNote(for:));
+// In these, mapping has an index into sourceHeads for each head, or -1 for none.
+- (NSArray<NSString*>*)movingHeadStopsForMapping:(NSArray<NSNumber*>*)mapping NS_SWIFT_NAME(movingHeadStops(for:));
+- (NSArray<NSString*>*)movingHeadWarningsForMapping:(NSArray<NSNumber*>*)mapping NS_SWIFT_NAME(movingHeadWarnings(for:));
+// Which row all the moves would go on, or why there is none.
+- (NSString*)movingHeadRowNoteForMapping:(NSArray<NSNumber*>*)mapping NS_SWIFT_NAME(movingHeadRowNote(for:));
+// Convert with the next apply. An empty mapping turns it off.
+- (void)setMovingHeadMapping:(NSArray<NSNumber*>*)mapping oneRow:(BOOL)oneRow waits:(BOOL)waits
+    NS_SWIFT_NAME(setMovingHeads(mapping:oneRow:waits:));
+// What the last apply did with the moving heads; empty when it converted none.
+- (NSArray<NSString*>*)movingHeadSummary;
+- (NSArray<NSString*>*)movingHeadNotes;
 
 // Apply the current mappings to the host document's sequence. Runs
 // EffectMapper for each mapped row, registers undo on the document,
