@@ -48,6 +48,7 @@ private:
     const Head& _head;
     int _frameMS;
     std::vector<Channel> _mixed; // red, green, blue, white
+    std::optional<EffectColors> _effects; // of Moving Head effects, where the colors have no rows of their own
     std::optional<Channel> _wheel;
     std::optional<Channel> _dimmer;
     std::optional<Channel> _shutter;

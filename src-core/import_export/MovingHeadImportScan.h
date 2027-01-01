@@ -12,6 +12,7 @@
 
 // Reading the source sequence's rows, shared by the scan and the conversion.
 
+#include <array>
 #include <optional>
 #include <string>
 #include <vector>
@@ -63,9 +64,32 @@ AxisMoves ReadAxisRows(const ScanResult& scan, const Head& head, int frameMS);
 // music or a timing track.
 bool ReadPosition(Effect* effect, const Head& head, int startMS, int endMS, int frameMS, std::optional<Move>& move);
 
+// The colors Moving Head effects give a source head that mixes its color, over
+// its DMX effects or under them.
+class EffectColors {
+public:
+    EffectColors(const LayerStack& stack, const Head& head, int frameMS);
+    // Red, green and blue, 0..255. Only the first `layers` of the stack count.
+    // nullopt where a DMX effect, or nothing, sets the color there.
+    [[nodiscard]] std::optional<std::array<double, 3>> At(int ms, size_t layers) const;
+    [[nodiscard]] bool Any() const { return !_layers.empty(); }
+    int endMS = 0;
+
+private:
+    struct Span {
+        int start;
+        int end;
+        double cycles;
+        std::vector<std::array<double, 3>> colors; // empty for a DMX effect
+    };
+    std::vector<std::vector<Span>> _layers;
+    int _frameMS;
+};
+
 // How bright the head is over the effect, 0..1: one value, or SAMPLES of them.
-// nullopt when it can't be read (see ReadSignal).
-std::optional<std::vector<double>> ReadLight(const LayerStack& stack, size_t layer, Effect* effect, const Head& head, bool useShutter, int frameMS);
+// nullopt when it can't be read (see ReadSignal). colors: of the same stack.
+std::optional<std::vector<double>> ReadLight(const LayerStack& stack, size_t layer, Effect* effect, const Head& head, bool useShutter, const EffectColors& colors,
+                                             int frameMS);
 
 // The layers with effects on one node of a source row, and on all of the row;
 // what is drawn on top comes first.

@@ -100,6 +100,10 @@ HeadColor::HeadColor(const ScanResult& scan, const Head& head, bool useShutter, 
         for (int channel : head.rgbw) {
             _mixed.push_back(Read(scan, channel).value_or(Channel{}));
         }
+        if (std::none_of(_mixed.begin(), _mixed.end(), [](const Channel& c) { return c.row.has_value(); })) {
+            _effects.emplace(SourceStack(scan, head.name), head, frameMS);
+            _endMS = std::max(_endMS, _effects->endMS);
+        }
     } else {
         const int unreadable = _unreadable;
         _wheel = Read(scan, head.ChannelOf(Role::Color));
@@ -113,7 +117,9 @@ HeadColor::Shown HeadColor::At(int ms) const {
     if (_shutter && !_head.ShutterOpen(_shutter->At(ms))) {
         shown.light = 0.0;
     }
-    if (!_mixed.empty()) {
+    if (const auto c = _effects ? _effects->At(ms, std::numeric_limits<size_t>::max()) : std::nullopt; c) {
+        shown.rgb = *c;
+    } else if (!_mixed.empty()) {
         const double white = _mixed[3].At(ms);
         for (size_t c = 0; c < 3; ++c) {
             shown.rgb[c] = std::min(255.0, _mixed[c].At(ms) + white);

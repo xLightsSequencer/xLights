@@ -1104,6 +1104,85 @@ void MoveAll(renderhelp::ShowSpec& spec, int start, int end, const std::vector<s
 
 }
 
+TEST_CASE("Moving head import: one channel for red, green and blue is the dimmer", "[mhimport]") {
+    HeadSpec like;
+    like.names = "Pan,Pan Fine,Tilt,Tilt Fine,Lamp,Shutter,Color,Spare";
+    SECTION("with a shutter of its own") {}
+    SECTION("which is the shutter as well") { like.shutterChannel = 5; }
+    auto other = Spec(HeadRow("Theirs ", 2, like));
+    Replace(other.models, "DmxColorType=\"1\" DmxColorWheelChannel=\"7\" MhDimmerChannel=\"5\" DmxDimmerChannel=\"5\"",
+            "DmxColorType=\"0\" DmxRedChannel=\"5\" DmxGreenChannel=\"5\" DmxBlueChannel=\"5\"");
+    AddHeadRow(other, "Their Lamps", "Theirs ", 2, 5, "Single Color Intensity");
+    other.effects = {
+        DmxMove("Theirs 1", 0, 0, 4000, Dmx(100, 90, 0)),
+        DmxMove("Theirs 2", 0, 0, 4000, Dmx(150, 120, 0)),
+        DmxMove("Their Lamps", 0, 0, 1000, Channels(200, 60)),
+        renderhelp::Eff("Their Lamps", 0, "On", 2000, 4000, renderhelp::Pal("#FFFFFF"), "E_TEXTCTRL_Eff_On_Start=100,E_TEXTCTRL_Eff_On_End=0"),
+    };
+    auto user = Spec(HeadRow("Mine ", 2));
+    AddHeadRow(user, "My Dimmer", "Mine ", 2, 5, "Single Color Intensity");
+    Import f(other, user);
+    REQUIRE(f.scan.CanConvert());
+    REQUIRE(f.scan.sourceHeads.size() == 2);
+    CHECK(f.scan.sourceHeads[0].dimmer == 5);
+    const Conversion c = f.Run();
+    CHECK(c.lightTargets.count("My Dimmer") == 1);
+    for (int frame = 0; frame < 160; ++frame) {
+        for (size_t head = 0; head < 2; ++head) {
+            INFO("frame " << frame << " head " << head);
+            CHECK(std::abs(Import::Level(f.mine.result, frame, f.scan.heads[head], f.mine.ctx->AllModels, 5) -
+                           Import::Level(f.theirs.result, frame, f.scan.sourceHeads[head], f.theirs.ctx->AllModels, 5)) <= 1.0);
+        }
+    }
+}
+
+TEST_CASE("Moving head import: the color of Moving Head effects over a DMX effect with the light", "[mhimport]") {
+    auto other = MixingHeads("Theirs ", true);
+    auto colored = [](int fixture, const std::string& color) {
+        return "B_CHOICE_BufferStyle=Per Model Default,E_TEXTCTRL_MH" + std::to_string(fixture) + "_Settings=Pan: 20.0;Tilt: 30.0;PanOffset: 0.0;TiltOffset: 0.0;Groupings: 1.0;Cycles: 1.0;Heads: " +
+               std::to_string(fixture) + ";Color: " + color;
+    };
+    const std::string red = "0.000000&comma;1.000000&comma;1.000000";
+    const std::string blue = "0.666667&comma;1.000000&comma;1.000000";
+    for (int i = 1; i <= 2; ++i) {
+        const std::string name = "Theirs " + std::to_string(i);
+        other.effects.push_back(renderhelp::Eff(name, 0, "Moving Head", 0, 1000, renderhelp::Pal("#FFFFFF"), colored(i, red)));
+        other.effects.push_back(renderhelp::Eff(name, 0, "Moving Head", 1000, 2000, renderhelp::Pal("#FFFFFF"), colored(i, red + "&comma;" + blue)));
+        other.effects.push_back(renderhelp::Eff(name, 0, "Moving Head", 3000, 4000, renderhelp::Pal("#FFFFFF"), colored(i, blue)));
+        other.effects.push_back(DmxMove(name, 1, 0, 4000, Dmx(100, 90, 200)));
+    }
+    auto source = [](const Import& f, int frame, int channel) { return Import::Level(f.theirs.result, frame, f.scan.sourceHeads[0], f.theirs.ctx->AllModels, channel); };
+    auto level = [](const Import& f, int frame, int channel) { return Import::Level(f.mine.result, frame, f.scan.heads[0], f.mine.ctx->AllModels, channel); };
+    SECTION("heads that mix their color") {
+        Import f(other, MixingHeads("Mine ", true));
+        REQUIRE(f.scan.CanConvert());
+        REQUIRE(source(f, 20, 5) == 200.0);
+        REQUIRE(source(f, 20, 8) == 255.0);
+        f.Run();
+        for (int frame : { 5, 20, 45, 125, 150 }) {
+            for (int channel : { 8, 9, 10 }) {
+                INFO("frame " << frame << " channel " << channel);
+                // The color is kept at full and the dimmer makes up for it, so only the two together compare.
+                CHECK(std::abs(level(f, frame, channel) * level(f, frame, 5) - source(f, frame, channel) * source(f, frame, 5)) / 255.0 <= 4.0);
+            }
+        }
+        CHECK(level(f, 100, 5) == 0.0); // no color, so no light
+    }
+    SECTION("heads with a color wheel") {
+        auto user = Spec(HeadRow("Mine ", 2));
+        Replace(user.models, "DmxColorWheelChannel=\"7\"",
+                "DmxColorWheelChannel=\"7\" DmxColorWheelColor0=\"#0000FF\" DmxColorWheelDMX0=\"30\" DmxColorWheelColor1=\"#FF0000\" DmxColorWheelDMX1=\"60\"");
+        AddHeadRow(user, "My Color", "Mine ", 2, 7, "Single Color Intensity");
+        Import f(other, user);
+        REQUIRE(f.scan.CanConvert());
+        f.Run();
+        CHECK(std::abs(level(f, 20, 5) - 200.0) <= 1.0);
+        CHECK(level(f, 20, 7) == 60.0);
+        CHECK(std::abs(level(f, 140, 5) - 200.0) <= 1.0);
+        CHECK(level(f, 140, 7) == 30.0);
+    }
+}
+
 TEST_CASE("Moving head import: all heads share one row and the light rows stay on top", "[mhimport]") {
     auto other = Spec(HeadRow("Theirs ", 4));
     AddHeadRow(other, "Their Dimmer", "Theirs ", 4, 5, "Single Color White");
