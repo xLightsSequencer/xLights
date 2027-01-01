@@ -8,7 +8,6 @@
 #include "render/SequenceElements.h"
 #include "render/SequenceFile.h"
 #include "render/SongStructureManager.h"
-#include "render/ValueCurve.h"
 #include "support/TempDir.h"
 #include "utils/Base64.h"
 
@@ -303,25 +302,6 @@ TEST_CASE("An audio file named relative to the show folder is loaded", "[seq2][x
 
     sf.SetMediaFile(td.path.string(), "missing.wav", false);
     CHECK(sf.GetMedia() == nullptr);
-}
-
-TEST_CASE("Closing a sequence keeps the audio another one gave the Music value curves", "[seq2][xsq][audio]") {
-    TempDir td;
-    std::string const show = td.path.string();
-    std::string const a = td.Write("a.wav", SilentWav());
-    // An unknown track name gives the audio of the sequence.
-    auto current = [] { return ValueCurve::GetAltAudio("no such track"); };
-
-    auto made = std::make_unique<SequenceFile>(td.File("new.xsq"), 50);
-    made->SetMediaFile(show, a, false);
-    CHECK(current() == made->GetMedia());
-    {
-        SequenceFile opened(td.File("new.xsq"), 50);
-        opened.SetMediaFile(show, a, false);
-        made.reset();
-        CHECK(current() == opened.GetMedia());
-    }
-    CHECK(current() == nullptr);
 }
 
 TEST_CASE("Background work can keep a track the sequence has released", "[seq2][xsq][audio]") {

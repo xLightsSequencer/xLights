@@ -3148,7 +3148,9 @@ class SequencerViewModel {
 
     /// Forgets what was worked out from the audio file.
     /// Like the desktop, the next one starts with the unfiltered waveform.
-    private func clearAudioAnalysis() {
+    func clearAudioAnalysis() {
+        waveformReloadTask?.cancel()
+        customBandReloadTask?.cancel()
         waveformSampleCount = 0  // no waveform to read again for the filter
         waveformFilter = .raw
         onsetTimesMS = []
@@ -3183,6 +3185,7 @@ class SequencerViewModel {
         if hasAudio {
             loadWaveform(startMS: 0, endMS: sequenceDurationMS,
                          numSamples: targetWaveformSamples(pixelsPerMS: waveformPixelsPerMS))
+            syncPlaybackToWaveformFilter()  // an alternate track is still filtered
         }
         placeAudio(atMS: playPositionMS)
     }
@@ -10569,7 +10572,7 @@ class SequencerViewModel {
         guard waveformFilter == .custom else { return }
         customBandReloadTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 250_000_000)
-            guard let self, !Task.isCancelled, self.waveformFilter == .custom else { return }
+            guard let self, !Task.isCancelled, self.isSequenceLoaded, self.waveformFilter == .custom else { return }
             self.reloadWaveformCurrent()
         }
     }
@@ -10643,7 +10646,7 @@ class SequencerViewModel {
         let endMS = waveformEndMS > 0 ? waveformEndMS : sequenceDurationMS
         waveformReloadTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 120_000_000) // 120ms debounce
-            guard let self, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled, self.isSequenceLoaded else { return }
             self.loadWaveform(startMS: startMS, endMS: endMS, numSamples: target)
         }
     }

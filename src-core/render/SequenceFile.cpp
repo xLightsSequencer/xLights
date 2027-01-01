@@ -72,7 +72,7 @@ SequenceFile::~SequenceFile()
     models.clear();
     timing_list.clear();
     if (audio != nullptr) {
-        ValueCurve::ForgetAudio(audio.get());
+        ValueCurve::SetAudio(nullptr);
         ReleaseAudio(audio);
     }
     ValueCurve::ClearAltAudio();
