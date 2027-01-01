@@ -1489,6 +1489,15 @@ public:
 
     void DoBackup(bool prompt = true, bool startup = false, bool forceallfiles = false);
     void DoBackupPurge();
+
+    // File > Git - only added to the menu bar when GitUtils reports git is
+    // installed (see SetupGitMenu's own check). Operates on whatever folder
+    // GitUtils::Instance() is currently pointed at (TabSetup.cpp points it
+    // at CurrentDir on every show open).
+    void SetupGitMenu();
+    void OnGitCommit(wxCommandEvent& event);
+    void OnGitPush(wxCommandEvent& event);
+    void OnGitPull(wxCommandEvent& event);
     void SetBackupPurgeDays(int i);
     [[nodiscard]] int GetBackupPugeDays() const {
         return BackupPurgeDays;

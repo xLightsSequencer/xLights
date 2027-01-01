@@ -148,6 +148,28 @@ TEST_CASE("FixFile caches results per search directory", "[utils]") {
     CHECK(SamePath(FileUtils::FixFile(show.path.string(), "root.iseq"), show.path / "root.iseq"));
 }
 
+TEST_CASE("FixFile caches the fast-path existence check for a rooted file", "[utils]") {
+    TempDir show;
+    TempDir elsewhere;
+    const std::string absPath = elsewhere.Write("a.png", "orig");
+    FixFileScope scope(show.path.string());
+
+    // First call resolves the rooted path directly and memoizes "exists".
+    CHECK(FileUtils::FixFile(show.path.string(), absPath) == absPath);
+
+    // Remove the original and plant a same-named decoy in the show dir. If
+    // the fast path re-probed the filesystem instead of trusting the memo,
+    // this call would fall through to the filename search and return the
+    // decoy instead of the (deleted) original path.
+    fs::remove(absPath);
+    MakeFile(show.path / "a.png");
+    CHECK(FileUtils::FixFile(show.path.string(), absPath) == absPath);
+
+    // Clearing the memo lets the next call see the new filesystem state.
+    FileUtils::ClearNonExistentFiles();
+    CHECK(SamePath(FileUtils::FixFile(show.path.string(), absPath), show.path / "a.png"));
+}
+
 TEST_CASE("FixFile returns the input when nothing matches", "[utils]") {
     TempDir d;
     FixFileScope scope(d.path.string());

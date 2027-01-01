@@ -662,28 +662,31 @@ void ValueCurve::Flip()
     }
     else if (_type == "Ramp" || _type == "Saw Tooth" || _type == "Square" || _type == "Random")
     {
-        SetParameter1(GetMax() - GetParameter1());
-        SetParameter2(GetMax() - GetParameter2());
+        SetParameter1(GetMin() + GetMax() - GetParameter1());
+        SetParameter2(GetMin() + GetMax() - GetParameter2());
     }
     else if (_type == "Ramp Up/Down" || _type == "Ramp Up/Down Hold")
     {
-        SetParameter1(GetMax() - GetParameter1());
-        SetParameter2(GetMax() - GetParameter2());
-        SetParameter3(GetMax() - GetParameter3());
+        SetParameter1(GetMin() + GetMax() - GetParameter1());
+        SetParameter2(GetMin() + GetMax() - GetParameter2());
+        if (_type == "Ramp Up/Down")
+        {
+            SetParameter3(GetMin() + GetMax() - GetParameter3());
+        }
     }
     else if (_type == "Flat")
     {
-        SetParameter1(GetMax() - GetParameter1());
+        SetParameter1(GetMin() + GetMax() - GetParameter1());
     }
     else if (_type == "Parabolic Down")
     {
         SetType("Parabolic Up");
-        SetParameter2(GetMax() - GetParameter2());
+        SetParameter2(GetMin() + GetMax() - GetParameter2());
     }
     else if (_type == "Parabolic Up")
     {
         SetType("Parabolic Down");
-        SetParameter2(GetMax() - GetParameter2());
+        SetParameter2(GetMin() + GetMax() - GetParameter2());
     }
     else if (_type == "Exponential Up")
     {

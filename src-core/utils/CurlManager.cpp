@@ -15,6 +15,7 @@
 
 #include "xLightsVersion.h"
 #include "string_utils.h"
+#include "LogFormat.h"
 
 static std::string resolveContentType(const std::string& type)
 {
@@ -29,6 +30,23 @@ static std::string resolveContentType(const std::string& type)
     if (type == "TEXT")
         return "text/plain";
     return "application/x-www-form-urlencoded";
+}
+
+// A program that builds only this file has no LogFormat.h formatter in its log. The query is
+// hidden for a quiet request, as only the caller knows that there is a password in it.
+static std::string urlForLog(const std::string& url, bool quiet = false)
+{
+    const size_t query = quiet ? url.find('?') : std::string::npos;
+    if (query == std::string::npos) {
+        return HidePasswords(url);
+    }
+    // An @ behind the ? can mean that the ? is part of a password
+    const bool at = url.find('@', query) != std::string::npos;
+    std::string res = HidePasswords(url.substr(0, query) + (at ? "@" : ""));
+    if (at) {
+        res.pop_back();
+    }
+    return res + "?***";
 }
 
 
@@ -276,7 +294,7 @@ void CurlManager::add(const std::string& furl, const std::string& method, const 
                       std::function<void(int rc, const std::string& resp)>&& callback,
                       bool ownConnection) {
     auto logger_curl = spdlog::get("curl");
-    logger_curl->info("Adding CURL - URL: {}    Method: {}", furl.c_str(), method.c_str());
+    logger_curl->info("Adding CURL - URL: {}    Method: {}", urlForLog(furl), method.c_str());
     
     CURL* curl = createCurl(furl);
     if (ownConnection) {
@@ -318,7 +336,7 @@ void CurlManager::add(const std::string& furl, const std::string& method, const 
         curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &rc);
 
         auto logger_curl = spdlog::get("curl");
-        logger_curl->info("    CURL Callback - URL: {}    Response Code: {}", furl.c_str(), rc);
+        logger_curl->info("    CURL Callback - URL: {}    Response Code: {}", urlForLog(furl), rc);
 
         char* urlp = nullptr;
         curl_easy_getinfo(c, CURLINFO_EFFECTIVE_URL, &urlp);
@@ -344,9 +362,9 @@ std::string CurlManager::doRequest(const std::string& furl, const SyncRequestOpt
 {
     auto logger_curl = spdlog::get("curl");
     if (options.quiet) {
-        logger_curl->debug("Adding Synchronous CURL - URL: {}    Method: {}", furl.c_str(), options.method.c_str());
+        logger_curl->debug("Adding Synchronous CURL - URL: {}    Method: {}", urlForLog(furl, true), options.method.c_str());
     } else {
-        logger_curl->info("Adding Synchronous CURL - URL: {}    Method: {}", furl.c_str(), options.method.c_str());
+        logger_curl->info("Adding Synchronous CURL - URL: {}    Method: {}", urlForLog(furl), options.method.c_str());
     }
 
     if (options.error != nullptr) {
@@ -428,7 +446,7 @@ std::string CurlManager::doRequest(const std::string& furl, const SyncRequestOpt
         resp.assign(reinterpret_cast<char*>(data->resp.data()), data->resp.size());
     } else {
         const char* err = curl_easy_strerror(res);
-        logger_curl->error("Curl request failed: {} {}    URL: {}", static_cast<int>(res), (err ? err : ""), furl.c_str());
+        logger_curl->error("Curl request failed: {} {}    URL: {}", static_cast<int>(res), (err ? err : ""), urlForLog(furl, options.quiet));
         if (options.error != nullptr) {
             if (data != nullptr && data->errorResp[0] != '\0') {
                 *options.error = data->errorResp;
@@ -570,13 +588,13 @@ bool CurlManager::doGetFile(const std::string& url,
 
     CURLcode r = curl_easy_perform(curl);
     if (r != CURLE_OK) {
-        logger_curl->error("Failure to access {} -> {}: {}.", url, filename, curl_easy_strerror(r));
+        logger_curl->error("Failure to access {} -> {}: {}.", urlForLog(url), filename, curl_easy_strerror(r));
         res = false;
     } else {
         long response_code = 0;
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &response_code);
         if (response_code >= 400) {
-            logger_curl->error("Error getting file {} -> {}: {}.", url, filename, response_code);
+            logger_curl->error("Error getting file {} -> {}: {}.", urlForLog(url), filename, response_code);
             res = false;
         }
     }
@@ -718,7 +736,7 @@ bool CurlManager::doUploadFile(const std::string& url,
                                const std::string& password)
 {
     auto logger_curl = spdlog::get("curl");
-    logger_curl->info("URL: {}", url);
+    logger_curl->info("URL: {}", urlForLog(url));
 
     std::string escapedFilename;
     for (char ch : filename) {
@@ -857,7 +875,7 @@ std::string CurlManager::doGet(const std::string& furl, int& rc) {
     auto logger_curl = spdlog::get("curl");
     CURL* curl = createCurl(furl);
 
-    logger_curl->info("Adding Synchronous CURL - URL: {}    Method: GET", furl.c_str());
+    logger_curl->info("Adding Synchronous CURL - URL: {}    Method: GET", urlForLog(furl));
     
     bool done = false;
     addCURL(furl, curl, [&done](CURL* c) { done = true; }, false);
@@ -876,7 +894,7 @@ std::string CurlManager::doGet(const std::string& furl, int& rc) {
     } else {
         resp = data->errorResp;
     }
-    logger_curl->info("    CURL Synchronous Response - URL: {}    Response Code: {}     Size: {}", furl.c_str(), rc, rc ? data->resp.size() : 0);
+    logger_curl->info("    CURL Synchronous Response - URL: {}    Response Code: {}     Size: {}", urlForLog(furl), rc, rc ? data->resp.size() : 0);
     delete data;
     curl_easy_cleanup(curl);
 
@@ -908,7 +926,7 @@ static int seek_callback(void *userp, curl_off_t offset, int origin) {
 }
 std::string CurlManager::doPost(const std::string& furl, const std::string& contentType, const std::vector<uint8_t>& data, int& rc) {
     auto logger_curl = spdlog::get("curl");
-    logger_curl->info("Adding Synchronous CURL - URL: {}    Method: POST", furl.c_str());
+    logger_curl->info("Adding Synchronous CURL - URL: {}    Method: POST", urlForLog(furl));
 
     CURL* curl = createCurl(furl);
 
@@ -949,7 +967,7 @@ std::string CurlManager::doPost(const std::string& furl, const std::string& cont
     } else {
         resp = cdata->errorResp;
     }
-    logger_curl->info("    CURL Synchronous Response - URL: {}    Response Code: {}     Size: {}", furl.c_str(), rc, rc ? cdata->resp.size() : 0);
+    logger_curl->info("    CURL Synchronous Response - URL: {}    Response Code: {}     Size: {}", urlForLog(furl), rc, rc ? cdata->resp.size() : 0);
     delete cdata;
     curl_slist_free_all(head);
     curl_easy_cleanup(curl);
@@ -964,7 +982,7 @@ std::string CurlManager::doPost(const std::string& furl, const std::string& cont
 
 std::string CurlManager::doPut(const std::string& furl, const std::string& contentType, const std::vector<uint8_t>& data, int& rc) {
     auto logger_curl = spdlog::get("curl");
-    logger_curl->info("Adding Synchronous CURL - URL: {}    Method: PUT", furl.c_str());
+    logger_curl->info("Adding Synchronous CURL - URL: {}    Method: PUT", urlForLog(furl));
     CURL* curl = createCurl(furl);
 
     struct curl_slist* head = nullptr;
@@ -1003,7 +1021,7 @@ std::string CurlManager::doPut(const std::string& furl, const std::string& conte
     } else {
         resp = cdata->errorResp;
     }
-    logger_curl->info("    CURL Synchronous Response - URL: {}    Response Code: {}     Size: {}", furl.c_str(), rc, rc ? cdata->resp.size() : 0);
+    logger_curl->info("    CURL Synchronous Response - URL: {}    Response Code: {}     Size: {}", urlForLog(furl), rc, rc ? cdata->resp.size() : 0);
     delete cdata;
     curl_slist_free_all(head);
     curl_easy_cleanup(curl);
