@@ -301,13 +301,13 @@ extension SequencerViewModel {
                 refreshCollabLayoutMarks()
                 // The controller cleared its history; keep the undo
                 // stack the buttons read in step.
-                undoManager.removeAllActions()
+                undoActivity.removeAllActions()
                 collab.endNotice = nil
                 refreshCollabPresence()
                 refreshCollabOverlay()
             }
             if collab.state == .ended && before != .ended {
-                undoManager.removeAllActions()
+                undoActivity.removeAllActions()
                 collab.endedAsClient = collab.role == .client || collab.clientDocument
                 let text = s.endText
                 collab.endNotice = text.isEmpty ? "The collaboration session ended." : text

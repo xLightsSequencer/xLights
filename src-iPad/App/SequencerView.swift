@@ -457,7 +457,8 @@ struct SequencerView: View {
 
     /// What the toolbar leaves out when the window is too narrow for
     /// everything, least used first. Each case adds to the one before it;
-    /// what is left out is in the More menu.
+    /// what is left out is in the More menu, but for the position slider: the
+    /// timeline seeks too.
     private enum ToolbarSize: CaseIterable, Comparable {
         case full
         /// Settings, 10 second jumps, replay; the volume slider opens from
@@ -633,12 +634,13 @@ struct SequencerView: View {
                 viewModel.showingRenderProgress = true
             }
 
-            if viewModel.collab.isVisible, size < .minimal {
-                Divider().frame(height: 24)
-                collaborateButton
-                if viewModel.collab.role != .none && viewModel.collab.state != .idle {
-                    CollabStatusChip()
-                }
+            // The session's status is always in sight. When it is narrow it
+            // drops its text and replaces the button: a tap on it opens the
+            // same window.
+            if viewModel.collab.isVisible {
+                if size < .minimal || hasCollabStatus { Divider().frame(height: 24) }
+                if size < (hasCollabStatus ? .noPositionSlider : .minimal) { collaborateButton }
+                if hasCollabStatus { CollabStatusChip(short: size >= .noPositionSlider) }
             }
 
             Spacer()
@@ -704,6 +706,10 @@ struct SequencerView: View {
             }
         }
         .labelStyle(.iconOnly)
+    }
+
+    private var hasCollabStatus: Bool {
+        viewModel.collab.isVisible && viewModel.collab.role != .none && viewModel.collab.state != .idle
     }
 
     /// Everything that `toolbarRow` leaves out at this size.

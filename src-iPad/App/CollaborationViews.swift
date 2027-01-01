@@ -547,6 +547,8 @@ private struct CollabClientSessionView: View {
 /// Toolbar status: connection state and how many others are here.
 struct CollabStatusChip: View {
     @Environment(SequencerViewModel.self) var viewModel
+    /// Only the coloured dot, the eye of a viewer and the number of people.
+    var short = false
 
     var body: some View {
         let c = viewModel.collab
@@ -558,16 +560,26 @@ struct CollabStatusChip: View {
                 Circle()
                     .fill(c.state == .active ? Color.green : (c.state == .ended ? Color.red : Color.orange))
                     .frame(width: 8, height: 8)
+                    .accessibilityLabel(c.statusText)
+                    .accessibilityHidden(!short)
                 if c.state == .active && !c.canEdit {
-                    Label(XLCollabSession.labelViewOnly, systemImage: "eye")
-                        .font(.caption.weight(.semibold))
-                        .labelStyle(.titleAndIcon)
+                    if short {
+                        Image(systemName: "eye")
+                            .font(.caption.weight(.semibold))
+                            .accessibilityLabel(XLCollabSession.labelViewOnly)
+                    } else {
+                        Label(XLCollabSession.labelViewOnly, systemImage: "eye")
+                            .font(.caption.weight(.semibold))
+                            .labelStyle(.titleAndIcon)
+                    }
                 }
-                Text(c.statusText)
-                    .font(.caption)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: 220, alignment: .leading)
+                if !short {
+                    Text(c.statusText)
+                        .font(.caption)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: 220, alignment: .leading)
+                }
                 if c.otherCount > 0 {
                     Label("\(c.otherCount)", systemImage: "person.2.fill")
                         .font(.caption)
@@ -579,6 +591,8 @@ struct CollabStatusChip: View {
             .background(Capsule().fill(Color.secondary.opacity(0.18)))
         }
         .buttonStyle(.plain)
+        // The narrow toolbar has no room for it at the largest text sizes.
+        .dynamicTypeSize(...(short ? .accessibility1 : .accessibility5))
         .help("Collaboration session")
     }
 }
