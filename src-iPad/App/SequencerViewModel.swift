@@ -2115,7 +2115,6 @@ class SequencerViewModel {
                     }
                     return
                 }
-                self.isExtractingPackage = false
                 self.isRenderDone = false
                 self.dropPendingFseq(Self.fseqClosedMessage)
                 self.resetRenderInterruption()
@@ -2171,6 +2170,9 @@ class SequencerViewModel {
                 // making the user re-tap from Files.
                 self.startAutosaveTimer()
                 self.checkMissingModelsAfterOpen()
+                // Last: this starts a show folder load that was waiting, which
+                // changes the folders read above.
+                self.isExtractingPackage = false
             }
         }
     }
@@ -2541,7 +2543,7 @@ class SequencerViewModel {
     /// Opening a package would drop these: it loads its own show folder
     /// over the user's.
     var hasUnsavedLayoutOfOwnShow: Bool {
-        isShowFolderLoaded && !document.isPackagedSequence() && !collab.restoreShowFolderOnClose
+        isShowFolderLoaded && !showFolderIsPackage && !collab.restoreShowFolderOnClose
             && document.hasUnsavedLayoutChanges()
     }
 
@@ -2912,6 +2914,10 @@ class SequencerViewModel {
     func restoreShowFolderBackup(run: ShowFolderBackup.BackupRun, files: [String]) async -> [String] {
         guard isShowFolderLoaded, let show = showFolderPath, !show.isEmpty else {
             return ["No show folder is loaded."]
+        }
+        guard !showFolderIsPackage else {
+            // Closing the package deletes the folder this would restore into.
+            return ["Close the open package first, then restore the backup."]
         }
         guard !files.isEmpty else { return [] }
         _ = XLSequenceDocument.obtainAccess(toPath: show, enforceWritable: true)
