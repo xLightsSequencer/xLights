@@ -19,6 +19,7 @@
 #include <wx/scrolwin.h>
 #include <wx/wrapsizer.h>
 #include <wx/txtstrm.h>
+#include <wx/infobar.h>
 #include <wx/progdlg.h>
 #include <wx/dcbuffer.h>
 #include <wx/msgdlg.h>
@@ -29,6 +30,7 @@
 #include <wx/filename.h>
 
 #include "xLightsImportChannelMapDialog.h"
+#include "MovingHeadImportDialog.h"
 #include "import_export/AutoMapper.h"
 #include "import_export/MapHintsIO.h"
 #include "render/SequenceElements.h"
@@ -177,9 +179,7 @@ public:
         // Nothing to color until the row has a Map To (col 2) mapping - don't
         // let a swatch/color be assigned to an unmapped row.
         if (!_hasColor) {
-            wxVariant mapped;
-            model->GetValue(mapped, item, 2);
-            if (mapped.GetString().empty()) {
+            if (static_cast<xLightsImportTreeModel*>(model)->GetMapping(item).empty()) {
                 return false;
             }
         }
@@ -262,7 +262,10 @@ bool xLightsImportTreeModel::GetAttr(const wxDataViewItem &item, unsigned int co
         set = true;
     }
 
-    if (col == 2 && node->_mapping.empty() && node->GetParent() == nullptr && node->HasMapping()) {
+    if (col == 2 && IsConverted(node)) {
+        attr.SetColour(ReadableGrey());
+        set = true;
+    } else if (col == 2 && node->_mapping.empty() && node->GetParent() == nullptr && node->HasMapping()) {
         bool expanded = _ctrl && _ctrl->IsExpanded(wxDataViewItem(const_cast<xLightsImportModelNode*>(node)));
         if (!expanded) {
             attr.SetColour(ReadableGrey());
@@ -441,6 +444,45 @@ void xLightsImportTreeModel::Delete(const wxDataViewItem &item)
     ItemDeleted(parent, item);
 }
 
+void xLightsImportTreeModel::SetMovingHeads(std::shared_ptr<const MovingHeadImport::Conversion> conversion, xLightsShowContext* context)
+{
+    _movingHeads = std::move(conversion);
+    _context = context;
+    for (unsigned int i = 0; i < GetChildCount(); ++i) {
+        ItemChanged(GetNthItem(i));
+    }
+}
+
+bool xLightsImportTreeModel::CanMap(const wxDataViewItem& item, const std::string& source) const
+{
+    auto* node = (xLightsImportModelNode*)item.GetID();
+    if (_movingHeads == nullptr || node == nullptr) {
+        return true;
+    }
+    const bool wholeRow = node->GetParent() == nullptr;
+    while (node->GetParent() != nullptr) {
+        node = node->GetParent();
+    }
+    return MovingHeadImport::CanMap(*_movingHeads, source, node->_model, wholeRow, *_context);
+}
+
+bool xLightsImportTreeModel::IsConverted(xLightsImportModelNode* node) const
+{
+    if (_movingHeads == nullptr || node->GetParent() != nullptr || !MovingHeadImport::NeedsNoMapping(*_movingHeads, node->_mapping, node->_model, *_context)) {
+        return false;
+    }
+    // Something mapped further down may still be imported.
+    std::function<bool(xLightsImportModelNode*)> leftOut = [&](xLightsImportModelNode* parent) {
+        for (auto& child : parent->GetChildren()) {
+            if ((!child->_mapping.empty() && !MovingHeadImport::IsCovered(*_movingHeads, child->_mapping, node->_model, *_context)) || !leftOut(child)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    return leftOut(node);
+}
+
 void xLightsImportTreeModel::GetValue(wxVariant &variant,
     const wxDataViewItem &item, unsigned int col) const
 {
@@ -469,7 +511,9 @@ void xLightsImportTreeModel::GetValue(wxVariant &variant,
             variant = wxVariant(node->_effectCount > 0 ? wxString::Format("%d", node->_effectCount) : "");
             break;
         case 2:
-            if (node->_mapping.empty() && node->GetParent() == nullptr && node->HasMapping()) {
+            if (IsConverted(node)) {
+                variant = wxVariant(_("Converted - Do Not Map"));
+            } else if (node->_mapping.empty() && node->GetParent() == nullptr && node->HasMapping()) {
                 bool expanded = _ctrl && _ctrl->IsExpanded(item);
                 variant = wxVariant(expanded ? wxString("") : wxString("(submodel mapping)"));
             } else {
@@ -869,6 +913,8 @@ xLightsImportChannelMapDialog::xLightsImportChannelMapDialog(xLightsFrame* paren
     Panel2->SetMinSize(FromDIP(wxSize(300, -1)));
 
     const int gap = FromDIP(8);
+    _movingHeadsBar = new wxInfoBar(this);
+    OldSizer->Add(_movingHeadsBar, 0, wxEXPAND);
     auto* buttons = new wxBoxSizer(wxHORIZONTAL);
     auto addButton = [this, buttons, gap](const wxString& label, const wxString& tip, void (xLightsImportChannelMapDialog::*handler)(wxCommandEvent&)) {
         auto* button = new wxButton(this, wxID_ANY, label);
@@ -879,6 +925,8 @@ xLightsImportChannelMapDialog::xLightsImportChannelMapDialog(xLightsFrame* paren
     };
     Button_AutoMap = addButton(_("Auto Map"), _("Map models to sources with the same name or a matching alias."), &xLightsImportChannelMapDialog::OnButton_AutoMapClick);
     Button_AIMap = addButton(_("AI Map"), _("Let the AI service suggest mappings."), &xLightsImportChannelMapDialog::OnButton_AIMapClick);
+    Button_MovingHeads = addButton(_("Moving Heads..."), _("Convert the DMX moves of the other sequence's moving heads to Moving Head effects for yours."), &xLightsImportChannelMapDialog::OnButton_MovingHeadsClick);
+    Button_MovingHeads->Hide();
     addButton(_("Load Map..."), _("Load the mapping from a file."), &xLightsImportChannelMapDialog::LoadMapping);
     addButton(_("Save Map..."), _("Save the mapping in a file for future imports."), &xLightsImportChannelMapDialog::SaveMapping);
     Button_UpdateAliases = addButton(_("Update Aliases"), _("Add the mapped source names to your models as aliases, so Auto Map finds them next time."), &xLightsImportChannelMapDialog::OnButton_UpdateAliasesClick);
@@ -1872,6 +1920,15 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
         if (mapToW > FromDIP(60))
             TreeListCtrl_Mapping->GetColumn(2)->SetWidth(mapToW);
     };
+    // Long model names would leave "Map To" too narrow to read.
+    auto limitModelCol = [this, fixedColumnsWidth]() {
+        if (TreeListCtrl_Mapping == nullptr || TreeListCtrl_Mapping->GetColumnCount() < 4) return;
+        const int missing = FromDIP(250) - (TreeListCtrl_Mapping->GetClientSize().GetWidth() - fixedColumnsWidth() - 4);
+        if (missing > 0) {
+            wxDataViewColumn* model = TreeListCtrl_Mapping->GetColumn(0);
+            model->SetWidth(std::max(FromDIP(150), model->GetWidth() - missing));
+        }
+    };
     TreeListCtrl_Mapping->Bind(wxEVT_SIZE, [stretchMapToCol](wxSizeEvent& evt) {
         evt.Skip();
         stretchMapToCol();
@@ -1889,7 +1946,7 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
     // widths and panel sizes reflect the actual rendered dimensions.
     // Goal: give Map To and the Available name column equal visible width —
     // Map To values are model names sourced from that column.
-    CallAfter([this, stretchMapToCol, fixedColumnsWidth]() {
+    CallAfter([this, stretchMapToCol, limitModelCol, fixedColumnsWidth]() {
         if (SplitterWindow1 == nullptr || ListCtrl_Available == nullptr ||
             TreeListCtrl_Mapping == nullptr) return;
         int totalW = SplitterWindow1->GetClientSize().GetWidth();
@@ -1917,6 +1974,7 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
         SplitterWindow1->SetSashPosition(mappingFixed + sharedW);
         if (_comparePanel != nullptr)
             FitComparePane();
+        limitModelCol();
         stretchMapToCol();
     });
     stretchMapToCol();
@@ -2419,13 +2477,15 @@ void xLightsImportChannelMapDialog::OnItemActivated(wxDataViewEvent& event)
         return;
     }
     if (event.GetItem().IsOk()) {
-        wxVariant vvalue;
-        event.GetModel()->GetValue(vvalue, event.GetItem(), 2);
-        std::string mapped = vvalue.GetString().ToStdString();
+        std::string mapped = _dataModel->GetMapping(event.GetItem()).ToStdString();
         TreeListCtrl_Mapping->UnselectAll();
         TreeListCtrl_Mapping->Select(event.GetItem());
         if (mapped == "" && ListCtrl_Available->GetSelectedItemCount() > 0) {
             int itemIndex = ListCtrl_Available->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+            if (!_dataModel->CanMap(event.GetItem(), ListCtrl_Available->GetItemText(itemIndex, 1).ToStdString())) {
+                SayConverted();
+                return;
+            }
             Map(event.GetItem(), ListCtrl_Available->GetItemText(itemIndex, 1).ToStdString(), findModelType(ListCtrl_Available->GetItemText(itemIndex, 1)));
         } else {
             Unmap(event.GetItem());
@@ -2434,8 +2494,18 @@ void xLightsImportChannelMapDialog::OnItemActivated(wxDataViewEvent& event)
     }
 }
 
+void xLightsImportChannelMapDialog::SayConverted()
+{
+    wxMessageBox(_("The moving head conversion already takes care of this, so there is nothing to map here.\n\n"
+                   "To map a head yourself, click Moving Heads... and choose (none) for it."),
+                 _("Import Effects"), wxOK | wxICON_INFORMATION, this);
+}
+
 void xLightsImportChannelMapDialog::Map(const wxDataViewItem& item, const wxString& mapping, const wxString& mappingModelType)
 {
+    if (!_dataModel->CanMap(item, mapping.ToStdString())) {
+        return;
+    }
     _dirty = true;
     TreeListCtrl_Mapping->GetModel()->SetValue(wxVariant(mapping), item, 2);
     TreeListCtrl_Mapping->GetModel()->SetValue(wxVariant(mappingModelType), item, 3);
@@ -3329,6 +3399,88 @@ wxDataViewItem xLightsImportChannelMapDialog::GetPriorTreeItem(const wxDataViewI
     return wxDataViewItem(nullptr);
 }
 
+void xLightsImportChannelMapDialog::OfferMovingHeads(SequenceElements& source)
+{
+    if (_xsqPkg == nullptr) {
+        return;
+    }
+    _movingHeads = MovingHeadImport::Scan(source, *_xsqPkg, *xlights);
+    if (!_movingHeads.CanConvert() && !_movingHeads.needsLayout) {
+        return;
+    }
+    Button_MovingHeads->Show();
+    _movingHeadsBar->AddButton(Button_MovingHeads->GetId(), _("Change..."));
+    _movingHeadsBar->Bind(wxEVT_BUTTON, &xLightsImportChannelMapDialog::OnButton_MovingHeadsClick, this, Button_MovingHeads->GetId());
+    Layout();
+    if (!_movingHeads.CanConvert()) {
+        return;
+    }
+    // This window isn't open yet, so it can't be the parent.
+    wxMessageDialog ask(xlights, _("Convert the DMX moves to Moving Head effects?"), _("Import Effects"), wxYES_NO | wxICON_QUESTION);
+    ask.SetExtendedMessage(wxString::Format(_("Your heads will aim the same way as in the sequence. You don't need to adjust any moves or channels.\n\n"
+                                              "DMX moving heads in the sequence: %d\nMoving heads in your layout: %d\n\n"
+                                              "Heads that already use only Moving Head effects aren't converted. Map those in the next window, with everything else.\n\n"
+                                              "If you skip this, the Moving Heads button in the next window does the same."),
+                                            (int)_movingHeads.sourceHeads.size(), (int)_movingHeads.heads.size()));
+    ask.SetYesNoLabels(_("Convert..."), _("Skip"));
+    if (ask.ShowModal() == wxID_YES) {
+        SetUpMovingHeads(xlights);
+    }
+}
+
+void xLightsImportChannelMapDialog::ShowMovingHeadsBar()
+{
+    const int heads = (int)std::count_if(_movingHeadMapping.begin(), _movingHeadMapping.end(), [](int source) { return source >= 0; });
+    _movingHeadsBar->ShowMessage(wxString::Format(_("The moves will be converted for %d of your heads when you import."), heads), wxICON_INFORMATION);
+}
+
+bool xLightsImportChannelMapDialog::ChooseMovingHeadsLayout()
+{
+    wxMessageDialog ask(this, _("The layout of this sequence is missing."), _("Convert Moving Heads"), wxOK | wxCANCEL | wxICON_INFORMATION);
+    ask.SetExtendedMessage(_("The sequence uses DMX effects. To convert moving head moves, xLights needs the layout they were made for: its xlights_rgbeffects.xml file.\n\n"
+                             "If you took the sequence out of a package, import the package instead."));
+    ask.SetOKCancelLabels(_("Choose File..."), _("Cancel"));
+    if (ask.ShowModal() != wxID_OK) {
+        return false;
+    }
+    wxFileDialog choose(this, _("Choose the layout of the other sequence"), wxEmptyString, "xlights_rgbeffects.xml", _("xLights layout (*.xml)|*.xml"), wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+    if (choose.ShowModal() != wxID_OK) {
+        return false;
+    }
+    MovingHeadImport::ScanResult scan = MovingHeadImport::ScanWithLayoutFile(*_movingHeads.source, choose.GetPath().ToStdString(wxConvUTF8), *xlights);
+    if (!scan.CanConvert()) {
+        wxMessageBox(wxString::FromUTF8(scan.problem), _("Convert Moving Heads"), wxOK | wxICON_INFORMATION, this);
+        return false;
+    }
+    _movingHeads = std::move(scan);
+    return true;
+}
+
+void xLightsImportChannelMapDialog::OnButton_MovingHeadsClick(wxCommandEvent& event)
+{
+    if (_movingHeads.needsLayout && !ChooseMovingHeadsLayout()) {
+        return;
+    }
+    if (!_movingHeads.CanConvert()) {
+        wxMessageBox(wxString::FromUTF8(_movingHeads.problem), _("Convert Moving Heads"), wxOK | wxICON_INFORMATION, this);
+        return;
+    }
+    SetUpMovingHeads(this);
+}
+
+void xLightsImportChannelMapDialog::SetUpMovingHeads(wxWindow* parent)
+{
+    MovingHeadImportDialog dialog(parent, _movingHeads, _movingHeadMapping.empty() ? _movingHeads.suggested : _movingHeadMapping, _movingHeadOptions);
+    if (dialog.ShowModal() == wxID_OK) {
+        _movingHeadMapping = dialog.GetMapping();
+        _movingHeadOptions = dialog.GetOptions();
+        wxBusyCursor busy;
+        _movingHeadConversion = std::make_shared<MovingHeadImport::Conversion>(MovingHeadImport::Convert(_movingHeads, _movingHeadMapping, _movingHeadOptions));
+        _dataModel->SetMovingHeads(_movingHeadConversion, xlights);
+        ShowMovingHeadsBar();
+    }
+}
+
 void xLightsImportChannelMapDialog::OnButton_OkClick(wxCommandEvent& event)
 {
     if (_dirty) {
@@ -4064,6 +4216,9 @@ void xLightsImportChannelMapDialog::OnDragPossible(wxDataViewEvent& event) {
 #ifdef __WXOSX__
         if (event.GetProposedDropIndex() != -1) return;
 #endif
+        if (!_dataModel->CanMap(event.GetItem(), "")) {
+            return;
+        }
         event.Allow();
         event.SetDropEffect(wxDragCopy);
     }
@@ -4103,9 +4258,7 @@ void xLightsImportChannelMapDialog::OnBeginDrag(wxDataViewEvent& event)
 
     if (event.GetItem().IsOk()) {
         _dragItem = event.GetItem();
-        wxVariant vvalue;
-        event.GetModel()->GetValue(vvalue, event.GetItem(), 2);
-        std::string mapped = vvalue.GetString().ToStdString();
+        std::string mapped = _dataModel->GetMapping(event.GetItem()).ToStdString();
 
         if (mapped != "") {
             wxString drag = "Map," + mapped;
@@ -4224,7 +4377,9 @@ void xLightsImportChannelMapDialog::OnDrop(wxCommandEvent& event)
             wxDataViewColumn* col;
             TreeListCtrl_Mapping->HitTest(wxPoint(x, y), item, col);
 
-            if (item.IsOk() && parms.size() == 2) {
+            if (item.IsOk() && parms.size() == 2 && !_dataModel->CanMap(item, parms[1].ToStdString())) {
+                CallAfter(&xLightsImportChannelMapDialog::SayConverted);
+            } else if (item.IsOk() && parms.size() == 2) {
                 // if source was the tree then unmap the source
                 if (_dragItem.IsOk()) {
                     Unmap(_dragItem);
@@ -4446,13 +4601,24 @@ void xLightsImportChannelMapDialog::ApplyMappingItem(wxString const& mapping, wx
 }
 
 bool xLightsImportChannelMapDialog::PromptAndApplyMapping(
-    const wxDataViewItemArray& targets,
+    const wxDataViewItemArray& items,
     const std::string& availName,
     const std::string& modelType,
     wxDataViewItem& lastApplied,
     bool* wasAddedAsStack)
 {
-    if (targets.empty()) return false;
+    if (items.empty()) return false;
+
+    wxDataViewItemArray targets;
+    for (const auto& item : items) {
+        if (_dataModel->CanMap(item, availName)) {
+            targets.Add(item);
+        }
+    }
+    if (targets.empty()) {
+        SayConverted();
+        return false;
+    }
 
     bool anyAlreadyMapped = false;
     for (const auto& tgt : targets) {
@@ -5121,7 +5287,7 @@ void xLightsImportChannelMapDialog::DoAIAutoMap(bool select) {
     TreeListCtrl_Mapping->GetSelections(targetSelectedItems);
     for (unsigned int i = 0; i < _dataModel->GetChildCount(); ++i) {
         auto model = _dataModel->GetNthChild(i);
-        if (model != nullptr) {
+        if (model != nullptr && !MovingHeadImport::NeedsNoMapping(*_movingHeadConversion, "", model->_model, *xlights)) {
             if (selectMapTarget) {
                 auto index = (wxDataViewItem)model;
                 for (const wxDataViewItem& selectedItem : targetSelectedItems) {
@@ -5226,9 +5392,12 @@ void xLightsImportChannelMapDialog::DoAutoMap(
         }
     }
 
+    const AutoMapper::AllowFn allow = [this](const std::string& model, const std::string& source, bool wholeRow) {
+        return MovingHeadImport::CanAutoMap(*_movingHeadConversion, source, model, wholeRow, *xlights);
+    };
     AutoMapper::Run(roots, available, *xlights,
                     lambda_model, lambda_strand, lambda_node,
-                    extra1, extra2, mg, select, selectedTargets);
+                    extra1, extra2, mg, select, selectedTargets, allow);
 }
 
 void xLightsImportChannelMapDialog::DoSubModelFallback(bool select)
@@ -5250,7 +5419,10 @@ void xLightsImportChannelMapDialog::DoSubModelFallback(bool select)
         }
     }
 
-    AutoMapper::RunSubModelFallback(roots, available, *xlights, select, selectedTargets);
+    const AutoMapper::AllowFn allow = [this](const std::string& model, const std::string& source, bool wholeRow) {
+        return MovingHeadImport::CanAutoMap(*_movingHeadConversion, source, model, wholeRow, *xlights);
+    };
+    AutoMapper::RunSubModelFallback(roots, available, *xlights, select, selectedTargets, allow);
 }
 
 void xLightsImportChannelMapDialog::NotifyMappingItemsChanged()

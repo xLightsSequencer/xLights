@@ -9,6 +9,7 @@
 #include "import_export/AutoMapper.h"
 #include "import_export/BasicImportMappingNode.h"
 #include "import_export/EffectMapper.h"
+#include "import_export/MovingHeadImport.h"
 #include "import_export/XsqImport.h"
 #include "import_export/HLSFile.h"
 #include "import_export/LOREdit.h"
@@ -102,6 +103,7 @@ static iPadRenderContext* RawRenderContext(XLSequenceDocument* doc) {
     BOOL _isGroup;
     BOOL _isSubmodel;
     NSInteger _effectCount;
+    BOOL _isConverted;
     NSArray<XLImportMappingRow*>* _children;
 }
 - (intptr_t)nodeID { return _nodeID; }
@@ -114,8 +116,44 @@ static iPadRenderContext* RawRenderContext(XLSequenceDocument* doc) {
 - (BOOL)isGroup { return _isGroup; }
 - (BOOL)isSubmodel { return _isSubmodel; }
 - (NSInteger)effectCount { return _effectCount; }
+- (BOOL)isConverted { return _isConverted; }
 - (NSArray<XLImportMappingRow*>*)children { return _children; }
 @end
+
+@implementation XLMovingHeadScan {
+@public
+    BOOL _canConvert;
+    BOOL _needsLayout;
+    NSString* _problem;
+    NSArray<NSString*>* _sourceHeads;
+    NSArray<NSString*>* _heads;
+    NSArray<NSNumber*>* _suggested;
+    NSArray<NSString*>* _notes;
+}
+- (BOOL)canConvert { return _canConvert; }
+- (BOOL)needsLayout { return _needsLayout; }
+- (NSString*)problem { return _problem; }
+- (NSArray<NSString*>*)sourceHeads { return _sourceHeads; }
+- (NSArray<NSString*>*)heads { return _heads; }
+- (NSArray<NSNumber*>*)suggested { return _suggested; }
+- (NSArray<NSString*>*)notes { return _notes; }
+@end
+
+static NSArray<NSString*>* ToStrings(const std::vector<std::string>& lines) {
+    NSMutableArray<NSString*>* out = [NSMutableArray arrayWithCapacity:lines.size()];
+    for (const std::string& line : lines) {
+        [out addObject:[NSString stringWithUTF8String:line.c_str()] ?: @""];
+    }
+    return out;
+}
+
+static NSArray<NSNumber*>* ToNumbers(const std::vector<int>& values) {
+    NSMutableArray<NSNumber*>* out = [NSMutableArray arrayWithCapacity:values.size()];
+    for (int value : values) {
+        [out addObject:@(value)];
+    }
+    return out;
+}
 
 @implementation XLImportSession {
     // Unsafe-unretained: the import sheet that owns this session is
@@ -210,6 +248,14 @@ static iPadRenderContext* RawRenderContext(XLSequenceDocument* doc) {
     bool _vix2Mode;
     std::unique_ptr<Vixen2File> _vix2;
 
+    // Its `source` points into _sourceElements.
+    MovingHeadImport::ScanResult _movingHeads;
+    std::vector<int> _movingHeadMapping; // empty: don't convert
+    MovingHeadImport::Options _movingHeadOptions;
+    MovingHeadImport::Conversion _movingHeadConversion;
+    std::vector<std::string> _movingHeadSummary;
+    std::vector<std::string> _movingHeadNotes;
+
     // Model-row nodeIDs whose submodel children are sorted-by-name in the
     // SwiftUI snapshot (#4636). Display-only; the live child order is intact.
     NSMutableSet<NSNumber*>* _sortedSubmodelNodeIDs;
@@ -282,6 +328,11 @@ static iPadRenderContext* RawRenderContext(XLSequenceDocument* doc) {
     _availableSources = std::move(source.available);
     _sourceElementMap = std::move(source.elementMap);
     _sourceLayerMap = std::move(source.layerMap);
+    _movingHeads = MovingHeadImport::Scan(*_sourceElements, *_sourcePackage, *rc);
+    _movingHeadMapping.clear();
+    _movingHeadConversion = {};
+    _movingHeadSummary.clear();
+    _movingHeadNotes.clear();
     _timingTracks.clear();
     for (const auto& t : source.timing) {
         TimingTrackEntry entry;
@@ -958,9 +1009,12 @@ static iPadRenderContext* RawRenderContext(XLSequenceDocument* doc) {
 }
 
 - (NSArray<XLImportMappingRow*>*)destinationRows {
+    iPadRenderContext* rc = RawRenderContext(_document);
     NSMutableArray* arr = [[NSMutableArray alloc] initWithCapacity:_destinationRoots.size()];
     for (const auto& root : _destinationRoots) {
-        [arr addObject:[self snapshotRow:root.get()]];
+        XLImportMappingRow* row = [self snapshotRow:root.get()];
+        row->_isConverted = rc != nullptr && MovingHeadImport::NeedsNoMapping(_movingHeadConversion, root->_mapping, root->_model, *rc) ? YES : NO;
+        [arr addObject:row];
     }
     return arr;
 }
@@ -1005,6 +1059,17 @@ static BasicImportMappingNode* FindNodeByIDRecursive(BasicImportMappingNode* n, 
     return nullptr;
 }
 
+- (BOOL)canMapSource:(NSString*)sourceDisplayName toRow:(intptr_t)nodeID {
+    iPadRenderContext* rc = RawRenderContext(_document);
+    if (rc == nullptr) return YES;
+    for (const auto& root : _destinationRoots) {
+        if (const BasicImportMappingNode* node = FindNodeByIDRecursive(root.get(), nodeID)) {
+            return MovingHeadImport::CanMap(_movingHeadConversion, sourceDisplayName.UTF8String ?: "", root->_model, node == root.get(), *rc) ? YES : NO;
+        }
+    }
+    return YES;
+}
+
 - (void)setMappingForRow:(intptr_t)nodeID
             sourceDisplayName:(nullable NSString*)sourceDisplayName
                     modelType:(nullable NSString*)modelType {
@@ -1015,6 +1080,7 @@ static BasicImportMappingNode* FindNodeByIDRecursive(BasicImportMappingNode* n, 
         node->ClearMapping();
         return;
     }
+    if (![self canMapSource:sourceDisplayName toRow:nodeID]) return;
     std::string mt = modelType ? std::string(modelType.UTF8String) : std::string("Model");
     node->Map(sourceDisplayName.UTF8String, mt);
 }
@@ -1024,7 +1090,7 @@ static BasicImportMappingNode* FindNodeByIDRecursive(BasicImportMappingNode* n, 
                       modelType:(nullable NSString*)modelType {
     if (sourceDisplayName == nil || sourceDisplayName.length == 0) return;
     BasicImportMappingNode* node = [self findNodeByID:nodeID];
-    if (node == nullptr) return;
+    if (node == nullptr || ![self canMapSource:sourceDisplayName toRow:nodeID]) return;
     std::string mt = modelType ? std::string(modelType.UTF8String) : std::string("Model");
     if (node->_mapping.empty()) {
         // Nothing to stack onto yet — behave like a plain map.
@@ -1102,7 +1168,7 @@ static BasicImportMappingNode* FindNodeByIDRecursive(BasicImportMappingNode* n, 
 - (void)runAutoMap {
     iPadRenderContext* rc = RawRenderContext(_document);
     if (rc == nullptr) return;
-    RunXsqImportAutoMap(_destinationRoots, _availableSources, *rc);
+    RunXsqImportAutoMap(_destinationRoots, _availableSources, *rc, &_movingHeadConversion);
 }
 
 - (void)runAIMapWithCompletion:(void (^)(NSInteger, NSString* _Nullable))completion {
@@ -1160,7 +1226,9 @@ static BasicImportMappingNode* FindNodeByIDRecursive(BasicImportMappingNode* n, 
         targetInfo.push_back(std::move(info));
         targets.push_back(n);
     };
+    iPadRenderContext* rc = RawRenderContext(_document);
     for (const auto& root : _destinationRoots) {
+        if (rc != nullptr && MovingHeadImport::NeedsNoMapping(_movingHeadConversion, "", root->_model, *rc)) continue;
         addTarget(root.get());
         for (unsigned int i = 0; i < root->GetChildCount(); ++i) {
             if (auto* child = root->GetNthChild(i)) addTarget(child);
@@ -1204,12 +1272,15 @@ static BasicImportMappingNode* FindNodeByIDRecursive(BasicImportMappingNode* n, 
     roots.reserve(_destinationRoots.size());
     for (const auto& r : _destinationRoots) roots.push_back(r.get());
     std::unordered_set<const ImportMappingNode*> noSelection;
+    const AutoMapper::AllowFn allow = [&](const std::string& model, const std::string& source, bool wholeRow) {
+        return MovingHeadImport::CanAutoMap(self->_movingHeadConversion, source, model, wholeRow, *rc);
+    };
     auto hints = LoadMapHintsFile(std::string(path.UTF8String));
     for (const auto& h : hints) {
         AutoMapper::Run(roots, _availableSources, *rc,
                         AutoMapper::MatchRegex, AutoMapper::MatchRegex, AutoMapper::MatchNorm,
                         h.toRegex, h.fromModel, h.applyTo,
-                        /*selectOnly=*/false, noSelection);
+                        /*selectOnly=*/false, noSelection, allow);
     }
     return (int)hints.size();
 }
@@ -1258,13 +1329,16 @@ static BasicImportMappingNode* FindNodeByIDRecursive(BasicImportMappingNode* n, 
         src.selected = selectedSrcNames.count(src.displayName) != 0;
     }
 
+    const AutoMapper::AllowFn allow = [&](const std::string& model, const std::string& source, bool wholeRow) {
+        return MovingHeadImport::CanAutoMap(self->_movingHeadConversion, source, model, wholeRow, *rc);
+    };
     AutoMapper::Run(roots, available, *rc,
                     AutoMapper::MatchNorm, AutoMapper::MatchNorm, AutoMapper::MatchNorm,
-                    "", "", "B", /*selectOnly=*/true, selectedTargets);
+                    "", "", "B", /*selectOnly=*/true, selectedTargets, allow);
     AutoMapper::Run(roots, available, *rc,
                     AutoMapper::MatchAggressive, AutoMapper::MatchAggressive, AutoMapper::MatchAggressive,
-                    "", "", "B", /*selectOnly=*/true, selectedTargets);
-    AutoMapper::RunSubModelFallback(roots, available, *rc, /*selectOnly=*/true, selectedTargets);
+                    "", "", "B", /*selectOnly=*/true, selectedTargets, allow);
+    AutoMapper::RunSubModelFallback(roots, available, *rc, /*selectOnly=*/true, selectedTargets, allow);
 }
 
 #pragma mark - Save hints
@@ -1313,6 +1387,107 @@ static BasicImportMappingNode* FindNodeByIDRecursive(BasicImportMappingNode* n, 
 
 - (BOOL)sourceHasRGBEffects {
     return _sourcePackage != nullptr && _sourcePackage->HasRGBEffects();
+}
+
+#pragma mark - Moving heads
+
+- (nullable XLMovingHeadScan*)movingHeads {
+    if (_movingHeads.source == nullptr || (!_movingHeads.CanConvert() && !_movingHeads.needsLayout)) {
+        return nil;
+    }
+    auto names = [](const std::vector<MovingHeadImport::Head>& heads) {
+        std::vector<std::string> out;
+        for (const auto& head : heads) {
+            out.push_back(head.name);
+        }
+        return ToStrings(out);
+    };
+    XLMovingHeadScan* scan = [[XLMovingHeadScan alloc] init];
+    scan->_canConvert = _movingHeads.CanConvert();
+    scan->_needsLayout = _movingHeads.needsLayout;
+    scan->_problem = [NSString stringWithUTF8String:_movingHeads.problem.c_str()] ?: @"";
+    scan->_sourceHeads = names(_movingHeads.sourceHeads);
+    scan->_heads = names(_movingHeads.heads);
+    scan->_suggested = ToNumbers(_movingHeads.suggested);
+    scan->_notes = ToStrings(_movingHeads.notes);
+    return scan;
+}
+
+- (nullable NSString*)loadMovingHeadLayoutAtPath:(NSString*)path {
+    iPadRenderContext* rc = RawRenderContext(_document);
+    if (rc == nullptr || _sourceElements == nullptr) {
+        return @"Source sequence not loaded.";
+    }
+    MovingHeadImport::ScanResult scan = MovingHeadImport::ScanWithLayoutFile(*_sourceElements, path.UTF8String ?: "", *rc);
+    if (!scan.CanConvert()) {
+        return [NSString stringWithUTF8String:scan.problem.c_str()];
+    }
+    _movingHeads = std::move(scan);
+    return nil;
+}
+
+static constexpr MovingHeadImport::Fill FILLS[] = { MovingHeadImport::Fill::Spread, MovingHeadImport::Fill::Mirror, MovingHeadImport::Fill::Repeat,
+                                                    MovingHeadImport::Fill::Ends, MovingHeadImport::Fill::Center };
+
+- (NSString*)movingHeadNoteForFill:(XLMovingHeadFill)fill {
+    if (fill < 0 || fill >= (NSInteger)std::size(FILLS)) {
+        return @"";
+    }
+    return [NSString stringWithUTF8String:MovingHeadImport::FillNote(FILLS[fill], (int)_movingHeads.sourceHeads.size(), (int)_movingHeads.heads.size()).c_str()];
+}
+
+- (nullable NSArray<NSNumber*>*)movingHeadMappingForFill:(XLMovingHeadFill)fill {
+    const int from = (int)_movingHeads.sourceHeads.size();
+    const int to = (int)_movingHeads.heads.size();
+    if (fill < 0 || fill >= (NSInteger)std::size(FILLS) || !MovingHeadImport::FillApplies(FILLS[fill], from, to)) {
+        return nil;
+    }
+    return ToNumbers(MovingHeadImport::FillPattern(from, to, FILLS[fill]));
+}
+
+- (std::vector<int>)headMapping:(NSArray<NSNumber*>*)mapping {
+    std::vector<int> out;
+    for (NSNumber* source in mapping) {
+        out.push_back(source.intValue);
+    }
+    if (!out.empty()) {
+        out.resize(_movingHeads.heads.size(), -1);
+    }
+    return out;
+}
+
+- (NSArray<NSString*>*)movingHeadStopsForMapping:(NSArray<NSNumber*>*)mapping {
+    return ToStrings(MovingHeadImport::CheckSetup(_movingHeads, [self headMapping:mapping]).stops);
+}
+
+- (NSArray<NSString*>*)movingHeadWarningsForMapping:(NSArray<NSNumber*>*)mapping {
+    return ToStrings(MovingHeadImport::CheckSetup(_movingHeads, [self headMapping:mapping]).warnings);
+}
+
+- (NSString*)movingHeadRowNoteForMapping:(NSArray<NSNumber*>*)mapping {
+    std::string why;
+    const std::string group = MovingHeadImport::FindGroup(_movingHeads, [self headMapping:mapping], why);
+    const std::string note = group.empty() ? "Not possible: " + why + "." : "The row is '" + group + "'.";
+    return [NSString stringWithUTF8String:note.c_str()] ?: @"";
+}
+
+- (void)setMovingHeadMapping:(NSArray<NSNumber*>*)mapping oneRow:(BOOL)oneRow waits:(BOOL)waits {
+    std::vector<int> heads = [self headMapping:mapping];
+    if (heads == _movingHeadMapping && _movingHeadOptions.groupRow == (bool)oneRow && _movingHeadOptions.waits == (bool)waits) {
+        return;
+    }
+    _movingHeadMapping = std::move(heads);
+    _movingHeadOptions.groupRow = oneRow ? true : false;
+    _movingHeadOptions.waits = waits ? true : false;
+    _movingHeadConversion = _movingHeadMapping.empty() ? MovingHeadImport::Conversion{} : MovingHeadImport::Convert(_movingHeads, _movingHeadMapping, _movingHeadOptions);
+}
+
+- (NSArray<NSString*>*)movingHeadSummary {
+    return ToStrings(_movingHeadSummary);
+}
+
+- (NSArray<NSString*>*)movingHeadNotes {
+    return ToStrings(_movingHeadNotes);
 }
 
 - (BOOL)applyImportWithEraseExisting:(BOOL)eraseExisting
@@ -1807,7 +1982,7 @@ static BasicImportMappingNode* FindNodeByIDRecursive(BasicImportMappingNode* n, 
     for (const auto& t : _timingTracks) {
         if (t.selected) { anyTimingSelected = true; break; }
     }
-    if (!anyMapped && !anyTimingSelected) {
+    if (!anyMapped && !anyTimingSelected && _movingHeadMapping.empty()) {
         if (outError) {
             *outError = [NSError errorWithDomain:@"XLImportSession" code:11
                           userInfo:@{ NSLocalizedDescriptionKey:
@@ -1837,7 +2012,15 @@ static BasicImportMappingNode* FindNodeByIDRecursive(BasicImportMappingNode* n, 
     for (const auto& track : _timingTracks) {
         if (track.selected && track.sourceElement != nullptr) options.timingTracks.push_back(track.sourceElement);
     }
-    ApplyXsqImport(xsqPkg, *_sourceElements, _sourceElementMap, _sourceLayerMap, _destinationRoots, options, *rc);
+    if (!_movingHeadMapping.empty()) {
+        options.movingHeads = &_movingHeadConversion;
+    }
+    const MovingHeadImport::Applied converted =
+        ApplyXsqImport(xsqPkg, *_sourceElements, _sourceElementMap, _sourceLayerMap, _destinationRoots, options, *rc);
+    if (options.movingHeads != nullptr) {
+        _movingHeadSummary = MovingHeadImport::Summary(_movingHeadConversion, converted);
+        _movingHeadNotes = _movingHeadConversion.notes;
+    }
 
     // Same GIF->Pictures rewrite a load does, so imported GIF Video effects
     // play now instead of after the next open.
