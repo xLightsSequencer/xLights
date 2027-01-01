@@ -26,6 +26,7 @@ namespace pugi { class xml_node; class xml_document; }
 #include <unordered_map>
 #include <unordered_set>
 #include <string>
+#include <utility>
 #include <mutex>
 #include "UndoManager.h"
 
@@ -132,6 +133,13 @@ public:
     // `layerForRow` is the caller's rule for which layer a row shows.
     std::vector<EffectPlace> FindEffectPlaces(const std::vector<EffectPlace>& places,
                                               const std::function<EffectLayer*(int)>& layerForRow);
+    // Row numbers from here on stand for a layer that no row shows.
+    static constexpr int FIRST_LAYER_HANDLE = 0x40000000;
+    // The row that shows the layer now: `wasRow` if it still does, else the
+    // first one, else a handle for GetLayerFromHandle. -1 when it is gone.
+    int FindLayerRow(SeqObjectId element, SeqObjectId layer, int wasRow,
+                     const std::function<EffectLayer*(int)>& layerForRow);
+    EffectLayer* GetLayerFromHandle(int row) const;
     size_t GetHiddenTimingCount() const;
     void HideAllTimingTracks(bool hide);
     bool GetHideUnusedSubmodels() const { return mHideUnusedSubmodels; }
@@ -352,6 +360,7 @@ private:
     void ClearAllViews();
     std::vector<std::vector <Element*> > mAllViews;
 
+    std::vector<std::pair<SeqObjectId, SeqObjectId>> _layerHandles; // element, layer
     // A vector of all the visible elements that may not be on screen
     // because they all do not fit. The timing elements will always
     // be the first in this list.

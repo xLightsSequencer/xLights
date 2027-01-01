@@ -104,6 +104,7 @@ void SequenceElements::Clear() {
     // while the close runs detached) walks freed memory.
     mVisibleRowInformation.clear();
     mRowInformation.clear();
+    _layerHandles.clear();
     ClearAllViews();
     mSelectedRanges.clear();
     undo_mgr.Clear();
@@ -262,6 +263,28 @@ std::vector<SequenceElements::EffectPlace> SequenceElements::FindEffectPlaces(
         }
     }
     return found;
+}
+
+int SequenceElements::FindLayerRow(SeqObjectId element, SeqObjectId layer, int wasRow,
+                                   const std::function<EffectLayer*(int)>& layerForRow) {
+    const EffectLayer* target = FindLayer(*this, { element, layer });
+    if (target == nullptr) return -1;
+    const int rows = GetRowInformationSize();
+    if (wasRow >= 0 && wasRow < rows && layerForRow(wasRow) == target) return wasRow;
+    for (int r = 0; r < rows; ++r) {
+        if (layerForRow(r) == target) return r;
+    }
+    const auto key = std::make_pair(element, layer);
+    auto it = std::find(_layerHandles.begin(), _layerHandles.end(), key);
+    if (it == _layerHandles.end()) it = _layerHandles.insert(it, key);
+    return FIRST_LAYER_HANDLE + static_cast<int>(it - _layerHandles.begin());
+}
+
+EffectLayer* SequenceElements::GetLayerFromHandle(int row) const {
+    if (row < FIRST_LAYER_HANDLE) return nullptr;
+    const size_t i = static_cast<size_t>(row - FIRST_LAYER_HANDLE);
+    if (i >= _layerHandles.size()) return nullptr;
+    return FindLayer(*this, { _layerHandles[i].first, _layerHandles[i].second });
 }
 
 EffectLayer* SequenceElements::GetEffectLayer(int row) {
