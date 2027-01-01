@@ -3891,6 +3891,54 @@ TEST_CASE("A video reader serves the first frame to every request for it", "[eff
     }
 }
 
+// A hardware reader on Windows takes over the graphics device of one that closed.
+TEST_CASE("Videos that open while others close show their own frames", "[effects][media]") {
+    TempDir d;
+    struct Clip {
+        std::string file;
+        int width, height;
+        int firstGrey;
+    };
+    // 40 and 200 ms are the second and the sixth frame of ten, 23 grey levels apart.
+    const std::vector<Clip> clips{ { d.File("greys.mp4"), 128, 96, 20 }, { d.File("bframes.mp4"), 64, 48, 20 }, { d.File("trimmed.mp4"), 100, 100, 66 } };
+    WriteBytes(clips[0].file, Mp4(kTenGreysMp4));
+    WriteBytes(clips[1].file, Mp4(kBFramesMp4));
+    WriteBytes(clips[2].file, GreysStartingAt(0, 2));
+    const bool hardware = GENERATE(false, true);
+    INFO("hardware " << hardware);
+    HardwareVideoScope scope(hardware);
+
+    constexpr int ROWS = 4;
+    std::vector<int> off(ROWS, 0);
+    OnWorker([&] {
+        VideoReader open(clips[0].file, 128, 96, false, false); // the whole time
+        open.GetNextFrame(0, 0);
+        std::vector<std::thread> rows;
+        for (int row = 0; row < ROWS; ++row) {
+            rows.emplace_back([&, row] {
+                for (int i = 0; i < 6; ++i) {
+                    const Clip& c = clips[(row + i) % clips.size()];
+                    VideoReader r(c.file, c.width, c.height, false, false);
+                    for (int t : { 0, 40, 200 }) {
+                        VideoFrame* f = r.GetNextFrame(t, 0);
+                        const int grey = f ? GreyAt(*f) : -1000;
+                        off[row] = std::max(off[row], std::abs(grey - (c.firstGrey + 23 * t / 40)));
+                    }
+                }
+            });
+        }
+        for (std::thread& row : rows) {
+            row.join();
+        }
+        VideoFrame* f = open.GetNextFrame(200, 0);
+        off[0] = std::max(off[0], std::abs((f ? GreyAt(*f) : -1000) - (20 + 23 * 5)));
+    });
+    for (int row = 0; row < ROWS; ++row) {
+        INFO("row " << row);
+        CHECK(off[row] <= 4);
+    }
+}
+
 TEST_CASE("A video reader seeks past the last frame of a clip with longer audio", "[effects][media]") {
     TempDir d;
     const std::string file = d.File("greys.mp4");

@@ -148,9 +148,10 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // "Media" / "Animation" / "Effect"; `mediaPath` is required for
 // Media and ignored otherwise (paths are resolved through the
 // show folder). `durationMS` and `frameMS` write the XML head
-// attributes matching the desktop wizard's output. Returns NO
-// on failure; closes any previously-open sequence before
-// starting.
+// attributes matching the desktop wizard's output; a Media
+// sequence gets the length of its audio instead, if that can
+// be read. Returns NO on failure; closes any previously-open
+// sequence before starting.
 - (BOOL)newSequenceAtPath:(NSString*)savePath
                        type:(NSString*)type
                   mediaPath:(NSString*)mediaPath

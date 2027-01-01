@@ -1701,8 +1701,8 @@ class SequencerViewModel {
                 atPath: savePath,
                 type: type,
                 mediaPath: mediaPath,
-                durationMS: Int32(durationMS),
-                frameMS: Int32(frameMS))
+                durationMS: Int32(clamping: durationMS),
+                frameMS: Int32(clamping: frameMS))
         }.value
         if ok {
             isSequenceLoaded = true
@@ -1814,6 +1814,7 @@ class SequencerViewModel {
         cancelBackgroundRender()
         isRenderDone = false
         isSequenceLoaded = false
+        dropAudioNotReadBanner()
         dropPendingFseq(Self.fseqClosedMessage)
         resetRenderInterruption()
         setRows([])
@@ -2966,6 +2967,7 @@ class SequencerViewModel {
         // SequencerView out for SequencePickerView, so nothing in the view tree
         // can reach the document while it is being torn down.
         isSequenceLoaded = false
+        dropAudioNotReadBanner()
         dropPendingFseq(Self.fseqClosedMessage)
         resetRenderInterruption()
         isDirty = false
@@ -3129,9 +3131,9 @@ class SequencerViewModel {
         }
     }
 
-    /// A command (automation, undo/redo, a collaborator) changed the
-    /// duration or the alternate audio tracks; a splice also moves tags and
-    /// song-structure regions.
+    /// A command (automation, undo/redo, a collaborator) or Sequence
+    /// Settings changed the duration or the audio; a splice also moves tags
+    /// and song-structure regions.
     func sequenceSettingsChangedByCommand() {
         guard isSequenceLoaded else { return }
         sequenceDurationMS = Int(document.sequenceDurationMS())
@@ -4047,6 +4049,14 @@ class SequencerViewModel {
         "The sequence is saved. Its FSEQ was not written because the sequence was closed before the render finished."
     private static let fseqBackgroundMessage =
         "FSEQ not written — the render stopped when xLights went to the background. Render All and save again to write it."
+
+    /// For a new musical sequence, until it is closed or gets an audio file that can be read.
+    static let audioNotReadMessage =
+        "The audio file couldn't be read, so the new sequence is 30 seconds long. You can change both in Sequence Settings."
+
+    func dropAudioNotReadBanner() {
+        if warningBannerMessage == Self.audioNotReadMessage { warningBannerMessage = nil }
+    }
 
     private func dropPendingFseq(_ message: String) {
         guard pendingFseqPath != nil else { return }

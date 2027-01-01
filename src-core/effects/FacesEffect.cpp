@@ -1266,6 +1266,11 @@ void FacesEffect::RenderFaces(RenderBuffer& buffer,
         }
     }
 
+    // no face anywhere means nothing to light; "Rendered" only draws on a model that has one
+    if (!found && seqFaceDef == nullptr && model_info->GetFaceInfo().empty()) {
+        return;
+    }
+
     std::map<std::string, std::string> emptyMap;
     const std::map<std::string, std::string>& faceInfoDef = found ? model_info->GetFaceInfo().find(definition)->second : (seqFaceDef != nullptr ? *seqFaceDef : emptyMap);
     std::string modelType = (found || seqFaceDef != nullptr) ? findKey(faceInfoDef, "Type") : definition;

@@ -27,6 +27,7 @@
 #include "render/SequenceMedia.h"
 #include "utils/CachedFileDownloader.h"
 #include "utils/FileUtils.h"
+#include "utils/LogFormat.h"
 #include "utils/ShowAutosave.h"
 #include "utils/ShowPresence.h"
 #include "utils/UtilFunctions.h"
@@ -244,7 +245,7 @@ static void LogMachineConfig() {
         auto default_logger = std::make_shared<spdlog::logger>("xLights", sinks.begin(), sinks.end());
         spdlog::initialize_logger(default_logger);
         spdlog::set_default_logger(default_logger);
-        spdlog::set_pattern("%Y-%m-%d %H:%M:%S.%e [%n %l] %v");
+        spdlog::set_formatter(MakeLogFormatter("%Y-%m-%d %H:%M:%S.%e [%n %l] %v"));
         spdlog::flush_on(spdlog::level::info);
 
         // Create named loggers that core code expects

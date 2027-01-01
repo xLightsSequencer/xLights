@@ -22,6 +22,7 @@
 
 #include "AutoMapper.h"
 #include "BasicImportMappingNode.h"
+#include "MovingHeadImport.h"
 
 class Effect;
 class EffectLayer;
@@ -70,9 +71,9 @@ struct XsqImportSource {
 std::vector<std::unique_ptr<BasicImportMappingNode>> BuildXsqImportTargets(xLightsShowContext& rc);
 
 // The mapping dialog's Auto Map: exact pass, loose pass, submodel fallback,
-// then the show folder's map hints.
+// then the show folder's map hints. Leaves out what movingHeads takes care of.
 void RunXsqImportAutoMap(std::vector<std::unique_ptr<BasicImportMappingNode>>& targets, const std::vector<AvailableSource>& available,
-                         xLightsShowContext& rc);
+                         xLightsShowContext& rc, const MovingHeadImport::Conversion* movingHeads = nullptr);
 
 struct XsqImportOptions {
     bool eraseExisting = false;
@@ -83,14 +84,17 @@ struct XsqImportOptions {
     // the import changes is in the sequence and its undo.
     bool allowLayoutChanges = true;
     std::vector<TimingElement*> timingTracks; // source timing tracks to copy
+    // Placed before the mapped rows, which then leave out what it covers.
+    const MovingHeadImport::Conversion* movingHeads = nullptr;
 };
 
 // Copies the mapped effects (and the chosen timing tracks) onto the open
 // sequence. Mutates the sequence directly; callers record undo around it.
 // Does not register imported media (SequenceFile::LoadEffectFiles).
-void ApplyXsqImport(XsqImportSource& source, const std::vector<std::unique_ptr<BasicImportMappingNode>>& targets,
-                    const XsqImportOptions& options, xLightsShowContext& rc);
+// Returns what became of options.movingHeads.
+MovingHeadImport::Applied ApplyXsqImport(XsqImportSource& source, const std::vector<std::unique_ptr<BasicImportMappingNode>>& targets,
+                                         const XsqImportOptions& options, xLightsShowContext& rc);
 // The same, from the pieces of a loaded source.
-void ApplyXsqImport(SequencePackage& pkg, SequenceElements& sourceElements, const std::map<std::string, Element*>& elementMap,
-                    const std::map<std::string, EffectLayer*>& layerMap, const std::vector<std::unique_ptr<BasicImportMappingNode>>& targets,
-                    const XsqImportOptions& options, xLightsShowContext& rc);
+MovingHeadImport::Applied ApplyXsqImport(SequencePackage& pkg, SequenceElements& sourceElements, const std::map<std::string, Element*>& elementMap,
+                                         const std::map<std::string, EffectLayer*>& layerMap, const std::vector<std::unique_ptr<BasicImportMappingNode>>& targets,
+                                         const XsqImportOptions& options, xLightsShowContext& rc);

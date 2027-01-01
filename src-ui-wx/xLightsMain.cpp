@@ -4113,11 +4113,7 @@ void xLightsFrame::SetXmlSetting(const std::string& settingName, const std::stri
 {
     auto& entry = _xmlSettings[settingName];
     if (entry != value) {
-        if (settingName == "xlightsVersion") {
-            UnsavedRgbEffectsChanges = { true, "layout was last saved by xLights " + (entry.empty() ? std::string("<unknown>") : entry) + ", now " + value };
-        } else {
-            UnsavedRgbEffectsChanges = { true, "setting '" + settingName + "' changed" };
-        }
+        UnsavedRgbEffectsChanges = { true, "setting '" + settingName + "' changed" };
         entry = value;
     }
 }

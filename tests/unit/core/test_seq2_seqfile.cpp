@@ -289,6 +289,21 @@ TEST_CASE("The host is told before the sequence deletes an AudioManager", "[seq2
     CHECK(released.back() == alt2);
 }
 
+// The iPad gives an audio file in the show folder without the folder.
+TEST_CASE("An audio file named relative to the show folder is loaded", "[seq2][xsq][audio]") {
+    TempDir td;
+    std::string const a = td.Write("a.wav", SilentWav());
+
+    SequenceFile sf(td.File("audio.xsq"), 50);
+    sf.SetMediaFile(td.path.string(), "a.wav", false);
+    CHECK(sf.GetMediaFile() == a);
+    REQUIRE(sf.GetMedia() != nullptr);
+    CHECK(sf.GetMedia()->FileName() == a);
+
+    sf.SetMediaFile(td.path.string(), "missing.wav", false);
+    CHECK(sf.GetMedia() == nullptr);
+}
+
 TEST_CASE("Background work can keep a track the sequence has released", "[seq2][xsq][audio]") {
     TempDir td;
     std::string const show = td.path.string();

@@ -661,11 +661,14 @@ void PolyLineModel::DistributeLightsEvenly(       std::vector<xlPolyPoint>& pPos
     // its own division the same way.
     float divisor = (float)_numDropPoints * ((!SingleNode && !using_icicles) ? (float)coords_per_node : 1.0f);
     float offset = (divisor > 0.0f) ? _totalLength / divisor : 0.0f;
-    float current_pos = offset / 2.0f;
+    // Lights sit in the middle of their slot. Drops hang from the start of it, or a
+    // single drop would hang from the middle of the line.
+    float current_pos = using_icicles ? 0.0f : offset / 2.0f;
+    // a drop at a corner belongs to the segment that starts there
+    const float corner = using_icicles ? offset * 0.001f : 0.0f;
     size_t c = 0;
     int segment = 0;
     int sub_segment = 0;
-    // current_pos starts half a gap in so each light sits in the middle of its slot
     float seg_start = 0.0f;
     float segment_length = pPos[segment].has_curve ? pPos[segment].curve->GetSegLength(sub_segment) : pPos[segment].length;
     float seg_end = seg_start + segment_length;
@@ -675,7 +678,7 @@ void PolyLineModel::DistributeLightsEvenly(       std::vector<xlPolyPoint>& pPos
         _polyLineSegDropSizes[x] = 0;
     }
     for (int m = 0; m < lights_to_distribute;) {
-        while (current_pos > seg_end) {
+        while (current_pos + corner > seg_end) {
             sub_segment++;
             if (pPos[segment].has_curve && (sub_segment < pPos[segment].curve->GetNumSegments())) {
                 seg_start = seg_end;
@@ -761,11 +764,12 @@ void PolyLineModel::DistributeLightsEvenly(       std::vector<xlPolyPoint>& pPos
         }
         _polyLineSegDropSizes[segment] += drops_this_node;
         drop_index %= dropSizes.size();
-        current_pos += offset;
         if( c == 0 ) {
             xpos++;
         }
         drop_pos_count++;
+        // Counted for drops: when added up, rounding can put one on the wrong side of a corner
+        current_pos = using_icicles ? drop_pos_count * offset : current_pos + offset;
     }
     _polyLineSizes[segment] = drop_pos_count - last_drop_pos_count;
 }

@@ -1003,12 +1003,27 @@ TEST_CASE("Faces Papagayo auto phonemes fall back to the drawn face", "[effects]
 }
 
 namespace {
-// The drawn ("Rendered"/default) face on a 20x20 buffer: Wt = Ht = 19.
+// "Rendered" draws its face only on a model that defines one.
+void GiveAFace(Fixture& f) {
+    f.model->SetFaceInfo({ { "Mx", { { "Type", "Matrix" } } } });
+}
+
+// The drawn ("Rendered") face on a 20x20 buffer: Wt = Ht = 19.
 // Mouth corners x1 = 4, x2 = 14; y1 = 9, y2 = 7; AI's second line at y4 = 3.
 Frames DrawnFace(Fixture& f, const std::string& extra, const std::vector<int>& periods = { 2 }) {
-    return f.Render("Faces", "E_CHOICE_Faces_FaceDefinition=Default," + extra, kFacePal, 20, 20, periods, 1000);
+    GiveAFace(f);
+    return f.Render("Faces", "E_CHOICE_Faces_FaceDefinition=Rendered," + extra, kFacePal, 20, 20, periods, 1000);
 }
 } // namespace
+
+TEST_CASE("Faces on a model with no face lights nothing", "[effects][timingdriven]") {
+    for (const char* definition : { "Default", "Rendered", "" }) {
+        INFO(definition);
+        Fixture f;
+        Frames fr = f.Render("Faces", std::string("E_CHOICE_Faces_FaceDefinition=") + definition + ",E_CHOICE_Faces_Phoneme=AI,E_CHOICE_Faces_Eyes=Open,E_CHECKBOX_Faces_Outline=1", kFacePal, 20, 20, { 2 }, 1000);
+        CHECK(fr.lit(0) == 0);
+    }
+}
 
 TEST_CASE("Faces drawn face mouth shapes follow the phoneme", "[effects][timingdriven]") {
     Fixture f;
@@ -1073,6 +1088,7 @@ TEST_CASE("Faces drawn face eyes and outline", "[effects][timingdriven]") {
 
 TEST_CASE("Faces drawn face reads the lyric track and blinks at rest", "[effects][timingdriven]") {
     Fixture f;
+    GiveAFace(f);
     f.AddTrack(Lyrics({ { 0, 250, "AI" }, { 250, 500, "O" } }));
     Frames fr = f.Render("Faces", "E_CHOICE_Faces_FaceDefinition=Rendered,E_CHOICE_Faces_TimingTrack=L,E_CHOICE_Faces_Eyes=(off)", kFacePal, 20, 20, { 1, 7, 15 }, 1000);
     CHECK(fr.on(0, 6, 3));
@@ -1083,20 +1099,23 @@ TEST_CASE("Faces drawn face reads the lyric track and blinks at rest", "[effects
 
     // auto eyes on a resting drawn face close at some point with fast blinking
     Fixture g;
-    Frames blink = g.Render("Faces", "E_CHOICE_Faces_FaceDefinition=Default,E_CHOICE_Faces_Phoneme=rest,E_CHOICE_Faces_Eyes=Auto,E_CHOICE_Faces_EyeBlinkFrequency=Fastest,E_CHOICE_Faces_EyeBlinkDuration=Longer", kFacePal, 20, 20, Range(0, 59), 3000);
+    GiveAFace(g);
+    Frames blink = g.Render("Faces", "E_CHOICE_Faces_FaceDefinition=Rendered,E_CHOICE_Faces_Phoneme=rest,E_CHOICE_Faces_Eyes=Auto,E_CHOICE_Faces_EyeBlinkFrequency=Fastest,E_CHOICE_Faces_EyeBlinkDuration=Longer", kFacePal, 20, 20, Range(0, 59), 3000);
     std::set<int> counts;
     for (size_t i = 0; i < blink.f.size(); ++i) counts.insert(blink.lit(i));
     CHECK(counts.size() == 2);
 
     // no track with that name -> rest face
     Fixture h;
-    Frames miss = h.Render("Faces", "E_CHOICE_Faces_FaceDefinition=Default,E_CHOICE_Faces_TimingTrack=Nope,E_CHOICE_Faces_Eyes=(off)", kFacePal, 20, 20, { 2 }, 1000);
+    GiveAFace(h);
+    Frames miss = h.Render("Faces", "E_CHOICE_Faces_FaceDefinition=Rendered,E_CHOICE_Faces_TimingTrack=Nope,E_CHOICE_Faces_Eyes=(off)", kFacePal, 20, 20, { 2 }, 1000);
     CHECK(miss.lit(0) == 13);
 }
 
 TEST_CASE("Faces drawn face shimmer and blink settings", "[effects][timingdriven]") {
     Fixture f;
-    Frames sh = f.Render("Faces", "E_CHOICE_Faces_FaceDefinition=Default,E_CHOICE_Faces_Phoneme=MBP-shimmer,E_CHOICE_Faces_Eyes=(off)", kFacePal, 20, 20, { 2, 3 }, 1000);
+    GiveAFace(f);
+    Frames sh = f.Render("Faces", "E_CHOICE_Faces_FaceDefinition=Rendered,E_CHOICE_Faces_Phoneme=MBP-shimmer,E_CHOICE_Faces_Eyes=(off)", kFacePal, 20, 20, { 2, 3 }, 1000);
     CHECK(sh.lit(0) == 13);
     CHECK(sh.lit(1) == 0);
 
@@ -1104,7 +1123,8 @@ TEST_CASE("Faces drawn face shimmer and blink settings", "[effects][timingdriven
     for (const char* freq : { "Slowest", "Slow", "Normal", "Fast", "Fastest" }) {
         for (const char* dur : { "Short", "Normal", "Long", "Longer" }) {
             Fixture g;
-            Frames fr = g.Render("Faces", std::string("E_CHOICE_Faces_FaceDefinition=Default,E_CHOICE_Faces_Phoneme=(off),E_CHOICE_Faces_Eyes=Auto,E_CHOICE_Faces_EyeBlinkFrequency=") + freq + ",E_CHOICE_Faces_EyeBlinkDuration=" + dur, kFacePal, 20, 20, { 0, 40 }, 3000);
+            GiveAFace(g);
+            Frames fr = g.Render("Faces", std::string("E_CHOICE_Faces_FaceDefinition=Rendered,E_CHOICE_Faces_Phoneme=(off),E_CHOICE_Faces_Eyes=Auto,E_CHOICE_Faces_EyeBlinkFrequency=") + freq + ",E_CHOICE_Faces_EyeBlinkDuration=" + dur, kFacePal, 20, 20, { 0, 40 }, 3000);
             INFO(freq << " " << dur);
             CHECK(fr.lit(0) > 0);
         }
