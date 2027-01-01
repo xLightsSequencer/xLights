@@ -11,6 +11,7 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2027.01  January ??, 2027
+    -enh (cybercop23)            The backup at startup runs in the background, so a show opens sooner
     -enh (cybercop23)            Faces: a node range face can now have a default outline state ("State as outline"),
                                  which new Faces effects turn on automatically
     -enh (cybercop23)            MCP/automation: setFace takes stateOutline, getFaces reports it, and a Faces effect added
