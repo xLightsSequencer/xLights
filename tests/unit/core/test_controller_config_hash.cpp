@@ -102,6 +102,8 @@ TEST_CASE("The output hash changes with the models on the ports", "[controllers]
     }
     SECTION("brightness") {
         a->SetControllerBrightness(40);
+        CHECK(f.Hashes().output == before); // not sent until it is switched on
+        a->GetCtrlConn().SetProperty(CtrlProps::BRIGHTNESS_ACTIVE);
     }
     SECTION("another model") {
         f.Line("C", 4);
