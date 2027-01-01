@@ -1160,9 +1160,10 @@ TEST_CASE("Moving head import: the color of Moving Head effects over a DMX effec
         REQUIRE(source(f, 20, 8) == 255.0);
         f.Run();
         for (int frame : { 5, 20, 45, 125, 150 }) {
-            for (int channel : { 5, 8, 9, 10 }) {
+            for (int channel : { 8, 9, 10 }) {
                 INFO("frame " << frame << " channel " << channel);
-                CHECK(std::abs(level(f, frame, channel) - source(f, frame, channel)) <= 8.0);
+                // The color is kept at full and the dimmer makes up for it, so only the two together compare.
+                CHECK(std::abs(level(f, frame, channel) * level(f, frame, 5) - source(f, frame, channel) * source(f, frame, 5)) / 255.0 <= 4.0);
             }
         }
         CHECK(level(f, 100, 5) == 0.0); // no color, so no light
