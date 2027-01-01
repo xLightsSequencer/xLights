@@ -11,6 +11,13 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2027.01  January ??, 2027
+    -enh (cybercop23)            Faces: a node range face can now have a default outline state ("State as outline"),
+                                 which new Faces effects turn on automatically
+    -enh (cybercop23)            MCP/automation: setFace takes stateOutline, getFaces reports it, and a Faces effect added
+                                 without its own outline settings takes it
+    -change (cybercop23)         Faces effect: a model with no face lights nothing, instead of some random pixels
+    -change (cybercop23)         Opening a show saved by a different xLights version no longer marks the layout unsaved
+
     -bug (derwin12)              Automation: runScript runs Python scripts. It treated every file as Lua,
                                  so a .py file failed
     -bug (getjboards)            Value Curve: Flip gave the wrong levels on a slider that does not start at 0, such as
@@ -18,11 +25,70 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          iPad - The selection jumped to an effect of another model when rows
                                  above it came or went (a timing track, a layer, a collapsed model,
                                  another view), so Trash and edits hit the wrong effect
+    -bug (ryanbuzzanca)          iPad - Undo and Redo changed or deleted an effect of another model
+                                 when rows above it had come or gone since the edit
     -bug (ryanbuzzanca)          iPad - The sequencer did not follow elements shown or hidden in
                                  Display Elements
     -bug (ryanbuzzanca)          VU Meter effect: the Timing Event types listed lyric tracks, which
                                  they cannot use, so the effect did not react. An effect that
                                  already has one keeps it until you choose another track (#6809)
+    -enh (ryanbuzzanca)          Windows: rendering is faster with many short video clips on several
+                                 models at once
+    -bug (ryanbuzzanca)          The log could show a user name and password that were part of a web
+                                 or controller address
+    -enh (AGFazio)               Import Effects: moving heads sequenced with DMX effects can be converted to Moving Head
+                                 effects aimed for your own heads, with their dimmer, shutter and color rows
+    -bug (ryanbuzzanca)          Poly Line: with a drop pattern and evenly spread lights the drops
+                                 start at the first point again, as before 2026.20. A single drop
+                                 hung from the middle of the line. Such a model renders differently
+                                 than in 2026.20 to 2026.25 (#7797)
+    -bug (AGFazio)               Import Effects: long model names no longer squeeze the Map To column until it can't be read
+    -bug (AGFazio)               Moving heads with a colour wheel: the preview no longer applies the dimmer twice, which drew
+                                 dimmed beams too dark
+    -bug (ryanbuzzanca)          Importing a singing face onto a singing prop uses the prop's own
+                                 face, not a picture face (#7359, #7630, #7716)
+    -enh (ryanbuzzanca)          New sequence wizard: new pictures, the default frame rate marked,
+                                 what Done makes, and the length of an animation or effect sequence
+    -bug (ryanbuzzanca)          Sequence Settings: the frame rate was cut to a whole number. 33 ms
+                                 showed 30 fps, now 30.3 fps
+    -bug (ryanbuzzanca)          New sequence wizard: with Master View as the Default View in
+                                 Preferences, a new sequence had no models. Now it has all of them
+    -bug (ryanbuzzanca)          New sequence wizard: without readable audio, or with less than one
+                                 frame, it could make a sequence that can't be saved
+    -bug (ryanbuzzanca)          New sequence wizard: Change... on the Info / Media tab tried to
+                                 save and reopen the sequence. Now it only sets the frame rate
+    -enh (ryanbuzzanca)          iPad - New sequence wizard: the desktop's pictures, and any frame
+                                 interval from 10 to 1000 ms, also for a musical sequence
+    -bug (ryanbuzzanca)          iPad - A new musical sequence was always 30 seconds long. Now it is
+                                 as long as its audio file
+    -bug (ryanbuzzanca)          iPad - New sequence wizard: a huge duration closed the app. Now the
+                                 longest is one hour
+    -bug (ryanbuzzanca)          iPad - Sequence Settings: an audio file chosen from the show folder
+                                 was only loaded when the sequence was opened again
+    -bug (ryanbuzzanca)          Circles effect: Bubbles drifted to the left, some of them downward,
+                                 and now rise. Existing effects look as before, with the new option
+                                 Pre v2027.01 Bubbles ticked
+    -bug (ryanbuzzanca)          Effect symbols of a sequence saved by an older version were not
+                                 brought up to date, so some linked effects (such as Fire) could
+                                 look different after saving and reopening it
+    -change (ryanbuzzanca)       iPad - Randomize Settings leaves the check boxes alone that the
+                                 desktop also leaves alone, such as Pre v2027.01 Bubbles
+    -bug (ryanbuzzanca)          iPad - Effect Presets saved with an older version were not brought
+                                 up to date when applied, so some looked different than on the
+                                 desktop
+    -bug (ryanbuzzanca)          Preview pictures of Effect Presets saved with an older version
+                                 could look different than the effect they give
+    -bug (ryanbuzzanca)          iPad - Undo after applying an effect preset left the preset's
+                                 effects on top of the restored effect, and undo after deleting a
+                                 locked effect, which stays, added a second one
+    -change (ryanbuzzanca)       iPad - Applying an effect preset leaves selected effects that are
+                                 locked as they are, and adds the preset's effects unlocked
+    -bug (ryanbuzzanca)          iPad - Undo of Promote Node Effects and similar edits left an
+                                 effect behind if its delete or row move had been undone before
+    -bug (ryanbuzzanca)          iPad - Redo of such an edit did nothing if an earlier delete, move
+                                 or setting change had been undone too
+    -bug (ryanbuzzanca)          iPad - Undo of such an edit did nothing after a save
+
 
 2026.25  December 30, 2026
 

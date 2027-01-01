@@ -23291,69 +23291,26 @@ static bool EditSongStructureStep(SequenceElements& se, const char* label,
     for (int row = 0; row < rowCount; ++row) {
         rowLayers.push_back([self effectLayerForRow:row]);
     }
-    if (recs.empty() || minStart == INT_MAX) return NO;
-
-    bool any = false;
-
-    // A preset keeps the settings of the version that saved it; desktop
-    // migrates them on paste (EffectsGrid::Paste).
-    const std::string& presetVersion = preset->GetXLightsVersion();
-    auto migrate = [&](Effect* e) {
-        RenderableEffect* fx = _context->GetEffectManager().GetEffect(e->GetEffectName());
-        if (fx == nullptr || !fx->needToAdjustSettings(presetVersion)) return;
-        _context->GetSequenceElements().GetCommandExecutor().EditEffect(e, [&](Effect& ef) {
-            fx->adjustSettings(presetVersion, &ef, false);
-        }, false);
-    };
-
-    if (usingLayers) {
-        // Stack every effect onto the anchor row's element, on successive
-        // effect layers (growing the element as needed). Ignores relRow.
-        auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
-        if (!row || !row->element) return NO;
-        Element* element = row->element;
-        auto& exec = _context->GetSequenceElements().GetCommandExecutor();
-        for (const Rec& r : recs) {
-            while ((int)element->GetEffectLayerCount() <= r.layer) {
-                if (!exec.InsertLayer(element, (int)element->GetEffectLayerCount(), false)) break;
-            }
-            EffectLayer* layer = element->GetEffectLayer(r.layer);
-            if (!layer) continue;
-            int targetStart = startMS + (r.start - minStart);
-            int targetEnd = targetStart + (r.end - r.start);
-            if (targetEnd <= targetStart) continue;
-            Effect* e = exec.AddEffect(layer, r.name, r.settings, r.palette,
-                                       targetStart, targetEnd, EFFECT_NOT_SELECTED, false, false);
-            if (e) {
-                migrate(e);
-                _context->RenderEffectForModel(element->GetModelName(),
-                                               targetStart, targetEnd, false);
-                any = true;
-            }
+    std::vector<PresetTarget> targets;
+    for (NSUInteger i = 0; i < rows.count; ++i) {
+        PresetTarget t{ rows[i].intValue, startTimes[i].intValue };
+        const int index = effectIndices[i].intValue;
+        if (index >= 0) {
+            EffectLayer* layer = t.row >= 0 && t.row < rowCount ? rowLayers[t.row] : nullptr;
+            if (!layer || index >= layer->GetEffectCount()) continue;
+            t.effect = layer->GetEffect(index);
         }
         targets.push_back(t);
     }
 
-    int rowCount = (int)_context->GetSequenceElements().GetRowInformationSize();
-    for (const Rec& r : recs) {
-        int targetRow = rowIndex + (r.relRow - minRow);
-        if (targetRow < 0 || targetRow >= rowCount) continue;
-        auto* layer = [self effectLayerForRow:targetRow];
-        if (!layer) continue;
-        int targetStart = startMS + (r.start - minStart);
-        int targetEnd = targetStart + (r.end - r.start);
-        if (targetEnd <= targetStart) continue;
-        Effect* e = _context->GetSequenceElements().GetCommandExecutor().AddEffect(layer, r.name, r.settings, r.palette,
-                                                                                  targetStart, targetEnd, EFFECT_NOT_SELECTED, false, false);
-        if (e) {
-            migrate(e);
-            Element* element = layer->GetParentElement();
-            if (element) {
-                _context->RenderEffectForModel(element->GetModelName(),
-                                               targetStart, targetEnd, false);
-            }
-            any = true;
-        }
+    const PresetApplyResult applied = ApplyPreset(se, preset->GetSettings(), preset->GetXLightsVersion(), rowLayers, targets, usingLayers);
+    NSMutableArray<XLChangedModelRange*>* ranges = [NSMutableArray array];
+    for (const auto& [model, times] : applied.changed) {
+        XLChangedModelRange* r = [[XLChangedModelRange alloc] init];
+        r.modelName = XLShowString(model);
+        r.startMS = times.first;
+        r.endMS = times.second;
+        [ranges addObject:r];
     }
     result.applied = applied.added > 0;
     result.changedRanges = ranges;
