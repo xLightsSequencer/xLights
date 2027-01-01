@@ -12,7 +12,7 @@ conversion on small shows. This suite is the other half: whole layouts, where a
 rule that is right on its own can still leave heads dark.
 
 `baseline.json` records what the importer **does**, not what it should do. Some
-cases are recorded with heads that are dark or aim elsewhere; see *Known gaps*.
+cases are recorded with heads that aim elsewhere or look dark; see *Known gaps*.
 
 ## Why synthetic
 
@@ -116,14 +116,6 @@ any worse head. After an intended change, check the cases that moved and run
 Recorded in the baseline as they are. When one is fixed, `run.py` lists the heads
 as *better*; then run `--update`.
 
-- `mh-over-dmx-base`: every head is dark. The source aims its heads with Moving
-  Head effects, and a DMX effect on the layer below holds the dimmer and shutter
-  open. That light is not carried over.
-- `adv-wheel-mix`: heads that use one channel for all their colors and are dimmed
-  by a submodel on it lose their dimming. The RGB head following one (MH-4) stays
-  dark and the color wheel heads stay on.
-- `bfl-strip-only`, `bfl-strip-only-legacy3d`: 108 of 588 lit frames are dark on
-  every head, and no note says so.
 - `hhl-shutter-only-two-families`, MH-5..8: not a gap. The source heads' dimmer
   can't be told from their layout, so the comparison counts them as never lit.
 

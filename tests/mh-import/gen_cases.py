@@ -1017,8 +1017,7 @@ def c_partial(S):
 
 @case("mh-over-dmx-base", "synthetic", "6 Adv RGBW heads: Moving Head effects set position and colour only; a DMX "
       "effect on the layer below holds the dimmer and opens the separate shutter",
-      "dimmer/shutter from a base DMX layer under Moving Head effects reach the target", frame_ms=25,
-      known=["the dimmer and shutter of the base DMX layer are not carried over, so every head is dark"])
+      "dimmer/shutter from a base DMX layer under Moving Head effects reach the target", frame_ms=25)
 def c_mh_over_dmx(S):
     L = Layout()
     H = plain_adv(L, 6)
