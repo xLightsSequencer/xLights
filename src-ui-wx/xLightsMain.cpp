@@ -185,6 +185,7 @@
 #include "color/xlColourData.h"
 #include "utils/CurlManager.h"
 #include "utils/FileUtils.h"
+#include "utils/GitUtils.h"
 #include "ai/chatGPT.h"
 #include "ai/AIImageDialog.h"
 #include "ai/WxServiceSettingsStore.h"
@@ -832,6 +833,12 @@ xLightsFrame *xLightsFrame::GetFrame() {
 }
 
 xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderOnlyMode, bool unattended, bool checkSequenceMode) :
+#ifdef __WXMSW__
+    // Giving it a real parent here (rather than the default nullptr) avoids a
+    // crash inside wx's best-size calculation when the dialog's own Move()
+    // call runs against a parentless top-level window.
+    _tod("", this),
+#endif
     _presetSequenceElements(this),
     _renderMode(renderOnlyMode),
     color_mgr(this)
@@ -2507,6 +2514,8 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     VideoReader::SetHardwareRenderType(_hwVideoRenderer);
 #endif
 
+    SetupGitMenu();
+
     ReportLoadStatus(_("Finishing startup..."), 100);
     splash.Hide();
 
@@ -3930,6 +3939,122 @@ void xLightsFrame::BackupDirectory(wxString sourceDir, wxString targetDirName, w
     }
 
     SetStatusText("All xml files backed up.");
+}
+
+namespace
+{
+    // Recursively stages every file under dir whose size is <= maxBytes,
+    // skipping .git and Backup folders (mirrors BackupDirectory's subfolder
+    // skip above). Larger files are left unstaged rather than failing the
+    // commit outright.
+    void GitAddFilesUnderLimit(wxString const& dir, wxULongLong const& maxBytes)
+    {
+        wxDir d(dir);
+        if (!d.IsOpened()) {
+            return;
+        }
+
+        wxString file;
+        bool cont = d.GetFirst(&file, "", wxDIR_FILES);
+        while (cont) {
+            wxFileName fn(d.GetNameWithSep() + file);
+            wxULongLong size = fn.GetSize();
+            if (size != wxInvalidSize && size > maxBytes) {
+                spdlog::warn("Git Commit: skipping file over the 100MB limit: {}.", fn.GetFullPath().ToStdString());
+            } else {
+                GitUtils::Instance().AddFile(fn.GetFullPath().ToStdString());
+            }
+            cont = d.GetNext(&file);
+        }
+
+        wxString subdir;
+        cont = d.GetFirst(&subdir, "", wxDIR_DIRS | wxDIR_NO_FOLLOW);
+        while (cont) {
+            if (subdir.Lower() != "backup" && subdir.Lower() != ".git") {
+                GitAddFilesUnderLimit(d.GetNameWithSep() + subdir, maxBytes);
+            }
+            cont = d.GetNext(&subdir);
+        }
+    }
+}
+
+void xLightsFrame::SetupGitMenu()
+{
+    if (!GitUtils::Instance().IsGitInstalled()) {
+        return;
+    }
+
+    size_t pos = MenuFile->GetMenuItemCount();
+    wxMenuItemList const& items = MenuFile->GetMenuItems();
+    for (size_t i = 0; i < items.size(); ++i) {
+        if (items[i]->GetId() == wxID_EXIT) {
+            pos = i;
+            break;
+        }
+    }
+
+    // Insert the separator first, then the submenu before it, so growing
+    // list stays "...Alternate Backup, Git >, ---sep---, Quit".
+    MenuFile->InsertSeparator(pos);
+
+    wxMenu* gitMenu = new wxMenu();
+    const long gitCommitId = wxNewId();
+    const long gitPushId = wxNewId();
+    const long gitPullId = wxNewId();
+    gitMenu->Append(gitCommitId, _("Commit..."));
+    gitMenu->Append(gitPushId, _("Push"));
+    gitMenu->Append(gitPullId, _("Pull"));
+
+    MenuFile->Insert(pos, wxNewId(), _("Git"), gitMenu, wxEmptyString);
+
+    Connect(gitCommitId, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnGitCommit);
+    Connect(gitPushId, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnGitPush);
+    Connect(gitPullId, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnGitPull);
+}
+
+void xLightsFrame::OnGitCommit(wxCommandEvent& event)
+{
+    GitUtils& git = GitUtils::Instance();
+    if (!git.IsFolderInGit()) {
+        if (!git.InitRepo()) {
+            DisplayError("Unable to initialize a git repository in the show folder.", this);
+            return;
+        }
+    }
+
+    static const wxULongLong GIT_MAX_FILE_BYTES = 100ull * 1024 * 1024;
+    GitAddFilesUnderLimit(CurrentDir, GIT_MAX_FILE_BYTES);
+
+    wxTextEntryDialog dlg(this, "Commit message:", "Git Commit", "xLights show update");
+    if (dlg.ShowModal() != wxID_OK) {
+        return;
+    }
+
+    if (git.CommitAll(dlg.GetValue().ToStdString())) {
+        SetStatusText("Git commit completed.");
+    } else {
+        DisplayError("Git commit failed - there may be nothing new to commit.", this);
+    }
+}
+
+void xLightsFrame::OnGitPush(wxCommandEvent& event)
+{
+    std::string output;
+    if (GitUtils::Instance().Push(output)) {
+        SetStatusText("Git push completed.");
+    } else {
+        DisplayError("Git push failed:\n" + output, this);
+    }
+}
+
+void xLightsFrame::OnGitPull(wxCommandEvent& event)
+{
+    std::string output;
+    if (GitUtils::Instance().Pull(output)) {
+        SetStatusText("Git pull completed.");
+    } else {
+        DisplayError("Git pull failed:\n" + output, this);
+    }
 }
 
 bool xLightsFrame::isRandom_(wxControl* ctl, const char* debug)
