@@ -222,7 +222,10 @@ private struct InfoTab: View {
             picked: $pickedMediaURL,
             subdirectory: ""
         ) { storedPath in
-            if viewModel.document.setMediaFilePath(storedPath) { audioChanged() }
+            if viewModel.document.setMediaFilePath(storedPath) {
+                audioChanged()
+                if viewModel.document.audioLengthMS() > 0 { viewModel.dropAudioNotReadBanner() }
+            }
             if overwriteTags {
                 let title = viewModel.document.audioTitle()
                 let artist = viewModel.document.audioArtist()

@@ -3011,7 +3011,7 @@ class SequencerViewModel {
                 try? FileManager.default.removeItem(at: sandbox)
             }
         }.value
-        if wasPackaged { refreshLayoutGroups() }  // back in the own show
+        refreshLayoutGroups()  // a package had its own
 
         collab.clientDocument = false
         collab.overlay = CollabOverlay()
@@ -3131,9 +3131,9 @@ class SequencerViewModel {
         }
     }
 
-    /// A command (automation, undo/redo, a collaborator) or Sequence
-    /// Settings changed the duration or the audio; a splice also moves tags
-    /// and song-structure regions.
+    /// A command (automation, undo/redo, a collaborator) changed the
+    /// duration or the alternate audio tracks; a splice also moves tags and
+    /// song-structure regions.
     func sequenceSettingsChangedByCommand() {
         guard isSequenceLoaded else { return }
         sequenceDurationMS = Int(document.sequenceDurationMS())
