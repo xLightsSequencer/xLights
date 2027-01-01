@@ -44,6 +44,12 @@ jobs:
         ref: ${{ steps.data.outputs.rev }}
         path: xLights-test-data
 
+    # Without the headers xLights is built with no Python, and the runScript test needs it.
+    - name: Install Python for scripts
+      run: |
+        pkg-config --exists python3-embed || { apt-get update -qq && apt-get install -y -qq python3-dev; }
+        pkg-config --modversion python3-embed
+
     # Same shared ccache as Ubuntu CI, so a normal CI build warms this one.
     - name: Make
       env:
