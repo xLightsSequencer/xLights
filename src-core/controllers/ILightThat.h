@@ -25,6 +25,9 @@ private:
         bool grouping = false;
         bool nulls = false;
         bool zigzag = false;
+        std::string linkRole;
+        std::string linkLead;
+        int linkOwnPorts = 0;
     };
     bool GetBoardCapabilities(BoardCapabilities& caps, std::string& error) const;
 

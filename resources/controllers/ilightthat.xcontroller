@@ -38,16 +38,13 @@
         <SupportsPixelZigZag/>
         <MaxZigZag>750</MaxZigZag>
     </AbstractVariant>
-    <Controller Name="Baldrick 8 Port v1">
-		<Variant Name="" Base="ILightThat:BasePixelBaldrickSettings">
-			<MaxPixelPort>8</MaxPixelPort>
-			<MaxSerialPort>0</MaxSerialPort>
-		</Variant>
-    </Controller>
     <Controller Name="Baldrick8">
 		<Variant Name="" Base="ILightThat:BasePixelBaldrickSettings">
 			<MaxPixelPort>8</MaxPixelPort>
 			<MaxSerialPort>0</MaxSerialPort>
+			<AltNames>
+				<AltName>Baldrick 8 Port v1</AltName>
+			</AltNames>
 		</Variant>
 	</Controller>
     <Controller Name="Baldrick17">
@@ -88,6 +85,17 @@
 			<MaxPixelPort>2</MaxPixelPort>
 			<MaxSerialPort>4</MaxSerialPort>
 			<MaxSerialPortChannels>3</MaxSerialPortChannels>
+		</Variant>
+	</Controller>
+    <!-- A group of Baldrick boards. -->
+    <Controller Name="BaldrickPod">
+		<Variant Name="" Base="ILightThat:BasePixelBaldrickSettings">
+			<MaxPixelPort>85</MaxPixelPort>
+			<MaxSerialPort>0</MaxSerialPort>
+			<PreferredInputProtocol>DDP</PreferredInputProtocol>
+			<InputProtocols>
+				<Protocol>ddp</Protocol>
+			</InputProtocols>
 		</Variant>
 	</Controller>
 </Vendor>
