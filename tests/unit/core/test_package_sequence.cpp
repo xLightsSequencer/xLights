@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <list>
 
@@ -806,6 +807,30 @@ TEST_CASE("Repack writes the extracted tree back into a package", "[impexp][pack
     CHECK(Entries(out) == std::set<std::string>{ "a.xsq", "xlights_rgbeffects.xml", "Images/pic.png" });
     CHECK(*ZipUtils::ReadEntry(out.string(), "Images/pic.png") == "PNG");
     CHECK(tmp.Leftovers().size() == 1);
+}
+
+TEST_CASE("Repack leaves out who had the show open and their autosaves", "[impexp][package][repack]") {
+    ScopedTmp tmp;
+    TempDir d;
+    auto zip = d.File("p.xsqz");
+    // Older packages keep everything in a folder named after the show.
+    const std::string root = GENERATE("", "My Show/");
+    CAPTURE(root);
+    REQUIRE(BuildZip(zip, { { root + "a.xsq", XsqDoc("") },
+                            { root + "xlights_rgbeffects.xml", kRgbEffects },
+                            { root + "Images/pic.png", "PNG" },
+                            { root + "Images/.xlights.png", "PNG" },
+                            { root + ".xlights/presence/old.json", "{\"device\":\"Old iPad\"}" } }));
+    SequencePackage pkg(zip, d.path.string(), "t.xsq", nullptr);
+    pkg.Extract();
+    REQUIRE(pkg.IsValid());
+    const fs::path state = fs::path(pkg.GetTempShowFolder()) / ".xlights";
+    REQUIRE(fs::exists(state / "presence" / "old.json"));
+    fs::create_directories(state / "autosave" / "id");
+    std::ofstream(state / "presence" / "new.json") << "{}";
+    std::ofstream(state / "autosave" / "id" / "xlights_effectpresets.jbkp.json") << "{}";
+    REQUIRE(pkg.Repack(zip));
+    CHECK(Entries(zip) == std::set<std::string>{ root + "a.xsq", root + "xlights_rgbeffects.xml", root + "Images/pic.png", root + "Images/.xlights.png" });
 }
 
 TEST_CASE("Repack overwrites its own source package", "[impexp][package][repack]") {

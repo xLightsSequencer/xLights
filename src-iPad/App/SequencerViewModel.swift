@@ -2616,7 +2616,14 @@ class SequencerViewModel {
     /// be in iCloud.
     func tickPresence() {
         // Mid-load or mid-open the document is being rebuilt on another thread.
-        guard isShowFolderLoaded, let show = showFolderPath, !show.isEmpty, !loadInFlight, !openInFlight else { return }
+        guard isShowFolderLoaded, let show = showFolderPath, !show.isEmpty,
+              !loadInFlight, !openInFlight, !isExtractingPackage else { return }
+        if showFolderIsPackage {
+            // A file written there would be packed with the sequence.
+            applyPresenceHint(nil)
+            Task.detached { XLSequenceDocument.clearPresence() }
+            return
+        }
         let sequence = isSequenceLoaded ? document.currentSequencePath() : ""
         let layout = layoutEditorOpen || document.hasUnsavedLayoutChanges()
         let controllers = document.hasUnsavedControllerChanges()

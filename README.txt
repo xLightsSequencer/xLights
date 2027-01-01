@@ -31,6 +31,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  a sequence that was already closed could stay on the screen
     -bug (ryanbuzzanca)          iPad - After a package was closed, the recent sequences were
                                  missing and files in the media folders were not found
+    -bug (ryanbuzzanca)          iPad - A package that was saved held data about your iPad, such as
+                                 its name. Save the package again to take that out
     -bug (ryanbuzzanca)          The log could show a user name and password that were part of a web
                                  or controller address
     -enh (AGFazio)               Import Effects: moving heads sequenced with DMX effects can be converted to Moving Head
