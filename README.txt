@@ -16,14 +16,14 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (cybercop23)            MCP/automation: setFace takes stateOutline, getFaces reports it, and a Faces effect added
                                  without its own outline settings takes it
     -change (cybercop23)         Faces effect: a model with no face lights nothing, instead of some random pixels
+    -bug (ryanbuzzanca)          iPad - Undo and Redo kept the steps of a sequence after you closed
+                                 it, and could change effects in the next one you opened
     -change (cybercop23)         Opening a show saved by a different xLights version no longer marks the layout unsaved
 
     -bug (derwin12)              Automation: runScript runs Python scripts. It treated every file as Lua,
                                  so a .py file failed
     -bug (getjboards)            Value Curve: Flip gave the wrong levels on a slider that does not start at 0, such as
                                  X-axis Center, and changed the hold length of Ramp Up/Down Hold
-    -bug (ryanbuzzanca)          iPad - Undo and Redo kept the steps of a sequence after you closed it,
-                                 and could change effects in the next one you opened
     -bug (ryanbuzzanca)          VU Meter effect: the Timing Event types listed lyric tracks, which
                                  they cannot use, so the effect did not react. An effect that
                                  already has one keeps it until you choose another track (#6809)

@@ -75,7 +75,8 @@ class SequencerViewModel {
     var mediaFolderPaths: [String] = []
     var sequenceName: String?
     var isShowFolderLoaded = false
-    /// Set on every close and every open, also of one sequence over another.
+    /// Every assignment empties the undo history, also true over true: set it
+    /// only when a sequence was closed or opened.
     var isSequenceLoaded = false {
         didSet {
             // Undo steps find their effect by row and index, so in another
