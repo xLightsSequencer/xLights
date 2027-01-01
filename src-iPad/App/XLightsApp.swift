@@ -902,6 +902,13 @@ struct ContentView: View {
                         + "make sure the item is downloaded and try again."
                     return
                 }
+                // A show folder chosen during the copy loads first. The package
+                // loads its own, and the two must not overlap.
+                if viewModel.isLoadingFirstShowFolder {
+                    try? FileManager.default.removeItem(at: sandboxURL.deletingLastPathComponent())
+                    windows.waitingURL = windows.waitingURL ?? url
+                    return
+                }
                 viewModel.openPackagedSequence(sandboxPath: sandboxURL.path,
                                                 originalURL: url,
                                                 discardingChanges: answered.contains(.sequence),

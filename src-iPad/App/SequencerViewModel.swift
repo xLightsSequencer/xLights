@@ -247,9 +247,11 @@ class SequencerViewModel {
         didSet { if oldValue && !openInFlight { runPendingLoadIfIdle() } }
     }
 
-    /// A load, open, create, close or package extract is using the document.
+    /// A load, open, create, close or package extract is using the document,
+    /// or a show folder load is about to: the one at launch, or one that waits
+    /// for access to its folders.
     var isBusyLoading: Bool {
-        loadInFlight || openInFlight || isExtractingPackage || loadingMessage != nil
+        isLoadingFirstShowFolder || openInFlight || isExtractingPackage || loadingMessage != nil
     }
 
     /// What `LoadingOverlay` shows over the main screen. Loads and opens run
