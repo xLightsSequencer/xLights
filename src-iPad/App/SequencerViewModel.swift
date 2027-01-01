@@ -50,6 +50,7 @@ class SequencerViewModel {
     var document = XLSequenceDocument()
     /// Live collaboration (Collaboration.swift).
     var collab = CollabState()
+    let mainWindows = MainWindows()
     var automation = AutomationState()
     @ObservationIgnored var collabVisibleRange: (Int, Int) = (-1, -1)
     @ObservationIgnored var collabPresencePending = false
@@ -206,7 +207,7 @@ class SequencerViewModel {
     /// (latest wins) and fired when the current load terminates.
     private(set) var loadInFlight = false
     /// Until the launch restore has started, a configured folder counts as loading.
-    private var didTryRestore = false
+    private(set) var didTryRestore = false
     /// A load stopped to ask the user to re-grant access to its folders; it
     /// resumes once the re-prompt queue drains.
     private var awaitingShowFolderAccess = false
@@ -275,9 +276,10 @@ class SequencerViewModel {
         if preparingPath == path { preparingPath = nil }
     }
 
-    /// Goes up when a newer file needs no question, so that one about an
-    /// older file leaves the screen, in every window.
-    var openQuestionWithdrawals = 0
+    /// The identity of the sequencer view: goes up with each close, so that a
+    /// window in the background can't keep the Close question for the next
+    /// sequence.
+    private(set) var closedSequences = 0
 
     /// Why a sequence or package was not opened; the app shell shows it.
     var openErrorMessage: String?
@@ -1634,7 +1636,9 @@ class SequencerViewModel {
         finishLoad()
     }
 
-    /// Attempt to load the persisted show folder at app startup.
+    /// Attempt to load the persisted show folder at app startup, once per
+    /// launch: a second main window must not load it again over the changes
+    /// made since.
     /// Returns true if a show folder is configured (and a load is being
     /// kicked off). Since the load itself runs on a detached task,
     /// `isShowFolderLoaded` is generally still false at the moment this
@@ -1642,7 +1646,8 @@ class SequencerViewModel {
     /// with `.onChange` to react to completion.
     @discardableResult
     func restorePersistedShowFolder() -> Bool {
-        defer { didTryRestore = true }
+        guard !didTryRestore else { return false }
+        didTryRestore = true
         guard let path = FolderConfig.showFolder else { return false }
         let mediaFolders = FolderConfig.mediaFolders
         loadShowFolder(path: path, mediaFolders: mediaFolders)
@@ -1844,6 +1849,7 @@ class SequencerViewModel {
         }
         openInFlight = true
         openingPath = path
+        closedSequences += 1
 
         // The bridge's openSequence closes the current sequence first, on the
         // detached thread below — which destroys the Elements and reallocates
@@ -3038,6 +3044,7 @@ class SequencerViewModel {
         }
         openInFlight = true
         isClosingSequence = true
+        closedSequences += 1
         defer {
             openInFlight = false
             isClosingSequence = false
