@@ -363,10 +363,16 @@ private struct PreviewContainer: View {
             // ("No model selected") shows on Model Preview as a
             // helpful hint rather than a failure.
             if let banner = status.bannerMessage {
-                PreviewDiagnosticBanner(message: banner,
-                                         hasRendered: status.hasRenderedSuccessfully)
-                    .allowsHitTesting(false)
-                    .padding(16)
+                VStack(alignment: .trailing, spacing: 4) {
+                    // Keeps the banner below the title, which it would cover
+                    // in a narrow pane.
+                    if !detachedMode { titleLabel.hidden() }
+                    PreviewDiagnosticBanner(message: banner,
+                                             hasRendered: status.hasRenderedSuccessfully)
+                }
+                .allowsHitTesting(false)
+                .padding([.horizontal, .bottom], 16)
+                .padding(.top, detachedMode ? 16 : 6)
             }
 
             VStack(alignment: .trailing, spacing: 4) {
@@ -400,12 +406,7 @@ private struct PreviewContainer: View {
             if !detachedMode {
                 VStack {
                     HStack {
-                        Text(title)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.7))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(.black.opacity(0.4), in: RoundedRectangle(cornerRadius: 4))
+                        titleLabel
                         Spacer()
                     }
                     Spacer()
@@ -438,6 +439,15 @@ private struct PreviewContainer: View {
         }
         .background(Color.black)
         .clipped()
+    }
+
+    private var titleLabel: some View {
+        Text(title)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.white.opacity(0.7))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(.black.opacity(0.4), in: RoundedRectangle(cornerRadius: 4))
     }
 }
 
