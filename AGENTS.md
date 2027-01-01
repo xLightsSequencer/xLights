@@ -382,6 +382,13 @@ can't reach. Each `test_*` function is a case; `--filter <substring>` picks some
 is a minute). The Linux job of
 `Render_Tests.yml` runs it, so its results are in the nightly report.
 
+### Moving head import cases
+
+`tests/mh-import/run.py --exe <xLights>` imports generated vendor-style shows with moving heads through a real
+xLights, renders both sides and compares where the beams point and when they are lit against `baseline.json`. Run it after
+changing `src-core/import_export/MovingHeadImport*`; it is run by hand, not by CI. The baseline records some known
+gaps as they are: see `tests/mh-import/README.md`.
+
 ### Unit tests (Catch2)
 
 `tests/unit/` holds Catch2 tests for `src-core`. Every `tests/unit/test_*.cpp` is
