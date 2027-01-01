@@ -360,6 +360,7 @@ class SeqSettingsDialog: public wxDialog
         void WizardPage2();
         void WizardPage3();
         void ChooseWizardTiming(int ms);
+        void SetWizardTiming(int ms);
         void AdvanceAfterTiming();
         void WizardPage4();
         void WizardPage5();

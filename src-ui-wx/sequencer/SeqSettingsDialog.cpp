@@ -1229,7 +1229,7 @@ void SeqSettingsDialog::FillWizardDoneHint()
         icon = "problem";
         first = _("The sequence is shorter than one frame.");
         second = _wizardDuration == nullptr ? _("Choose a higher frame rate.")
-                                            : wxString::Format(_("Enter at least %s, or choose a higher frame rate."), SequencerDialogs::WizardSecondsText(xml_file->GetFrameMS()));
+                                            : wxString::Format(_("Enter at least %s s, or choose a higher frame rate."), SequencerDialogs::WizardSecondsText(xml_file->GetFrameMS()));
         break;
     case WizardDone::NoModels:
         second = wxString::Format(_("with %s fps."), frameRate);
@@ -1388,6 +1388,9 @@ void SeqSettingsDialog::OnNotebook_Seq_SettingsPageChanged(wxBookCtrlEvent& even
         return; // from a notebook inside one of the pages
     }
     SetHash();
+    if (wizard_active) {
+        ValidateWindow();
+    }
     if (_wizardMainButton) {
         // Not a button on a page that is hidden
         (event.GetSelection() == 0 ? _wizardMainButton.get() : Button_Close)->SetDefault();
@@ -1508,7 +1511,8 @@ void SeqSettingsDialog::SetTimingDisplay(const wxString& timing)
 bool SeqSettingsDialog::UpdateSequenceTiming()
 {
     double duration = wxAtof(TextCtrl_Xml_Seq_Duration->GetValue());
-    if (duration < 0.05) duration = 0.05;
+    // The length of audio is not typed and stays as it is
+    if (duration < 0.05 && xml_file->GetSequenceType() != "Media") duration = 0.05;
 
     bool cont = true;
     if (std::lround(duration * 1000.0) != xml_file->GetSequenceDurationMS()) {
@@ -2414,6 +2418,17 @@ void SeqSettingsDialog::ChooseWizardTiming(int ms)
     if (_wizardDuration != nullptr && !UpdateSequenceTiming()) {
         return;
     }
+    SetWizardTiming(ms);
+    if (!Button_Close->IsThisEnabled()) {
+        // Shorter than one frame: stay here, the line below the frame rates says it
+        RefreshWizardDoneHint();
+        return;
+    }
+    AdvanceAfterTiming();
+}
+
+void SeqSettingsDialog::SetWizardTiming(int ms)
+{
     const std::string timing = std::to_string(ms) + " ms";
     xml_file->SetSequenceTiming(timing);
     if (xml_file->HasAudioMedia()) {
@@ -2421,12 +2436,6 @@ void SeqSettingsDialog::ChooseWizardTiming(int ms)
     }
     SetTimingDisplay(timing);
     ValidateWindow();
-    if (!Button_Close->IsThisEnabled()) {
-        // Shorter than one frame: stay here, the line below the frame rates says it
-        RefreshWizardDoneHint();
-        return;
-    }
-    AdvanceAfterTiming();
 }
 
 void SeqSettingsDialog::AdvanceAfterTiming()
@@ -2538,6 +2547,16 @@ void SeqSettingsDialog::OnCheckBox1Click(wxCommandEvent& event)
 
 void SeqSettingsDialog::OnButton_ModifyTimingClick(wxCommandEvent& event)
 {
+    if (wizard_active) {
+        // Nothing to save, close or move yet: the sequence is still being made
+        CustomTimingDialog dialog(this);
+        dialog.SetTiming(xml_file->GetFrameMS());
+        if (dialog.ShowModal() == wxID_OK) {
+            SetWizardTiming(dialog.GetValue());
+        }
+        return;
+    }
+
     if (wxMessageBox("Are you sure?  Modifying the timing interval will cause the sequence to be Saved, Closed, then Re-Opened.  Effects will be moved to the nearest interval", "Are you sure?", wxYES_NO | wxCENTER, this) == wxNO)
     {
         return;
