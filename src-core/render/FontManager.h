@@ -13,8 +13,10 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "../utils/LatinGlyphs.h"
 #include "../utils/xlImage.h"
 
 // Windows headers #define GetCharWidth to GetCharWidthW/GetCharWidthA — undefine to avoid mangling our method names
@@ -34,6 +36,11 @@ public:
     int GetCharWidth(int ascii) const;
     int GetCapsHeight() const { return caps_height; }
     void SetCapsHeight(int height) { caps_height = height; }
+    void SetRotated(bool r) { rotated = r; }
+
+    // Pixels of a letter, from the top left corner of its cell. The marks of
+    // accented letters can be outside the cell.
+    std::vector<std::pair<int, int>> GetPixels(const LatinGlyph& glyph) const;
 
 private:
     void GatherInfo();
@@ -41,6 +48,7 @@ private:
     int char_width;
     int char_height;
     int caps_height;
+    bool rotated = false;
     int widths[XL_FONT_WIDTHS];
     xlImage image;
 };

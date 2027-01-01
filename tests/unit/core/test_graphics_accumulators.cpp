@@ -453,7 +453,7 @@ TEST_CASE("xlFontInfo widthOf treats unprintable characters as question marks", 
     float q = f.widthOf("?");
     CHECK_THAT(f.widthOf("\x01"), WithinAbs(q, 1e-5));
     CHECK_THAT(f.widthOf("\n"), WithinAbs(q, 1e-5));
-    CHECK_THAT(f.widthOf("\xC3\xA9"), WithinAbs(2 * q, 1e-5));
+    CHECK_THAT(f.widthOf("\xF0\x9F\x8E\x84"), WithinAbs(q, 1e-5)); // one per character, not per byte
     CHECK_THAT(f.widthOf(std::string(1, '\x7f')), WithinAbs(q, 1e-5));
 }
 
@@ -486,6 +486,65 @@ TEST_CASE("xlFontInfo populate skips spaces but advances", "[misc][graphics][fon
     REQUIRE(a.v.size() == 6);
     REQUIRE(b.v.size() == 6);
     CHECK_THAT(b.v[0].x - a.v[0].x, WithinAbs(f.widthOf(" "), 1e-3));
+}
+
+TEST_CASE("xlFontInfo draws accented letters as the letter and its mark", "[misc][graphics][font]") {
+    for (int size : { 8, 10, 12, 16, 24, 40 }) {
+        INFO("font size " << size);
+        auto const& f = xlFontInfo::FindFont(size);
+        CHECK_THAT(f.widthOf("\xC3\xA9"), WithinAbs(f.widthOf("e"), 1e-5));
+        CHECK_THAT(f.widthOf("\xC5\x93"), WithinAbs(f.widthOf("oe"), 1e-5));
+        CHECK_THAT(f.widthOf("\xE2\x80\x99"), WithinAbs(f.widthOf("'"), 1e-5));
+        CHECK_THAT(f.widthOf("a\xC2\xA0" "b"), WithinAbs(f.widthOf("a b"), 1e-5));
+        // a label trimmed in the middle of a letter
+        CHECK_THAT(f.widthOf("Tor\xC3"), WithinAbs(f.widthOf("Tor"), 1e-5));
+
+        RecordingTVA e;
+        RecordingTVA acute;
+        RecordingTVA grave;
+        RecordingTVA cedilla;
+        RecordingTVA diaeresis;
+        f.populate(e, 0, 20, "e");
+        f.populate(acute, 0, 20, "\xC3\xA9");
+        f.populate(grave, 0, 20, "\xC3\xA8");
+        f.populate(cedilla, 0, 20, "\xC3\xA7");
+        f.populate(diaeresis, 0, 20, "\xC3\xAB");
+        REQUIRE(e.v.size() == 6);
+        REQUIRE(acute.v.size() == 12);
+        REQUIRE(grave.v.size() == 12);
+        REQUIRE(cedilla.v.size() == 12);
+        REQUIRE(diaeresis.v.size() == 18);
+        for (int i = 0; i < 6; i++) {
+            CHECK(acute.v[i].x == e.v[i].x);
+            CHECK(acute.v[i].y == e.v[i].y);
+            CHECK(acute.v[i].tx == e.v[i].tx);
+            CHECK(acute.v[i].ty == e.v[i].ty);
+            // the acute is the grave seen in a mirror
+            CHECK_THAT(acute.v[6 + i].x, WithinAbs(grave.v[6 + i].x, 1e-5));
+            CHECK_THAT(acute.v[6 + i].ty, WithinAbs(grave.v[6 + i].ty, 1e-6));
+        }
+        CHECK(acute.v[6].tx > acute.v[8].tx);
+        CHECK(grave.v[6].tx < grave.v[8].tx);
+        // y grows downwards: accent above the middle of the letter, cedilla below
+        const float middle = (e.v[0].y + e.v[1].y) / 2;
+        CHECK(acute.v[6].y < middle);
+        CHECK(cedilla.v[7].y > middle);
+        const float width = f.widthOf("e");
+        CHECK(acute.v[6].x > -1);
+        CHECK(acute.v[8].x < width + 1);
+
+        if (size == 8) {
+            continue; // no gap under the dot of i at this size
+        }
+        // the accent takes the place of the dot of i
+        RecordingTVA plainI;
+        RecordingTVA iCirc;
+        f.populate(plainI, 0, 20, "i");
+        f.populate(iCirc, 0, 20, "\xC3\xAE");
+        REQUIRE(iCirc.v.size() == 12);
+        CHECK(iCirc.v[1].y > plainI.v[1].y);
+        CHECK(iCirc.v[0].y == plainI.v[0].y);
+    }
 }
 
 TEST_CASE("xlFontInfo populate with empty text adds nothing", "[misc][graphics][font]") {

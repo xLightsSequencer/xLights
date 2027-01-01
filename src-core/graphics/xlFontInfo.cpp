@@ -1,6 +1,9 @@
 
 #include "xlFontInfo.h"
+#include "../utils/LatinGlyphs.h"
 
+#include <algorithm>
+#include <cmath>
 #include <log.h>
 #include <vector>
 #include <map>
@@ -92,20 +95,47 @@ bool xlFontInfo::load(const FontInfoStruct &fi) {
             image.SetRGBA(x, y, 0, 0, 0, alpha);
         }
     }
+    findInk();
     return image.IsOk();
 }
+void xlFontInfo::findInk() {
+    inks.assign(widths.size(), Ink());
+    for (size_t g = 0; g < widths.size(); g++) {
+        const int x0 = (int)std::ceil(1 + (g % 16) * (maxW + 5));
+        const int y0 = (int)(2 + (g / 16) * (maxH + 5));
+        Ink& ink = inks[g];
+        bool gap = false;
+        for (int y = 0; y < (int)maxH; y++) {
+            bool any = false;
+            for (int x = 0; x < (int)std::ceil(widths[g]); x++) {
+                if (x0 + x < image.GetWidth() && y0 + y < image.GetHeight() && image.GetAlpha(x0 + x, y0 + y) > 48) {
+                    ink.left = ink.right == 0 ? x : std::min(ink.left, x);
+                    ink.right = std::max(ink.right, x + 1);
+                    ink.top = ink.bottom == 0 ? y : ink.top;
+                    ink.bottom = y + 1;
+                    any = true;
+                }
+            }
+            if (any && gap && ink.body == 0) {
+                ink.body = y;
+            }
+            gap = !any && ink.bottom > 0;
+        }
+    }
+}
+
 float xlFontInfo::widthOf(const std::string &text, float factor) const {
     float w = 0;
     if (widths.size() < (size_t)('~' - ' ' + 1)) {
         return w;
     }
-    for (int idx = 0; idx < (int)text.size(); idx++) {
-        char ch = text[idx];
+    ForEachLatinGlyph(text, [&](const LatinGlyph &g) {
+        char ch = g.base;
         if (ch < ' ' || ch > '~') {
             ch = '?';
         }
         w += widths[ch - ' '];
-    }
+    });
     return w / factor;
 }
 
@@ -116,41 +146,38 @@ void xlFontInfo::populate(xlVertexTextureAccumulator &va, float x, float yBase, 
     }
 
     va.PreAlloc(6 * text.size());
-    float textureHeight = image.GetHeight();
-    float textureWidth = image.GetWidth();
-    for (int idx = 0; idx < (int)text.size(); idx++) {
-        char ch = text[idx];
-        if (ch < ' ' || ch > '~') {
-            ch = '?';
-        }
-        if (ch == ' ') {
-            x += widths[0] / factor;
-            continue;
-        }
-        int linei = ch;
-        linei -= ' ';
-        linei /= 16.0;
-        float line = linei;
+    const float textureHeight = image.GetHeight();
+    const float textureWidth = image.GetWidth();
 
-        float pos = ch - ' ';
-        pos -= linei * 16.0;
+    // Draws part of a glyph's cell (in font pixels from its top left corner) at
+    // dx, dy font pixels from the top left corner of the letter being drawn.
+    // A mark is one or two pixels thin: snap keeps both ends on whole pixels.
+    auto quad = [&](char ch, float left, float top, float right, float bottom, float dx, float dy, float scale = 1.0f, bool snap = false, bool mirror = false) {
+        int linei = (ch - ' ') / 16;
+        float pos = (ch - ' ') - linei * 16;
 
         float tx = 1 + (pos * (maxW + 5));
-        float tx2 = tx + widths[ch - ' '];
+        tx = (snap ? std::ceil(tx) : tx) + left;
+        float tx2 = tx + (right - left);
+        float ty2 = 2 + (linei * (maxH + 5)) + top;
+        float ty = ty2 + (bottom - top);
 
-        float x2 = x + float(widths[ch - ' ']) / factor;
-
-        float ty2 = 2 + (line * (maxH + 5));
-        float ty = ty2 + maxH;
-
-        float y = yBase;
-        float y2 = yBase - float(maxH) / factor;
+        float x1 = snap ? std::floor(x * factor + dx + 0.5f) / factor : x + dx / factor;
+        float x2 = x1 + (right - left) * scale / factor;
+        float y2 = yBase - (maxH - dy) / factor;
+        float y = y2 + (bottom - top) * scale / factor;
 
         //samples need to be from within the pixel
         ty += 0.45f;
         ty2 += 0.45f;
         tx += 0.45f;
         tx2 += 0.45f;
+        if (mirror) {
+            // the same place inside the pixel, seen from the other side
+            tx -= 0.5f;
+            tx2 -= 0.5f;
+            std::swap(tx, tx2);
+        }
 
         tx /= textureWidth;
         tx2 /= textureWidth;
@@ -159,18 +186,67 @@ void xlFontInfo::populate(xlVertexTextureAccumulator &va, float x, float yBase, 
 
         y += 0.25f/factor;
         y2 += 0.25f/factor;
-        x += 0.25f/factor;
+        x1 += 0.25f/factor;
         x2 += 0.25f/factor;
 
-        va.AddVertex(x, y, tx, ty);
-        va.AddVertex(x, y2, tx, ty2);
+        va.AddVertex(x1, y, tx, ty);
+        va.AddVertex(x1, y2, tx, ty2);
         va.AddVertex(x2, y2, tx2, ty2);
         va.AddVertex(x2, y2, tx2, ty2);
         va.AddVertex(x2, y, tx2, ty);
-        va.AddVertex(x, y, tx, ty);
+        va.AddVertex(x1, y, tx, ty);
+    };
 
-        x += widths[ch - ' '] / factor;
-    }
+    // The marks are the font's own ` ^ ~ , . and o, moved next to the letter.
+    auto addMark = [&](const LatinGlyph &g, float bodyTop) {
+        const Ink &ink = inks[g.base - ' '];
+        const char src = g.mark == '\'' ? '`' : g.mark == '"' ? '.' : g.mark;
+        const Ink &m = inks[src - ' '];
+        const float mw = m.right - m.left;
+        float mh = m.bottom - m.top;
+        if (mw <= 0 || mh <= 0) {
+            return;
+        }
+        float scale = 1.0f;
+        if (g.mark == 'o') {
+            scale = std::min(1.0f, std::max(3.0f, maxH * 0.28f) / mh);
+        } else if (g.mark != ',') {
+            // the tip of a tall ^ is a small one
+            mh = std::min(mh, std::max(3.0f, std::floor(maxH * 0.22f)));
+        }
+        const float center = (ink.left + ink.right) / 2.0f;
+        const float dy = g.mark == ',' ? (float)ink.bottom : bodyTop - std::max(1.0f, std::floor(maxH / 16.0f)) - std::ceil(mh * scale);
+        auto at = [&](float mid) {
+            quad(src, m.left, m.top, m.right, m.top + mh, mid - mw * scale / 2.0f, dy, scale, true, g.mark == '\'');
+        };
+        if (g.mark == '"') {
+            const float half = std::max(1.5f, maxH * 0.11f);
+            at(center - half);
+            at(center + half);
+        } else {
+            at(center);
+        }
+    };
+
+    ForEachLatinGlyph(text, [&](const LatinGlyph &g) {
+        char ch = g.base;
+        if (ch < ' ' || ch > '~') {
+            ch = '?';
+        }
+        const float width = widths[ch - ' '];
+        if (ch != ' ') {
+            const bool marked = g.mark != 0 && g.base == ch;
+            // an accent takes the place of the dot of i and j
+            const Ink &ink = inks[ch - ' '];
+            const float top = marked && g.mark != ',' && (ch == 'i' || ch == 'j') ? ink.body : 0;
+            quad(ch, 0, top, width, maxH, 0, top);
+            if (marked) {
+                addMark(g, top > 0 ? top : ink.top);
+            }
+            x += 0.25f/factor;
+        }
+        x += width / factor;
+    });
 }
 
 // FONTS is mutated (insert + xlFontInfo::init writes fields) from any thread that

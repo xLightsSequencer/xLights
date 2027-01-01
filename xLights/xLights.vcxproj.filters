@@ -3129,6 +3129,9 @@
       <Filter>Controllers</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\sequencer\BulkEditComboDialog.h" />
+    <ClInclude Include="..\src-core\utils\LatinGlyphs.h">
+      <Filter>utils</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\utils\string_utils.h">
       <Filter>utils</Filter>
     </ClInclude>
