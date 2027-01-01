@@ -137,7 +137,7 @@ struct NewSequenceWizardView: View {
     // The desktop warns above an hour: longer sequences can run out of memory.
     private static let durations = 0.05...3600.0
     /// For a musical sequence whose audio file can't be read; `audioNotReadMessage` tells it.
-    private static let noAudioSeconds = 30.0
+    private static let noAudioMS = 30000
 
     /// Nil while the duration is not a number in range.
     private var durationSeconds: Double? {
@@ -146,10 +146,26 @@ struct NewSequenceWizardView: View {
         return seconds
     }
 
+    private var durationMS: Int? {
+        durationSeconds.map { Int(($0 * 1000).rounded()) }
+    }
+
+    /// A sequence without one whole frame can't be saved. Only for a typed duration: that of an
+    /// audio file is not known here.
+    private var shorterThanFrame: Bool {
+        guard type != .musical, let durationMS, let frameMS else { return false }
+        return durationMS < frameMS
+    }
+
     private static func fpsText(_ ms: Int) -> String {
         let fps = 1000 / Double(ms)
         return fps.formatted(.number.precision(.fractionLength(0...1))
             .rounded(rule: .toNearestOrAwayFromZero)) + " fps"
+    }
+
+    private static func secondsText(_ seconds: Double) -> String {
+        seconds.formatted(.number.precision(.fractionLength(0...3))
+            .rounded(rule: .toNearestOrAwayFromZero)) + " s"
     }
 
     var body: some View {
@@ -327,6 +343,9 @@ struct NewSequenceWizardView: View {
                         if durationSeconds == nil {
                             Text("Enter a number from 0.05 to 3600.")
                                 .font(.caption)
+                        } else if shorterThanFrame {
+                            Text("Shorter than one frame. Enter a longer duration or choose a higher frame rate.")
+                                .font(.caption)
                         }
                     }
                     Spacer(minLength: 0)
@@ -413,7 +432,7 @@ struct NewSequenceWizardView: View {
             if type == .musical {
                 summaryRow("Media", mediaPath.isEmpty ? "—" : (mediaPath as NSString).lastPathComponent)
             } else if let durationSeconds {
-                summaryRow("Duration", String(format: "%.1f s", durationSeconds))
+                summaryRow("Duration", Self.secondsText(durationSeconds))
             }
             if let ms = frameMS {
                 summaryRow("Frame rate", "\(Self.fpsText(ms)) (\(ms) ms)")
@@ -474,7 +493,7 @@ struct NewSequenceWizardView: View {
         case .type: return true
         case .content:
             guard frameMS != nil else { return false }
-            return type == .musical ? !mediaPath.isEmpty : durationSeconds != nil
+            return type == .musical ? !mediaPath.isEmpty : durationSeconds != nil && !shorterThanFrame
         case .save: return true
         }
     }
@@ -520,8 +539,7 @@ struct NewSequenceWizardView: View {
         guard let frameMS else { return }
         // A musical sequence gets the length of its audio file, not the one typed
         // for another type.
-        guard let seconds = type == .musical ? Self.noAudioSeconds : durationSeconds else { return }
-        let durationMS = Int((seconds * 1000).rounded())
+        guard let durationMS = type == .musical ? Self.noAudioMS : self.durationMS else { return }
         isCreating = true
         Task { @MainActor in
             defer { isCreating = false }

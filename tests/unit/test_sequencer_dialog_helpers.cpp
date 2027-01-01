@@ -4,11 +4,14 @@
 
 using SequencerDialogs::CanvasRowsToTick;
 using SequencerDialogs::FramesPerSecondText;
+using SequencerDialogs::HasOneFrame;
 using SequencerDialogs::LatestEffectEndMS;
 using SequencerDialogs::WhatWizardDoneMakes;
+using SequencerDialogs::WizardCanCreate;
 using SequencerDialogs::WizardDefaultFrameRate;
 using SequencerDialogs::WizardDone;
 using SequencerDialogs::WizardDurationText;
+using SequencerDialogs::WizardSecondsText;
 using SequencerDialogs::WizardTakesDuration;
 
 using Rows = std::vector<int>;
@@ -74,21 +77,57 @@ TEST_CASE("Frames per second are only rounded to a tenth", "[sequencer_dialogs]"
 }
 
 TEST_CASE("New sequence wizard says what Done makes", "[sequencer_dialogs]") {
-    CHECK(WhatWizardDoneMakes(true, "Media", true, "All Models") == WizardDone::AllModels);
-    CHECK(WhatWizardDoneMakes(true, "Animation", false, "Matrix") == WizardDone::View);
-    CHECK(WhatWizardDoneMakes(true, "Animation", false, "Empty") == WizardDone::NoModels);
+    CHECK(WhatWizardDoneMakes("Media", "47.350", 50, true, "All Models") == WizardDone::AllModels);
+    CHECK(WhatWizardDoneMakes("Animation", "30", 50, false, "Matrix") == WizardDone::View);
+    CHECK(WhatWizardDoneMakes("Animation", "30", 50, false, "Empty") == WizardDone::NoModels);
     for (const char* view : { "All Models", "Matrix", "Empty" }) {
         CAPTURE(view);
-        CHECK(WhatWizardDoneMakes(true, "Effect", false, view) == WizardDone::NoModels);
+        CHECK(WhatWizardDoneMakes("Effect", "30", 50, false, view) == WizardDone::NoModels);
     }
 }
 
 TEST_CASE("New sequence wizard says why Done is off", "[sequencer_dialogs]") {
-    CHECK(WhatWizardDoneMakes(false, "Media", true, "All Models") == WizardDone::NoAudio);
-    CHECK(WhatWizardDoneMakes(false, "Media", false, "All Models") == WizardDone::NoLength);
-    // The path of the audio stays in its field when the type is changed.
-    CHECK(WhatWizardDoneMakes(false, "Animation", true, "All Models") == WizardDone::WrongDuration);
-    CHECK(WhatWizardDoneMakes(false, "Effect", true, "All Models") == WizardDone::WrongDuration);
+    CHECK(WhatWizardDoneMakes("Media", "0.000", 50, true, "All Models") == WizardDone::NoAudio);
+    CHECK(WhatWizardDoneMakes("Media", "0.000", 50, false, "All Models") == WizardDone::NoAudioFile);
+    for (const char* type : { "Animation", "Effect" }) {
+        CAPTURE(type);
+        // The path of the audio stays in its field when the type is changed.
+        CHECK(WhatWizardDoneMakes(type, "0.000", 50, true, "All Models") == WizardDone::WrongDuration);
+        CHECK(WhatWizardDoneMakes(type, "45,5", 50, false, "All Models") == WizardDone::WrongDuration);
+        CHECK(WhatWizardDoneMakes(type, "0.01", 1000, false, "All Models") == WizardDone::WrongDuration);
+    }
+}
+
+TEST_CASE("New sequence wizard makes at least one frame", "[sequencer_dialogs]") {
+    for (const char* type : { "Animation", "Effect", "Media" }) {
+        CAPTURE(type);
+        CHECK(WhatWizardDoneMakes(type, "0.5", 1000, true, "Empty") == WizardDone::ShorterThanFrame);
+        CHECK(WhatWizardDoneMakes(type, "0.999", 1000, true, "Empty") == WizardDone::ShorterThanFrame);
+        CHECK(WhatWizardDoneMakes(type, "1", 1000, true, "Empty") == WizardDone::NoModels);
+        CHECK(WhatWizardDoneMakes(type, "0.05", 100, true, "Empty") == WizardDone::ShorterThanFrame);
+        CHECK(WhatWizardDoneMakes(type, "0.05", 50, true, "Empty") == WizardDone::NoModels);
+        CHECK(WhatWizardDoneMakes(type, "0.05", 25, true, "Empty") == WizardDone::NoModels);
+    }
+    CHECK_FALSE(HasOneFrame(0, 0));
+    CHECK_FALSE(HasOneFrame(49, 50));
+    CHECK(HasOneFrame(50, 50));
+}
+
+TEST_CASE("New sequence wizard can only create without a problem", "[sequencer_dialogs]") {
+    for (WizardDone problem : { WizardDone::NoAudio, WizardDone::NoAudioFile, WizardDone::WrongDuration, WizardDone::ShorterThanFrame }) {
+        CAPTURE((int)problem);
+        CHECK_FALSE(WizardCanCreate(problem));
+    }
+    for (WizardDone made : { WizardDone::NoModels, WizardDone::AllModels, WizardDone::View }) {
+        CAPTURE((int)made);
+        CHECK(WizardCanCreate(made));
+    }
+}
+
+TEST_CASE("New sequence wizard shows a frame interval in seconds", "[sequencer_dialogs]") {
+    CHECK(WizardSecondsText(1000) == "1");
+    CHECK(WizardSecondsText(100) == "0.1");
+    CHECK(WizardSecondsText(55) == "0.055");
 }
 
 TEST_CASE("New sequence wizard shows a duration without needless zeros", "[sequencer_dialogs]") {

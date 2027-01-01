@@ -39,6 +39,7 @@ class SequenceElements;
 class ManageMediaPanel;
 class SequenceFacesPanel;
 class xLightsFrame;
+namespace SequencerDialogs { enum class WizardDone; }
 
 class SeqSettingsDialog: public wxDialog
 {
@@ -325,7 +326,6 @@ class SeqSettingsDialog: public wxDialog
         wxWeakRef<wxButton> _wizardMainButton;
         wxSizer* _wizardDoneHint = nullptr; // only on the frame rate page
         wxTextCtrl* _wizardDuration = nullptr; // there too, but not for a musical sequence
-        bool _wizardDurationRule = true; // the wizard is stricter about the length than the Info / Media tab
 
         std::vector<wxGridCellButtonRenderer*> mCellRenderers;
 
@@ -352,7 +352,9 @@ class SeqSettingsDialog: public wxDialog
         wxButton* AddWizardButton(wxSizer* page, const wxString& picture, const wxString& name, const wxString& note, const wxColour& colour = wxNullColour, const wxString& badge = wxEmptyString);
         void AddWizardDuration(wxSizer* page);
         void OnWizardDurationText(wxCommandEvent& event);
+        SequencerDialogs::WizardDone WizardDoneMakes() const;
         void FillWizardDoneHint();
+        void RefreshWizardDoneHint();
         void FinishWizardPage(wxButton* mainButton);
         void WizardPage1();
         void WizardPage2();

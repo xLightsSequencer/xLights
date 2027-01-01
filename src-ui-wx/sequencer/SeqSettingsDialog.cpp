@@ -189,6 +189,15 @@ namespace
 #endif
     }
 
+    void SetFontAndSize(wxStaticText* text, const wxFont& font)
+    {
+        text->SetFont(font);
+        // GTK still has the size for the old font here
+        wxSize size = text->GetBestSize();
+        size.IncTo(text->GetTextExtent(text->GetLabelText()));
+        text->SetMinSize(size);
+    }
+
     // A choice of the wizard: a picture, a name in bold and a short line that says what it is for. It is a real
     // button, for the keyboard and for screen readers, that shows a drawing of itself for each of its states.
     class WizardButton : public wxBitmapButton
@@ -1053,11 +1062,7 @@ wxSizer* SeqSettingsDialog::StartWizardPage(const wxString& heading, const wxStr
 void SeqSettingsDialog::AddWizardHeading(wxSizer* page, const wxString& heading)
 {
     auto* title = new wxStaticText(Panel_Wizard, wxID_ANY, heading);
-    title->SetFont(title->GetFont().Bold().Scaled(1.4f));
-    // GTK still has the size for the old font here
-    wxSize titleSize = title->GetBestSize();
-    titleSize.IncTo(title->GetTextExtent(heading));
-    title->SetMinSize(titleSize);
+    SetFontAndSize(title, title->GetFont().Bold().Scaled(1.4f));
     page->Add(title, 0, wxLEFT | wxRIGHT, FromDIP(WizardButton::MARGIN));
     page->AddSpacer(FromDIP(6));
 }
@@ -1161,12 +1166,11 @@ void SeqSettingsDialog::AddWizardDuration(wxSizer* page)
 void SeqSettingsDialog::OnWizardDurationText(wxCommandEvent& event)
 {
     const wxString text = _wizardDuration->GetValue();
-    const bool wasRight = Button_Close->IsThisEnabled();
+    const auto before = WizardDoneMakes();
     TextCtrl_Xml_Seq_Duration->ChangeValue(text);
     ValidateWindow();
-    if (Button_Close->IsThisEnabled() != wasRight) {
-        FillWizardDoneHint();
-        Panel_Wizard->Layout();
+    if (WizardDoneMakes() != before) {
+        RefreshWizardDoneHint();
     }
     // At once, for the other tabs. More than an hour is stored after the question, on the way to the next page.
     if (Button_Close->IsThisEnabled() && wxAtof(text) <= 3600) {
@@ -1174,31 +1178,49 @@ void SeqSettingsDialog::OnWizardDurationText(wxCommandEvent& event)
     }
 }
 
+SequencerDialogs::WizardDone SeqSettingsDialog::WizardDoneMakes() const
+{
+    return SequencerDialogs::WhatWizardDoneMakes(xml_file->GetSequenceType(), ToStdString(TextCtrl_Xml_Seq_Duration->GetValue()),
+                                                 xml_file->GetFrameMS(), !TextCtrl_Xml_Media_File->GetValue().empty(), selected_view);
+}
+
+void SeqSettingsDialog::RefreshWizardDoneHint()
+{
+    FillWizardDoneHint();
+    Panel_Wizard->Layout();
+    Fit();
+}
+
 // Says what the Done at the bottom of the dialog makes of the sequence without any more choices, or why it is off.
 void SeqSettingsDialog::FillWizardDoneHint()
 {
     using SequencerDialogs::WizardDone;
     const wxString frameRate = SequencerDialogs::FramesPerSecondText(xml_file->GetFrameMS());
-    const bool hasAudioFile = !TextCtrl_Xml_Media_File->GetValue().empty();
     const int width = FromDIP(350);
     wxString icon = "ready";
     wxString first = _("In a hurry? Click <b>Done</b> to create the sequence now");
     wxString second;
-    switch (SequencerDialogs::WhatWizardDoneMakes(Button_Close->IsThisEnabled(), xml_file->GetSequenceType(), hasAudioFile, selected_view)) {
+    switch (WizardDoneMakes()) {
     case WizardDone::NoAudio:
         icon = "problem";
         first = _("The audio file could not be read.");
         second = _("Choose another one on the Info / Media tab.");
         break;
-    case WizardDone::NoLength:
+    case WizardDone::NoAudioFile:
         icon = "problem";
         first = _("The sequence has no length yet.");
-        second = _("Set it on the Info / Media tab.");
+        second = _("Choose an audio file on the Info / Media tab.");
         break;
     case WizardDone::WrongDuration:
         icon = "problem";
         first = _("Enter a duration of at least 0.05 seconds.");
         second = _("Use a point for decimals, such as 45.5.");
+        break;
+    case WizardDone::ShorterThanFrame:
+        icon = "problem";
+        first = _("The sequence is shorter than one frame.");
+        second = _wizardDuration == nullptr ? _("Choose a higher frame rate.")
+                                            : wxString::Format(_("Enter at least %s, or choose a higher frame rate."), SequencerDialogs::WizardSecondsText(xml_file->GetFrameMS()));
         break;
     case WizardDone::NoModels:
         second = wxString::Format(_("with %s fps."), frameRate);
@@ -1217,8 +1239,8 @@ void SeqSettingsDialog::FillWizardDoneHint()
     auto* top = new wxStaticText(Panel_Wizard, wxID_ANY, wxEmptyString);
     if (icon == "problem") {
         // A bold font, not bold words: macOS measures those as if they were not bold and cuts off the end.
-        top->SetFont(top->GetFont().Bold());
         top->SetLabel(first);
+        SetFontAndSize(top, top->GetFont().Bold());
     } else {
         top->SetLabelMarkup(first);
         top->SetMinSize(top->GetBestSize() + wxSize(FromDIP(8), 0)); // the same, but with only one bold word
@@ -1357,9 +1379,6 @@ void SeqSettingsDialog::OnNotebook_Seq_SettingsPageChanged(wxBookCtrlEvent& even
         return; // from a notebook inside one of the pages
     }
     SetHash();
-    if (_wizardDuration != nullptr) {
-        ValidateWindow();
-    }
     if (_wizardMainButton) {
         // Not a button on a page that is hidden
         (event.GetSelection() == 0 ? _wizardMainButton.get() : Button_Close)->SetDefault();
@@ -1372,9 +1391,7 @@ void SeqSettingsDialog::OnNotebook_Seq_SettingsPageChanged(wxBookCtrlEvent& even
             if (_wizardDuration != nullptr) {
                 _wizardDuration->ChangeValue(TextCtrl_Xml_Seq_Duration->GetValue());
             }
-            FillWizardDoneHint();
-            Panel_Wizard->Layout();
-            Fit();
+            RefreshWizardDoneHint();
         }
     }
     // Expand the media tree groups when the Media tab becomes visible.  We can't
@@ -1486,7 +1503,11 @@ bool SeqSettingsDialog::UpdateSequenceTiming()
             }
         }
         if (cont) {
-            xml_file->SetSequenceDuration(TextCtrl_Xml_Seq_Duration->GetValue());
+            if (wizard_active) {
+                xml_file->SetSequenceDuration(duration);
+            } else {
+                xml_file->SetSequenceDuration(TextCtrl_Xml_Seq_Duration->GetValue());
+            }
             xLightsParent->UpdateSequenceLength();
             xLightsParent->SetSequenceEnd(xml_file->GetSequenceDurationMS());
         }
@@ -2381,6 +2402,12 @@ void SeqSettingsDialog::ChooseWizardTiming(int ms)
         xml_file->GetMedia()->SetFrameInterval(ms);
     }
     SetTimingDisplay(timing);
+    ValidateWindow();
+    if (!Button_Close->IsThisEnabled()) {
+        // Shorter than one frame: stay here, the line below the frame rates says it
+        RefreshWizardDoneHint();
+        return;
+    }
     AdvanceAfterTiming();
 }
 
@@ -2559,15 +2586,17 @@ void SeqSettingsDialog::ValidateWindow()
     else if (duration > 3600.0) {
         problem = "Longer than an hour: xLights can run out of memory and crash.";
     }
-    // The Info / Media tab keeps its own, looser rule. On a tab without the length, the rule of the tab before holds.
-    if (_wizardDuration != nullptr) {
-        const wxWindow* const page = Notebook_Seq_Settings->GetCurrentPage();
-        if (page == Panel_Wizard || page == PanelInfo) {
-            _wizardDurationRule = page == Panel_Wizard;
+    bool canChooseRate = ok;
+    if (wizard_active) {
+        using SequencerDialogs::WizardDone;
+        const WizardDone done = WizardDoneMakes();
+        ok = SequencerDialogs::WizardCanCreate(done);
+        canChooseRate = ok || done == WizardDone::ShorterThanFrame;
+        if (done == WizardDone::WrongDuration) {
+            problem = _("Enter at least 0.05 seconds, with a point for decimals (45.5).");
+        } else if (done == WizardDone::ShorterThanFrame) {
+            problem = wxString::Format(_("Shorter than one frame (%d ms)."), xml_file->GetFrameMS());
         }
-    }
-    if (_wizardDuration != nullptr && _wizardDurationRule) {
-        ok = SequencerDialogs::WizardTakesDuration(ToStdString(TextCtrl_Xml_Seq_Duration->GetValue()));
     }
     StaticText_DurationProblem->SetLabelText(problem);
     if (StaticText_DurationProblem->IsShown() == problem.empty()) {
@@ -2580,9 +2609,10 @@ void SeqSettingsDialog::ValidateWindow()
     if (Button_QuickStart != nullptr) Button_QuickStart->Enable(ok);
     if (_wizardDoneHint != nullptr) {
         // The frame rates lead to the next page or create the sequence. The line below them says what is wrong.
+        // A higher one can make room for a frame.
         for (wxWindow* window : Panel_Wizard->GetChildren()) {
             if (dynamic_cast<wxButton*>(window) != nullptr) {
-                window->Enable(ok);
+                window->Enable(canChooseRate);
             }
         }
     }

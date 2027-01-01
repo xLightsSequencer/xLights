@@ -42,6 +42,7 @@
 #include "utils/ShowAutosave.h"
 #include "utils/ShowPresence.h"
 #include "utils/ShowFileGuard.h"
+#include "utils/SequencerDialogHelpers.h"
 #include "utils/ShowGuid.h"
 #include "utils/UtilFunctions.h"
 #include "utils/string_utils.h"
@@ -763,7 +764,7 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
                     frameMS:(int)frameMS {
     if (!_context) return NO;
     if (savePath.length == 0) return NO;
-    if (durationMS <= 0 || frameMS <= 0) return NO;
+    if (frameMS <= 0 || !SequencerDialogs::HasOneFrame(durationMS, frameMS)) return NO;
     std::string typeStr([type UTF8String]);
     if (typeStr != "Media" && typeStr != "Animation" && typeStr != "Effect") {
         return NO;
@@ -791,8 +792,8 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
     sf->SetSequenceDurationMS(durationMS);
     sf->SetSequenceTiming(std::to_string(frameMS) + " ms");
     if (typeStr == "Media" && mediaPath.length > 0) {
-        // SetMediaFile only loads the audio from a full path, and the wizard
-        // passes one relative to the show folder.
+        // The wizard may have copied the file into the show folder just now.
+        // This forgets an earlier search that missed it.
         const std::string& showDir = _context->GetShowDirectory();
         std::string mediaFile([mediaPath UTF8String]);
         std::string why;
@@ -800,9 +801,10 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
             spdlog::warn("XLSequenceDocument: new sequence: {}", why);
         }
         sf->SetMediaFile(showDir, mediaFile, /*overwrite_tags=*/false);
-        // As on the desktop, a musical sequence is as long as its audio.
+        // As on the desktop, a musical sequence is as long as its audio. With
+        // less than one frame it could not be saved.
         if (const AudioManager* media = sf->GetMedia(); media != nullptr && media->LengthMS() > 0) {
-            sf->SetSequenceDurationMS((int)media->LengthMS());
+            sf->SetSequenceDurationMS(std::max((int)media->LengthMS(), frameMS));
         }
     }
 
