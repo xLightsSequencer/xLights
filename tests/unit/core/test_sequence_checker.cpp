@@ -209,6 +209,35 @@ TEST_CASE("An issue with an effect on a node names that node", "[diagnostics][ch
     CHECK(named == std::vector<std::string>{ "M/Top/Node 3", "M/Top/Node 3", "M/Strand 2/Node 3", "M/Strand 2/Node 3" });
 }
 
+// Check Sequence is where these are reported: a window that edits the model need not repeat them.
+TEST_CASE("Model checks list the missing and the duplicate nodes of a custom model", "[diagnostics][checksequence][model_editors]") {
+    CheckerFixture f;
+    pugi::xml_document doc;
+    REQUIRE(doc.load_string("<model name=\"Custom A\" DisplayAs=\"Custom\" StartChannel=\"1000\" CustomWidth=\"14\" CustomHeight=\"1\" "
+                            "CustomModel=\"1,2,3,4,5,6,7,8,9,10,11,12,14,5\"/>"));
+    REQUIRE(f.ctx.AllModels.createAndAddModel(doc.first_child(), 100, 100) != nullptr);
+    f.ctx.AllModels.RecalcStartChannels();
+
+    CheckSequenceReport report;
+    for (const auto& s : CheckSequenceReport::REPORT_SECTIONS) {
+        report.AddSection(s);
+    }
+    SequenceChecker checker(f.ctx._sequenceElements, f.ctx.AllModels, *f.ctx.GetOutputManager(), &f.seqFile, "", nullptr);
+    checker.RunModelChecks(report);
+
+    std::string settings;
+    for (const auto& s : report.GetSections()) {
+        for (const auto& i : s.issues) {
+            if (s.id == "models" && i.category == "settings" && i.modelName == "Custom A") {
+                settings += i.message + "\n";
+            }
+        }
+    }
+    INFO(settings);
+    CHECK(settings.find("missing node 13.") != std::string::npos);
+    CHECK(settings.find("5th node has 2 instances") != std::string::npos);
+}
+
 TEST_CASE("File reference checks probe video files for media compatibility", "[diagnostics][checksequence][mediacompat]") {
     TempDir d;
     CheckerFixture f;

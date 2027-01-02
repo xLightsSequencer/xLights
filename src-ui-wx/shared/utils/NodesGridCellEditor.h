@@ -51,6 +51,7 @@ protected:
     wxGrid* m_grid;
 
     wxString        m_value;
+    wxArrayInt      m_shown; // the entries that were selected for m_value
 
     wxDECLARE_NO_COPY_CLASS(NodesGridCellEditor);
 };

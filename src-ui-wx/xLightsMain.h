@@ -2097,7 +2097,7 @@ public:
     bool RenameModel(const std::string old_name, const std::string& new_name);
     bool RenameObject(const std::string old_name, const std::string& new_name);
     void ReplaceModelWithModelFixGroups(const std::string& oldModel, const std::string& newModel);
-    bool EnsureSequenceElementsAreOrderedCorrectly(const std::string ModelName, std::vector<std::string>& submodelOrder);
+    void EnsureSequenceElementsAreOrderedCorrectly(const std::string& ModelName, const std::vector<std::string>& submodelOrder);
     void UpdateSequenceLength();
     SequenceFile* GetOpenSequenceFile() override { return CurrentSeqXmlFile; }
     void OnSequenceSettingsChanged(bool duration, bool altTracks) override;
@@ -2361,6 +2361,8 @@ public:
                     pugi::xml_node modelGroupsNode,
                     pugi::xml_node viewObjectsNode);
     void UpdateModelsList(bool updateLayoutLists = true);
+    // After submodels were replaced and no model was added: cheaper than UpdateModelsList
+    void DropDeletedPreviewModels();
     void RowHeadingsChanged( wxCommandEvent& event);
     void DoForceSequencerRefresh();
     void AddPreviewOption(LayoutGroup* grp);

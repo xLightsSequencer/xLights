@@ -28,6 +28,7 @@
 #include <wx/filepicker.h>
 #include "shared/utils/wxModelGridCellRenderer.h"
 #include "UtilClasses.h"
+#include "utils/ModelEditorHelpers.h"
 #include "shared/utils/wxUtilities.h"
 
 class Model;
@@ -41,7 +42,12 @@ class NodeSelectGrid: public wxDialog
 	void SetGridSizeForFont(const wxFont& font);
     void StartOutputToLights();
     bool StopOutputToLights();
-    void SelectNode(bool select, int row, int col, int node, bool addRemove = false);
+
+    using NodeCell = ModelEditors::NodeCell;
+    // Null when the cell is empty
+    NodeCell* FindCell(int row, int col);
+    void ShowSelected(const NodeCell& cell);
+    void SelectNode(bool select, NodeCell& cell, bool addRemove = false);
 
 	public:
 
@@ -83,6 +89,9 @@ class NodeSelectGrid: public wxDialog
 	    wxTimer timer1;
         OutputManager* _outputManager = nullptr;
         std::vector<uint32_t> _selected;
+        // The cells with a node, column by column from the top. The grid of a big model is nearly
+        // empty, and going through all of it takes too long to do at each click.
+        std::vector<NodeCell> _cells;
         wxImage* bkg_image = nullptr;
         wxModelGridCellRenderer* renderer = nullptr;
         bool bkgrd_active = true;
@@ -123,7 +132,6 @@ class NodeSelectGrid: public wxDialog
         void LoadGrid(const std::vector<wxString>& rows);
         void ValidateWindow() const;
         std::vector<int> DecodeNodeList(const std::vector<wxString> &rows) const;
-        wxString EncodeNodeLine(const std::vector<wxString> &nodes, const bool sort) const;
         void ImportModel(const std::string &filename);
         void ImportModelXML(pugi::xml_node xmlData);
 		void UpdateSelectedFromText();

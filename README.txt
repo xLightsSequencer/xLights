@@ -77,6 +77,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  interval from 10 to 1000 ms, also for a musical sequence
     -bug (ryanbuzzanca)          iPad - A new musical sequence was always 30 seconds long. Now it is
                                  as long as its audio file
+    -enh (ryanbuzzanca)          Faces, States, SubModels, Select Nodes, Custom Model: much faster
+                                 in large shows
+    -bug (ryanbuzzanca)          Faces, States, SubModels: some changes did not reach the lists,
+                                 sequencer rows and effects
+    -bug (ryanbuzzanca)          iPad - Changing a submodel removed the aliases of all submodels of
+                                 the model
     -bug (ryanbuzzanca)          iPad - New sequence wizard: a huge duration closed the app. Now the
                                  longest is one hour
     -bug (ryanbuzzanca)          iPad - Sequence Settings: an audio file chosen from the show folder

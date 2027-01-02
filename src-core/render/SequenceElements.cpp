@@ -1727,6 +1727,39 @@ void SequenceElements::addTimingElement(TimingElement* elem, std::vector<Row_Inf
     timingColorIndex++;
 }
 
+bool SequenceElements::SetSubModelOrder(const std::string& model, const std::vector<std::string>& submodels)
+{
+    ModelElement* element = dynamic_cast<ModelElement*>(GetElement(model));
+    if (element == nullptr) {
+        return false;
+    }
+
+    std::vector<SubModelElement*> old;
+    for (int i = 0; i < element->GetSubModelCount(); i++) {
+        old.push_back(element->GetSubModel(i));
+    }
+    if (std::equal(old.begin(), old.end(), submodels.begin(), submodels.end(),
+                   [](const SubModelElement* e, const std::string& name) { return e->GetName() == name; })) {
+        return false;
+    }
+
+    element->RemoveAllSubModels(); // does not delete them
+    for (const auto& name : submodels) {
+        auto it = std::find_if(old.begin(), old.end(), [&name](const SubModelElement* e) { return e->GetName() == name; });
+        if (it != old.end()) {
+            element->AddSubModel(*it);
+            old.erase(it);
+        } else {
+            element->GetSubModel(name, true);
+        }
+    }
+    for (auto* e : old) {
+        delete e;
+    }
+    PopulateRowInformation(); // it still has the old order and the deleted rows
+    return true;
+}
+
 void SequenceElements::PopulateRowInformation()
 {
     int rowIndex = 0;

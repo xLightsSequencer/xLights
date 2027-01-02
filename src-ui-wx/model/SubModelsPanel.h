@@ -10,6 +10,8 @@
  **************************************************************/
 
 #include <map>
+#include <string>
+#include <unordered_set>
 #include <vector>
 #include <functional>
 #include <pugixml.hpp>
@@ -72,8 +74,8 @@ public:
 class SubModelsPanel : public wxPanel {
     struct SubModelInfo {
         SubModelInfo() {}
-        SubModelInfo(const wxString& n) : name(n), oldName(n) {}
-        SubModelInfo(const SubModelInfo& n) : name(n.name), oldName(n.oldName),
+        SubModelInfo(const wxString& n) : name(n), oldName(n), firstName(n) {}
+        SubModelInfo(const SubModelInfo& n) : name(n.name), oldName(n.oldName), firstName(n.firstName), inModel(n.inModel),
             vertical(n.vertical), isRanges(n.isRanges), subBuffer(n.subBuffer),
             bufferStyle(n.bufferStyle), strands(n.strands) {}
 
@@ -88,6 +90,8 @@ class SubModelsPanel : public wxPanel {
 
         wxString name;
         wxString oldName;
+        wxString firstName;    // when the window opened or it was added
+        bool inModel{ false }; // the model has it, as oldName
         bool vertical{ false };
         bool isRanges{ true };
         wxString subBuffer;
@@ -127,6 +131,9 @@ class SubModelsPanel : public wxPanel {
 
     wxWindow* _parent = nullptr;
     bool shouldProcessGridCellChanged = true;
+    bool _selecting = false; // inside Select()
+    std::map<wxString, int> _nameWidths; // in the list, at the scaling _nameWidthsScale
+    int _nameWidthsScale = 0;
 
     std::vector<SubModelInfo*> _subModels;
     std::vector<SubModelInfo> _originalSubModels;
@@ -134,6 +141,7 @@ class SubModelsPanel : public wxPanel {
     // invisible to the _subModels/_originalSubModels diff in HasChanges(). Track
     // it separately so the change is still reported to the caller on OK.
     bool _aliasesChanged = false;
+    bool _savedToModel = false; // before OK, for the aliases of a new submodel
 
     void StartOutputToLights();
     bool StopOutputToLights();
@@ -148,10 +156,14 @@ public:
     void SetChangeCallback(std::function<void()> cb) { _changeCallback = std::move(cb); }
 
     void Setup(Model* m);
-    void Save();
+    bool Save(); // false if a render could not be stopped
+    // Before submodels, faces or states are replaced. False if the render did not stop.
+    static bool StopRender();
     // A click on a button does not take the focus on macOS, so what was just typed is not applied yet.
     void ApplyTyping();
     [[nodiscard]] bool HasChanges() const;
+    // Submodels were added, removed, renamed or put in another order.
+    [[nodiscard]] bool HaveNamesChanged() const;
 
     void OnActivate();
     void OnDeactivate();
@@ -290,7 +302,7 @@ private:
     static const long ID_SLIDER_ANIM_TRAIL;
     static const long ID_ANIM_TIMER;
 
-    void SaveSubModelInfoIntoThisModel(Model* m);
+    bool SaveSubModelInfoIntoThisModel(Model* m); // false if a render could not be stopped
     wxString GetSelectedName() const;
     int GetSelectedIndex() const;
     wxString GetSelectedNames();
@@ -300,8 +312,8 @@ private:
 
     void MoveSelectedModelsTo(int indexTo);
     void RemoveSubModelFromList(wxString name);
-    wxString GenerateSubModelName(wxString basename);
-    bool IsUniqueName(wxString const& newname) const;
+    std::unordered_set<std::string> GetNamesInUse() const;
+    wxString GenerateSubModelName(const wxString& basename) const;
     void ImportCustomModel(std::string filename);
     void CreateSubmodel(const std::string& name, const std::list<std::string>& nodes);
     void FixNodes(pugi::xml_node n, const std::string& attribute, std::map<int, int>& nodeMap);

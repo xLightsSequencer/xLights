@@ -29,6 +29,7 @@
 
 #include <set>
 #include <thread>
+#include <unordered_set>
 
 #ifdef __APPLE__
 #include <copyfile.h>
@@ -1809,65 +1810,11 @@ void xLightsFrame::CreateDefaultEffectsXml(pugi::xml_document& doc)
 
 // This ensures submodels are in the right order in the sequence elements after the user
 // reorders them in the ssubmodel dialog
-bool xLightsFrame::EnsureSequenceElementsAreOrderedCorrectly(const std::string ModelName, std::vector<std::string>& submodelOrder)
+void xLightsFrame::EnsureSequenceElementsAreOrderedCorrectly(const std::string& ModelName, const std::vector<std::string>& submodelOrder)
 {
-    ModelElement* elementToCheck = dynamic_cast<ModelElement*>(_sequenceElements.GetElement(ModelName));
-
-    if (elementToCheck != nullptr) {
-        // Check if they are already right and in the right order
-        bool identical = true;
-        if ((size_t)elementToCheck->GetSubModelCount() == submodelOrder.size()) {
-            for (int i = 0; i < elementToCheck->GetSubModelCount(); i++) {
-                if (elementToCheck->GetSubModel(i)->GetName() != submodelOrder[i]) {
-                    identical = false;
-                    break;
-                }
-            }
-        } else {
-            identical = false;
-        }
-
-        if (identical) {
-            // no changes we can exit
-            return false;
-        }
-
-        // Grab the existing elements
-        std::list<SubModelElement*> oldList;
-        for (int i = 0; i < elementToCheck->GetSubModelCount(); i++) {
-            oldList.push_back(elementToCheck->GetSubModel(i));
-        }
-
-        // remove but dont delete all submodels
-        elementToCheck->RemoveAllSubModels();
-
-        // Now add them back in the right order
-        for (auto msm = submodelOrder.begin(); msm != submodelOrder.end(); ++msm) {
-            bool found = false;
-            for (auto it = oldList.begin(); it != oldList.end(); ++it) {
-                if ((*it)->GetName() == *msm) {
-                    elementToCheck->AddSubModel(*it);
-                    oldList.erase(it);
-                    found = true;
-                    break;
-                }
-            }
-
-            if (!found) {
-                // add the submodel as it didnt previously exist
-                elementToCheck->GetSubModel(*msm, true);
-            }
-        }
-
-        // delete any that are no longer there
-        for (auto it = oldList.begin(); it != oldList.end(); ++it) {
-            delete *it;
-        }
-
-        return true;
+    if (_sequenceElements.SetSubModelOrder(ModelName, submodelOrder)) {
+        ResizeMainSequencer();
     }
-
-    return false;
 }
 
 bool xLightsFrame::RenameModel(const std::string OldName, const std::string& NewName)
@@ -2185,6 +2132,23 @@ void xLightsFrame::UpdateModelsList(bool updateLayoutLists)
     displayElementsPanel->UpdateModelsForSelectedView();
 
     UpdateLayoutSave();
+}
+
+void xLightsFrame::DropDeletedPreviewModels()
+{
+    std::unordered_set<const Model*> live;
+    for (const auto& it : AllModels) {
+        live.insert(it.second);
+        for (const auto* sm : it.second->GetSubModels()) {
+            live.insert(sm);
+        }
+    }
+    auto deleted = [&live](const Model* m) { return !live.contains(m); };
+    std::erase_if(PreviewModels, deleted);
+    for (const auto& [name, group] : LayoutGroups) {
+        std::erase_if(group->GetModels(), deleted);
+    }
+    PreviewModelsGeneration = AllModels.GetModelGeneration();
 }
 
 static const std::string FSEQ_ONLY_REASON = "Only FSEQ data was found, there is no sequence to check.";

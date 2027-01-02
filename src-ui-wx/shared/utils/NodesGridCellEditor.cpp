@@ -11,6 +11,8 @@
 #include "shared/utils/NodesGridCellEditor.h"
 #include <wx/tokenzr.h>
 
+#include <algorithm>
+
 wxGridCellEditor *NodesGridCellEditor::Clone() const
 {
     NodesGridCellEditor *editor = new NodesGridCellEditor;
@@ -76,6 +78,10 @@ void NodesGridCellEditor::BeginEdit(int row, int col, wxGrid* grid) {
 
 #ifdef __linux__
     // wxGridCellEditorEvtHandler is undefined on Linux, need a workaround
+    // the cells of a column share one editor, so show the value of this one
+    m_value = grid->GetTable()->GetValue(row, col);
+    Reset();
+    ListBox()->GetSelections(m_shown);
     return;
 #endif
 
@@ -86,6 +92,9 @@ void NodesGridCellEditor::BeginEdit(int row, int col, wxGrid* grid) {
     // Don't immediately end if we get a kill focus event within BeginEdit
     if (evtHandler) {
         evtHandler->SetInSetFocus(true);
+        // the cells of a column share one editor, so this runs again for the next cell
+        evtHandler->Unbind(wxEVT_COMMAND_LISTBOX_SELECTED, &NodesGridCellEditor::SelectionChanged, this);
+        evtHandler->Unbind(wxEVT_COMMAND_LISTBOX_DOUBLECLICKED, &NodesGridCellEditor::EditDone, this);
         evtHandler->Bind(wxEVT_COMMAND_LISTBOX_SELECTED, &NodesGridCellEditor::SelectionChanged, this);
         evtHandler->Bind(wxEVT_COMMAND_LISTBOX_DOUBLECLICKED, &NodesGridCellEditor::EditDone, this);
         m_grid = grid; //allow custom events to access grid
@@ -95,12 +104,14 @@ void NodesGridCellEditor::BeginEdit(int row, int col, wxGrid* grid) {
     wxEvtHandler* evtHandler2 = NULL;
     if (m_text) evtHandler2 = m_text->GetEventHandler();
     if (evtHandler2) {
+        evtHandler2->Unbind(wxEVT_LEFT_DOWN, &NodesGridCellEditor::EditDone2, this);
         evtHandler2->Bind(wxEVT_LEFT_DOWN, &NodesGridCellEditor::EditDone2, this);
     }
 
     m_value = grid->GetTable()->GetValue(row, col);
 
     Reset(); // this updates combo box to correspond to m_value
+    ListBox()->GetSelections(m_shown);
     m_text->SetLabel(GetValue()); //show intermediate results
     m_text->Show();
 
@@ -122,8 +133,11 @@ bool NodesGridCellEditor::EndEdit(int notWXUNUSED(row),
     wxString *newval)
 {
     m_text->Hide();
+    // The cell can name something that isn't in the list. That stays unless the selection is changed.
+    wxArrayInt selected;
+    ListBox()->GetSelections(selected);
     const wxString value = GetValue();
-    if (value == m_value)
+    if (value == m_value || std::equal(selected.begin(), selected.end(), m_shown.begin(), m_shown.end()))
         return false;
 
     m_value = value;
@@ -144,7 +158,8 @@ void NodesGridCellEditor::Reset()
     while (wtkz.HasMoreTokens()) //single iteration for model name, maybe multiple for node#s
     {
         wxString valstr = wtkz.GetNextToken();
-        for (size_t i = 0; i < ListBox()->GetCount(); ++i) {
+        // The first entry is blank, to clear the cell. It stands for no node, also not for one without a name.
+        for (size_t i = valstr.empty() ? 1 : 0; i < ListBox()->GetCount(); ++i) {
             if (ListBox()->GetString(i) == valstr) {
                 ListBox()->SetSelection(i);
             }

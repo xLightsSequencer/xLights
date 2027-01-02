@@ -34,6 +34,8 @@
 
 #include <glm/mat3x3.hpp>
 
+#include <functional>
+
 class CustomModel;
 class CustomNotebook;
 class CopyPasteGrid;
@@ -67,6 +69,7 @@ class CustomModelDialog: public wxDialog
     std::vector<std::vector<std::vector<int>>> GetModelData();
     void UpdatePreview(int width, int height, int depth, const std::vector<std::vector<std::vector<int>>>& modelData);
     void UpdatePreview();
+    void RedrawPreview();
     void ConfirmTyping();
     void ValidateWindow();
     void UpdateBkgOffsetLabel();
@@ -280,7 +283,7 @@ class CustomModelDialog: public wxDialog
 		void Find();
 		void FindLast();
 		void MakeSingleNode();
-		bool AdjustNodeBy(int node, int adjust);
+		void ChangeNodeNumbers(const std::function<long(long)>& change);
         void TrimSpace();
         void ShrinkSpace(float min);
         void ExpandSpace();

@@ -41,6 +41,7 @@
 
 #include "models/SubModelOps.h"
 #include <wx/progdlg.h>
+#include <wx/utils.h>
 #include "models/Model.h"
 #include "models/CustomModel.h"
 #include "sequencer/SubBufferPanel.h"
@@ -66,6 +67,7 @@
 #include "XmlSerializer/XmlSerializeFunctions.h"
 
 #include "utils/NodeUtils.h"
+#include "utils/ModelEditorHelpers.h"
 #include "models/SubModelSymmetrize.h"
 
 #include <log.h>
@@ -574,6 +576,10 @@ void SubModelsPanel::Setup(Model *m)
     }
 
     RetrieveSubModelInfo(m);
+
+    // Nothing is selected yet. Without a colour the lights would be black on black in the preview.
+    ClearNodeColor(m);
+    if (_modelPreview) _modelPreview->Refresh();
 }
 
 #pragma region helpers
@@ -651,19 +657,25 @@ int SubModelsPanel::GetSubModelInfoIndex(const wxString &name) {
 
 #pragma endregion helpers
 
-void SubModelsPanel::Save()
+bool SubModelsPanel::Save()
 {
-    SaveSubModelInfoIntoThisModel(model);
+    return SaveSubModelInfoIntoThisModel(model);
 }
 
 bool SubModelsPanel::HasChanges() const
 {
-    if (_aliasesChanged) return true;
+    if (_aliasesChanged || _savedToModel) return true;
     if (_originalSubModels.size() != _subModels.size()) return true;
     for (size_t i = 0; i < _subModels.size(); ++i) {
         if (_originalSubModels[i] != *_subModels[i]) return true;
     }
     return false;
+}
+
+bool SubModelsPanel::HaveNamesChanged() const
+{
+    return !std::equal(_originalSubModels.begin(), _originalSubModels.end(), _subModels.begin(), _subModels.end(),
+                       [](const SubModelInfo& before, const SubModelInfo* now) { return before.name == now->name; });
 }
 
 std::vector<std::string> SubModelsPanel::GetCurrentSubModelNames() const
@@ -689,39 +701,48 @@ std::string SubModelsPanel::GetSubModelRanges(const std::string& name) const
     return {};
 }
 
+bool SubModelsPanel::StopRender()
+{
+    // The wait lets input through, and nothing may be edited or closed until the save is done.
+    wxWindowDisabler noInput;
+    return xLightsApp::GetFrame()->AbortRender();
+}
+
 // The dialog save all SubModel changes into a SubModelInfo structure so that the original Model's submodels are
 // not altered until the user decides to Save.  This function is also used to copy these submodels into other models.
-void SubModelsPanel::SaveSubModelInfoIntoThisModel(Model *m)
+bool SubModelsPanel::SaveSubModelInfoIntoThisModel(Model *m)
 {
     xLightsFrame* xlights = xLightsApp::GetFrame();
 
-    // Create a list of all current aliases in the target model
-    std::vector<std::pair<wxString, wxString>> submodelAliases;
-    const std::vector<Model*>& subs = m->GetSubModels();
-    for (auto& sub : subs) {
-        const std::list<std::string> & aliases = sub->GetAliases();
-        for (auto& alias : aliases) {
-            submodelAliases.push_back(std::make_pair(sub->GetName(), alias));
-        }
+    // The render threads and the selected effect may be using the submodels that are deleted here
+    if (!StopRender()) {
+        return false;
     }
+    xlights->UnselectEffect();
 
-    // Layout ids of the target's current submodels: an entry standing in for one
-    // of them (matched by the name it had when the dialog opened) is the same
-    // record and keeps its id. Anything else gets a fresh one from AddSubmodel.
-    std::map<std::string, std::string> submodelIds;
-    for (auto& sub : subs) {
-        submodelIds[sub->GetName()] = sub->GetObjectId();
+    // An entry that stands in for a submodel the target has keeps its aliases and its layout id. Anything else gets a
+    // fresh id from AddSubmodel.
+    std::map<std::string, std::pair<std::list<std::string>, std::string>> current;
+    std::vector<std::string> names;
+    for (const auto& sub : m->GetSubModels()) {
+        names.push_back(sub->GetName());
+        current[sub->GetName()] = { sub->GetAliases(), sub->GetObjectId() };
     }
+    std::vector<ModelEditors::SubModelEntry> entries;
+    for (const auto* info : _subModels) {
+        entries.push_back({ info->name.ToStdString(), info->inModel ? info->oldName.ToStdString() : std::string(), info->firstName.ToStdString() });
+    }
+    const std::vector<std::string> matches = ModelEditors::MatchSubModels(entries, names, m == model);
 
     // Delete all current submodels from the target model
     m->RemoveAllSubModels();
 
     // Now create new submodels in the target model from the SubModelInfo
     for (auto a = _subModels.begin(); a != _subModels.end(); ++a) {
+        const std::string& match = matches[a - _subModels.begin()];
         SubModel *sm = new SubModel(m, (*a)->name, (*a)->vertical, (*a)->isRanges, (*a)->bufferStyle);
-        if (auto idIt = submodelIds.find((*a)->oldName.ToStdString()); idIt != submodelIds.end()) {
-            sm->SetObjectId(idIt->second);
-            submodelIds.erase(idIt);
+        if (!match.empty()) {
+            sm->SetObjectId(current[match].second);
         }
         m->AddSubmodel(sm);
 
@@ -739,18 +760,19 @@ void SubModelsPanel::SaveSubModelInfoIntoThisModel(Model *m)
         } else {
             sm->AddSubbuffer((*a)->subBuffer);
         }
+        // Works out the colour order and channels, and finds the duplicate nodes
+        sm->Setup();
 
-        // transfer aliases
-        for (const auto& entry : submodelAliases) {
-            if (entry.first == (*a)->name) {
-                sm->AddAlias(entry.second.Lower());
+        if (!match.empty()) {
+            for (const auto& alias : current[match].first) {
+                sm->AddAlias(wxString(alias).Lower());
             }
         }
 
         // If the submodel name has changed ... we need to rename the model
-        if ((*a)->oldName != (*a)->name)
-        {
-            xlights->RenameModel(m->GetName() + std::string("/") + (*a)->oldName.ToStdString(), m->GetName() + std::string("/") + (*a)->name.ToStdString());
+        const std::string from = ModelEditors::RenamedFrom(entries[a - _subModels.begin()], match, m == model);
+        if (!from.empty()) {
+            xlights->RenameModel(m->GetName() + "/" + from, m->GetName() + "/" + (*a)->name.ToStdString());
         }
     }
 
@@ -765,8 +787,10 @@ void SubModelsPanel::SaveSubModelInfoIntoThisModel(Model *m)
     // the freed ones - the render path walks that cache straight into a
     // RenderBuffer per member.
     xlights->AllModels.ResetModelGroups();
+    xlights->DropDeletedPreviewModels();
 
     xlights->EnsureSequenceElementsAreOrderedCorrectly(m->GetName(), submodelOrder);
+    return true;
 }
 
 #pragma region actions
@@ -776,32 +800,18 @@ void SubModelsPanel::OnNameChoiceSelect(wxCommandEvent& event)
     Select(event.GetString());
 }
 
-wxString SubModelsPanel::GenerateSubModelName(wxString basename)
+std::unordered_set<std::string> SubModelsPanel::GetNamesInUse() const
 {
-    if (IsUniqueName(basename))
-        return basename;
-
-    wxRegEx re("(\\d+)", wxRE_ADVANCED | wxRE_NEWLINE);
-    if (re.Matches(basename)) {
-        wxString match = re.GetMatch(basename, 1);
-        int index = wxAtoi(match.ToStdString());
-        basename.Replace(match, wxString::Format("%d",++index), false);
-        return GenerateSubModelName(basename);
+    std::unordered_set<std::string> names;
+    for (const auto* sm : _subModels) {
+        names.insert(sm->name.utf8_string());
     }
-
-    return GenerateSubModelName(wxString::Format("%s-1", basename));
+    return names;
 }
 
-bool SubModelsPanel::IsUniqueName(wxString const& newname) const
+wxString SubModelsPanel::GenerateSubModelName(const wxString& basename) const
 {
-    for (int j = 0; j < ListCtrl_SubModels->GetItemCount(); j++) {
-        wxString const& name = ListCtrl_SubModels->GetItemText(j);
-
-        if (name.IsSameAs(newname)) {
-            return false;
-        }
-    }
-    return true;
+    return wxString::FromUTF8(ModelEditors::UniqueName(basename.utf8_string(), GetNamesInUse()));
 }
 
 void SubModelsPanel::OnAddButtonClick(wxCommandEvent& event)
@@ -839,6 +849,8 @@ void SubModelsPanel::OnButton_Sub_CopyClick(wxCommandEvent& event)
 
     sm->name = name;
     sm->oldName = name;
+    sm->firstName = name;
+    sm->inModel = false;
     _subModels.push_back(sm);
 
     long index = ListCtrl_SubModels->InsertItem(ListCtrl_SubModels->GetItemCount(), sm->name);
@@ -1268,6 +1280,7 @@ void SubModelsPanel::OnNodesGridCellChange(wxGridEvent& event)
 void SubModelsPanel::OnNodesGridCellSelect(wxGridEvent& event)
 {
     shouldProcessGridCellChanged = true;
+    if (_selecting) return;
     SelectRow(event.GetRow());
     ValidateWindow();
 }
@@ -1292,8 +1305,11 @@ void SubModelsPanel::OnTypeNotebookPageChanged(wxBookCtrlEvent& event)
     }
     SubModelInfo* sm = GetSubModelInfo(name);
     if (sm != nullptr) {
-        sm->isRanges = TypeNotebook->GetSelection() == 0;
-        NotifyChange();
+        const bool isRanges = TypeNotebook->GetSelection() == 0;
+        if (sm->isRanges != isRanges) {
+            sm->isRanges = isRanges;
+            NotifyChange();
+        }
     }
     Select(name);
 }
@@ -1464,6 +1480,7 @@ void SubModelsPanel::OnListCtrl_SubModelsItemSelect(wxListEvent& event)
 {
     StopAnimation();
     shouldProcessGridCellChanged = false;
+    if (_selecting) return;
     if (ListCtrl_SubModels->GetSelectedItemCount() == 1)
     {
     // title update belongs in shell, not panel
@@ -1578,27 +1595,25 @@ void SubModelsPanel::OnTextCtrl_NameText_Change(wxCommandEvent& event)
 
 void SubModelsPanel::OnButton_SearchClick(wxCommandEvent& event)
 {
-    int idx = GetSubModelInfoIndex(GetSelectedName());
-
-    if (idx == (int)_subModels.size()) {
-        idx = -1;
-    }
     auto const serachTxt = SearchCtrl1->GetValue().Lower();
     if (serachTxt.empty()) {
         return;
     }
 
-    for (int i = idx + 1; i < ListCtrl_SubModels->GetItemCount(); ++i)
-    {
+    // Look below the selected submodel first, then go on from the top.
+    const int selected = GetSelectedIndex();
+    const int count = ListCtrl_SubModels->GetItemCount();
+    for (int n = 1; n <= count; ++n) {
+        const int i = (selected + n) % count;
         if (Contains(::Lower(ListCtrl_SubModels->GetItemText(i)), serachTxt)) {
-            UnSelectAll();
-            Select(ListCtrl_SubModels->GetItemText(i));
+            if (i != selected || ListCtrl_SubModels->GetSelectedItemCount() > 1) {
+                UnSelectAll();
+                Select(ListCtrl_SubModels->GetItemText(i));
+            }
             return;
         }
     }
-    if (ListCtrl_SubModels->GetItemCount() > 0) {
-        Select(ListCtrl_SubModels->GetItemText(0));
-    }
+    wxBell();
 }
 
 static void LogAndWrite(wxFile& f, const std::string& msg)
@@ -1863,8 +1878,17 @@ void SubModelsPanel::FitListColumn()
     // Not wxLIST_AUTOSIZE or the client size: on Windows both change with the scroll bars, which
     // sends another size event, and that can go on forever.
     int width = ListCtrl_SubModels->GetSize().x - wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, ListCtrl_SubModels) - FromDIP(6);
-    for (int row = 0; row < ListCtrl_SubModels->GetItemCount(); ++row) {
-        width = std::max(width, ListCtrl_SubModels->GetTextExtent(ListCtrl_SubModels->GetItemText(row)).x + FromDIP(16));
+    // Measuring hundreds of names takes too long to do again for each size event.
+    if (_nameWidthsScale != FromDIP(100)) {
+        _nameWidthsScale = FromDIP(100);
+        _nameWidths.clear();
+    }
+    for (const auto* sm : _subModels) {
+        const auto [it, added] = _nameWidths.try_emplace(sm->name, 0);
+        if (added) {
+            it->second = ListCtrl_SubModels->GetTextExtent(sm->name).x + FromDIP(16);
+        }
+        width = std::max(width, it->second);
     }
     ListCtrl_SubModels->SetColumnWidth(0, width);
 }
@@ -1973,10 +1997,11 @@ void SubModelsPanel::ValidateWindow()
             TextCtrl_Name->Enable();
 
             int index = GetSelectedIndex();
+            const wxString name = TextCtrl_Name->GetValue();
             bool clash = false;
-            for (int i = 0; i < ListCtrl_SubModels->GetItemCount(); i++)
+            for (int i = 0; i < (int)_subModels.size(); i++)
             {
-                if (index != i && ListCtrl_SubModels->GetItemText(i) == TextCtrl_Name->GetValue())
+                if (index != i && _subModels[i]->name == name)
                 {
                     clash = true;
                     break;
@@ -2056,18 +2081,25 @@ void SubModelsPanel::Select(const wxString &name)
     if (name == "") { return; }
 
     SubModelInfo* sm = GetSubModelInfo(name);
+    if (sm == nullptr) { return; }
 
     int idx = GetSubModelInfoIndex(name);
 
+    // The list and the grid report what is set here as if it was clicked. Each time the grid would be
+    // filled and the model drawn again.
+    _selecting = true;
+
     for (int i = 0; i < ListCtrl_SubModels->GetItemCount(); i++) {
-        ListCtrl_SubModels->SetItemState(i, (i == idx) ? wxLIST_STATE_SELECTED : 0, wxLIST_STATE_SELECTED);
+        if (IsItemSelected(ListCtrl_SubModels, i) != (i == idx)) {
+            ListCtrl_SubModels->SetItemState(i, (i == idx) ? wxLIST_STATE_SELECTED : 0, wxLIST_STATE_SELECTED);
+        }
     }
 
     ListCtrl_SubModels->EnsureVisible(idx);
     TextCtrl_Name->SetValue(name);
 
     if (sm->isRanges) {
-        TypeNotebook->SetSelection(0);
+        TypeNotebook->ChangeSelection(0);
         LayoutCheckbox->SetValue(sm->vertical);
 
         int idx = ChoiceBufferStyle->FindString(sm->bufferStyle);
@@ -2096,7 +2128,7 @@ void SubModelsPanel::Select(const wxString &name)
         SelectRow(-1);
 
     } else {
-        TypeNotebook->SetSelection(1);
+        TypeNotebook->ChangeSelection(1);
         NodesGrid->BeginBatch();
         if (NodesGrid->GetNumberRows() > 0) {
             NodesGrid->DeleteRows(0, NodesGrid->GetNumberRows());
@@ -2106,6 +2138,7 @@ void SubModelsPanel::Select(const wxString &name)
         subBufferPanel->SetValue(sm->subBuffer.ToStdString());
         DisplayRange(sm->subBuffer);
     }
+    _selecting = false;
     ValidateWindow();
 }
 
@@ -2285,10 +2318,21 @@ void SubModelsPanel::Aliases()
         return;
     }
 
-    // Newly created submodels only exist in SubModelInfo until the dialog is saved.
+    // New submodels and new names only exist in SubModelInfo until the dialog is saved.
     // Flush the current state to the live model so the alias dialog can find the submodel.
-    if (model->GetSubModel(submodelname) == nullptr) {
-        SaveSubModelInfoIntoThisModel(model);
+    const SubModelInfo* selected = GetSubModelInfo(submodelname);
+    if (selected == nullptr || !selected->inModel || selected->name != selected->oldName) {
+        if (!SaveSubModelInfoIntoThisModel(model)) {
+            DisplayError("A render is still running. Try again in a moment.", this);
+            return;
+        }
+        // OK has to save from now on, also when the edits are taken back: they are in the model.
+        _savedToModel = true;
+        ReloadLayout = true;
+        for (auto* info : _subModels) {
+            info->oldName = info->name; // renamed in the model already
+            info->inModel = true;
+        }
     }
 
     Model* sm = model->GetSubModel(submodelname);
@@ -2314,14 +2358,13 @@ void SubModelsPanel::Generate()
     if (!submodel_ops::ParseSliceType(dialog.GetType().ToStdString(), type))
         return;
 
-    for (int i = 0; i < dialog.GetCount(); i++) {
-        wxString basename = wxString(Model::SafeModelName(dialog.GetBaseName().ToStdString(), true));
-        wxString name = GenerateSubModelName(basename);
+    const std::string basename = wxString(Model::SafeModelName(dialog.GetBaseName().ToStdString(), true)).utf8_string();
+    auto names = GetNamesInUse();
 
-        if (GetSubModelInfoIndex(name) != -1) {
-            // this name clashes ... so I cant create it
-            continue;
-        }
+    for (int i = 0; i < dialog.GetCount(); i++) {
+        const std::string uniqueName = ModelEditors::UniqueName(basename, names);
+        names.insert(uniqueName);
+        wxString name = wxString::FromUTF8(uniqueName);
 
         auto slice = submodel_ops::GenerateSlice(type, i, dialog.GetCount(), model->GetNodeCount());
 
@@ -2333,9 +2376,9 @@ void SubModelsPanel::Generate()
         sm->subBuffer = wxString(slice.subBuffer);
 
         _subModels.push_back(sm);
-        PopulateList();
-        ValidateWindow();
     }
+    PopulateList();
+    ValidateWindow();
 }
 
 #pragma region Drag and Drop
@@ -3060,6 +3103,7 @@ void SubModelsPanel::RetrieveSubModelInfo(Model* model)
     for (const auto& m : submodels) {
         SubModel* sub = dynamic_cast<SubModel*>(m);
         SubModelInfo *sm = new SubModelInfo(sub->GetName());
+        sm->inModel = true;
         sm->isRanges = sub->IsRanges();
         sm->vertical = sub->IsVertical();
         sm->bufferStyle = sub->GetSubModelBufferStyle();
@@ -3161,7 +3205,7 @@ void SubModelsPanel::ImportSubModels(const std::vector<XmlSerialize::SubModelImp
                 RemoveSubModelFromList(name);
             } else {
                 // Rename and add if not override
-                sm->oldName = sm->name = GenerateSubModelName(name);
+                sm->firstName = sm->oldName = sm->name = GenerateSubModelName(name);
             }
         }
         
@@ -4075,7 +4119,10 @@ void SubModelsPanel::ExportSubmodelToOtherModels()
     if (dlg.ShowModal() == wxID_OK) {
         for (auto const& name : dlg.GetSelectedItems()) {
             Model* m = xlights->GetModel(name);
-            SaveSubModelInfoIntoThisModel(m);
+            if (!SaveSubModelInfoIntoThisModel(m)) {
+                DisplayError("A render is still running. Try again in a moment.", this);
+                break;
+            }
             for (auto& it : m->GetSubModels()) {
                 it->IncrementChangeCount();
             }

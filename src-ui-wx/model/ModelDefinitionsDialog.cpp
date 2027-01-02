@@ -16,18 +16,20 @@
 #include "SubModelsPanel.h"
 #include "layout/ModelPreview.h"
 #include "models/Model.h"
+#include "models/SubModel.h"
 #include "outputs/OutputManager.h"
 #include <wx/button.h>
 #include <wx/intl.h> // _() - don't rely on a transitive include
 #include <wx/sizer.h>
 #include <wx/splitter.h>
 #include <wx/msgdlg.h>
+#include <wx/wupdlock.h>
 #include <algorithm>
 #include "shared/utils/wxUtilities.h"
 #include "utils/ModelEditorHelpers.h"
 #include "render/SequenceElements.h"
-#include "../xLightsApp.h"
-#include "../xLightsMain.h"
+#include "xLightsApp.h"
+#include "xLightsMain.h"
 
 BEGIN_EVENT_TABLE(ModelDefinitionsDialog, wxDialog)
     EVT_INIT_DIALOG(                ModelDefinitionsDialog::OnInit)
@@ -59,13 +61,12 @@ ModelDefinitionsDialog::ModelDefinitionsDialog(wxWindow* parent, OutputManager* 
     // Left: notebook with three tabs
     _notebook = new wxNotebook(splitter, wxID_ANY);
 
-    _facesPanel = new ModelFacesPanel(_notebook, outputManager);
-    _statesPanel = new ModelStatesPanel(_notebook, outputManager);
-    _subModelsPanel = new SubModelsPanel(_notebook, outputManager);
-
-    _notebook->AddPage(_facesPanel,     "Faces",     false);
-    _notebook->AddPage(_statesPanel,    "States",    false);
-    _notebook->AddPage(_subModelsPanel, "SubModels", false);
+    // Most visits need one tab only, so each page stays empty until LoadTab() fills it.
+    for (const char* title : { "Faces", "States", "SubModels" }) {
+        auto* page = new wxPanel(_notebook);
+        page->SetSizer(new wxBoxSizer(wxVERTICAL));
+        _notebook->AddPage(page, title, false);
+    }
 
     // Right: preview panel
     auto* previewPanel = new wxPanel(splitter, wxID_ANY);
@@ -88,62 +89,13 @@ ModelDefinitionsDialog::ModelDefinitionsDialog(wxWindow* parent, OutputManager* 
     outerSizer->Fit(this);
     outerSizer->SetSizeHints(this);
     // The pages want more room than a small screen has; there the pages are cut, not the buttons.
-    wxSize minSize = GetMinSize();
-    minSize.DecTo(FromDIP(wxSize(760, 500)));
-    SetMinSize(minSize);
+    SetMinSize(FromDIP(wxSize(760, 500)));
     Center();
 
-    // Wire shared preview and dirty-state callbacks to all panels
-    _facesPanel->SetModelPreview(_modelPreview);
-    _statesPanel->SetModelPreview(_modelPreview);
-    _subModelsPanel->SetModelPreview(_modelPreview);
-
-    _facesPanel->SetChangeCallback([this]{ NotifyDirty(); });
-    _statesPanel->SetChangeCallback([this]{ NotifyDirty(); });
-    _subModelsPanel->SetChangeCallback([this]{ NotifyDirty(); });
-
-    // Wire cross-tab submodel access so panels read in-flight data without touching _model
-    auto getSubModelNames  = [this]{ return _subModelsPanel->GetCurrentSubModelNames(); };
-    auto getSubModelRanges = [this](const std::string& n){ return _subModelsPanel->GetSubModelRanges(n); };
-    _facesPanel->SetSubModelCallbacks(getSubModelNames, getSubModelRanges);
-    _statesPanel->SetSubModelCallbacks(getSubModelNames, getSubModelRanges);
-
-    // Wire cross-tab state access so the Faces state-outline overlay reflects
-    // in-flight (not-yet-saved) States tab edits.
-    _facesPanel->SetStateInfoCallback([this] { return _statesPanel->GetStateInfo(); });
-    _facesPanel->SetStateImportCallback([this](std::map<std::string, std::string>& face, const FaceStateData& sourceStates) {
-        FaceStateData states = _statesPanel->GetStateInfo();
-        const size_t count = states.size();
-        FacesEffect::ImportStateOutline(face, sourceStates, states);
-        if (states.size() != count) {
-            _statesPanel->SetStateInfo(_model, states);
-            _facesPanel->RefreshStateOutlineChoice(states);
-        }
-    });
-    _statesPanel->SetRenameCallback([this](const std::string& from, const std::string& to) {
-        _facesPanel->OnStateRenamed(from, to);
-        _renamedStates.emplace_back(from, to);
-    });
-
-    // Load data into panels
-    _originalFaceInfo = _model->GetFaceInfo();
-    _originalStateInfo = _model->GetStateInfo();
-    _facesPanel->SetFaceInfo(_model, _originalFaceInfo);
-    _statesPanel->SetStateInfo(_model, _originalStateInfo);
-    // Seed the state-outline dropdown up front - it's otherwise only refreshed
-    // on a tab switch into Faces, leaving it empty when Faces is the initial tab.
-    _facesPanel->RefreshStateOutlineChoice(_statesPanel->GetStateInfo());
-    _subModelsPanel->Setup(_model);
-
-    // Select initial tab and activate it. ChangeSelection() (unlike SetSelection())
-    // does not fire EVT_NOTEBOOK_PAGE_CHANGED, so OnActivate() below is the only
-    // trigger - avoiding a double-bind of the preview mouse handlers.
+    // ChangeSelection() (unlike SetSelection()) does not fire EVT_NOTEBOOK_PAGE_CHANGED, so
+    // ActivateTab() below is the only trigger - avoiding a double-bind of the preview mouse handlers.
     _notebook->ChangeSelection(initialTab);
-    switch (initialTab) {
-        case TAB_FACES:     _facesPanel->OnActivate();     break;
-        case TAB_STATES:    _statesPanel->OnActivate();    break;
-        case TAB_SUBMODELS: _subModelsPanel->OnActivate(); break;
-    }
+    ActivateTab(initialTab);
 
     SetEscapeId(wxID_CANCEL);
 
@@ -152,6 +104,114 @@ ModelDefinitionsDialog::ModelDefinitionsDialog(wxWindow* parent, OutputManager* 
         _outputManager->StopOutput();
         SetConfigBool("OutputActive", false);
     }
+}
+
+void ModelDefinitionsDialog::LoadTab(int tab)
+{
+    wxWindow* page = _notebook->GetPage(tab);
+    wxWindowUpdateLocker locker(page);
+
+    // The change callbacks are set after the data: filling a panel is not a change.
+    switch (tab) {
+        case TAB_FACES:
+            if (_facesPanel != nullptr) return;
+            _facesPanel = new ModelFacesPanel(page, _outputManager);
+            _facesPanel->SetModelPreview(_modelPreview);
+            _facesPanel->SetSubModelCallbacks([this] { return GetSubModelNames(); },
+                                              [this](const std::string& n) { return GetSubModelRanges(n); });
+            _facesPanel->SetStateInfoCallback([this] { return GetStateInfo(); });
+            _facesPanel->SetStateImportCallback([this](std::map<std::string, std::string>& face, const FaceStateData& sourceStates) {
+                FaceStateData states = GetStateInfo();
+                const size_t count = states.size();
+                FacesEffect::ImportStateOutline(face, sourceStates, states);
+                if (states.size() != count) {
+                    LoadTab(TAB_STATES);
+                    _statesPanel->SetStateInfo(_model, states);
+                    _facesPanel->RefreshStateOutlineChoice(states);
+                }
+            });
+            _facesPanel->SetFaceInfo(_model, _model->GetFaceInfo());
+            _originalFaceInfo = _facesPanel->GetFaceInfo();
+            _facesPanel->SetChangeCallback([this] { NotifyDirty(); });
+            page->GetSizer()->Add(_facesPanel, 1, wxEXPAND);
+            break;
+        case TAB_STATES:
+            if (_statesPanel != nullptr) return;
+            _statesPanel = new ModelStatesPanel(page, _outputManager);
+            _statesPanel->SetModelPreview(_modelPreview);
+            _statesPanel->SetSubModelCallbacks([this] { return GetSubModelNames(); },
+                                               [this](const std::string& n) { return GetSubModelRanges(n); });
+            _statesPanel->SetStateInfo(_model, _model->GetStateInfo());
+            _originalStateInfo = _statesPanel->GetStateInfo();
+            _statesPanel->SetChangeCallback([this] { NotifyDirty(); });
+            _statesPanel->SetRenameCallback([this](const std::string& from, const std::string& to) {
+                // A face can name the state as its outline, so its tab is needed too.
+                LoadTab(TAB_FACES);
+                _facesPanel->OnStateRenamed(from, to);
+                _renamedStates.emplace_back(from, to);
+            });
+            page->GetSizer()->Add(_statesPanel, 1, wxEXPAND);
+            break;
+        case TAB_SUBMODELS:
+            if (_subModelsPanel != nullptr) return;
+            _subModelsPanel = new SubModelsPanel(page, _outputManager);
+            _subModelsPanel->SetModelPreview(_modelPreview);
+            _subModelsPanel->Setup(_model);
+            _subModelsPanel->SetChangeCallback([this] { NotifyDirty(); });
+            page->GetSizer()->Add(_subModelsPanel, 1, wxEXPAND);
+            break;
+    }
+    page->Layout();
+}
+
+void ModelDefinitionsDialog::ActivateTab(int tab)
+{
+    LoadTab(tab);
+    switch (tab) {
+        case TAB_FACES:
+            // The States tab may hold edits that are not saved yet.
+            _facesPanel->RefreshStateOutlineChoice(GetStateInfo());
+            _facesPanel->OnActivate();
+            break;
+        case TAB_STATES:    _statesPanel->OnActivate();    break;
+        case TAB_SUBMODELS: _subModelsPanel->OnActivate(); break;
+    }
+}
+
+// The tabs read each other's data here: with the edits of a tab that was opened, else from the model.
+std::map<std::string, std::map<std::string, std::string>> ModelDefinitionsDialog::GetStateInfo() const
+{
+    return _statesPanel != nullptr ? _statesPanel->GetStateInfo() : _model->GetStateInfo();
+}
+
+std::vector<std::string> ModelDefinitionsDialog::GetSubModelNames() const
+{
+    if (_subModelsPanel != nullptr) {
+        return _subModelsPanel->GetCurrentSubModelNames();
+    }
+    std::vector<std::string> names;
+    for (const auto* sm : _model->GetSubModels()) {
+        names.push_back(sm->GetName());
+    }
+    return names;
+}
+
+std::string ModelDefinitionsDialog::GetSubModelRanges(const std::string& name) const
+{
+    if (_subModelsPanel != nullptr) {
+        return _subModelsPanel->GetSubModelRanges(name);
+    }
+    std::string ranges;
+    const auto* sm = dynamic_cast<const SubModel*>(_model->GetSubModel(name));
+    if (sm != nullptr && sm->IsRanges()) {
+        for (int i = 0; i < sm->GetNumRanges(); i++) {
+            const std::string range = sm->GetRange(i);
+            if (!range.empty()) {
+                ranges += (ranges.empty() ? "" : ",") + range;
+            }
+        }
+    }
+    return ranges;
 }
 
 ModelDefinitionsDialog::~ModelDefinitionsDialog()
@@ -164,9 +224,9 @@ ModelDefinitionsDialog::~ModelDefinitionsDialog()
     // child panels last) - so without this the panel's StopOutput() would clobber
     // the StartOutput() restore below and leave the show's live output off. This
     // reproduces the old single-dialog stop-test-then-restore ordering.
-    _facesPanel->OnDeactivate();
-    _statesPanel->OnDeactivate();
-    _subModelsPanel->OnDeactivate();
+    if (_facesPanel != nullptr) _facesPanel->OnDeactivate();
+    if (_statesPanel != nullptr) _statesPanel->OnDeactivate();
+    if (_subModelsPanel != nullptr) _subModelsPanel->OnDeactivate();
 
     if (_oldOutputToLights) {
         if (_outputManager->StartOutput()) SetConfigBool("OutputActive", true);
@@ -197,36 +257,78 @@ void ModelDefinitionsDialog::NotifyDirty()
     _isDirty = true;
 }
 
-const std::vector<std::pair<std::string, std::string>>& ModelDefinitionsDialog::GetRenamedFaces() const
+void ModelDefinitionsDialog::UpdateShow() const
 {
-    return _facesPanel->GetRenamedFaces();
+    xLightsFrame* frame = xLightsApp::GetFrame();
+    if (_contentChanged && _facesPanel != nullptr) {
+        for (const auto& [oldName, newName] : _facesPanel->GetRenamedFaces()) {
+            frame->GetSequenceElements().RenameModelFaceReferences(_model->GetName(), oldName, newName);
+        }
+    }
+    if (GetReloadLayout()) {
+        wxCommandEvent eventForceRefresh(EVT_FORCE_SEQUENCER_REFRESH);
+        wxPostEvent(frame, eventForceRefresh);
+        _model->AddASAPWork(OutputModelManager::WORK_RELOAD_ALLMODELS |
+                            OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER |
+                            OutputModelManager::WORK_RGBEFFECTS_CHANGE, "ModelDefinitionsDialog::UpdateShow");
+    } else if (_subModelsSaved) {
+        // The model list may be sorted by the channels, which follow the nodes.
+        _model->AddASAPWork(OutputModelManager::WORK_RELOAD_MODELLIST |
+                            OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "ModelDefinitionsDialog::UpdateShow");
+    }
 }
 
 bool ModelDefinitionsDialog::GetReloadLayout() const
 {
-    return _subModelsPanel->ReloadLayout;
+    return _subModelListChanged || (_subModelsPanel != nullptr && _subModelsPanel->ReloadLayout);
 }
 
-void ModelDefinitionsDialog::CommitAllChanges()
+bool ModelDefinitionsDialog::FacesChanged() const
 {
-    FaceStateData faces = _facesPanel->GetFaceInfo();
-    FacesEffect::PruneStateOutlines(faces, _statesPanel->GetStateInfo());
-    bool facesChanged = faces != _originalFaceInfo;
-    bool statesChanged = _statesPanel->GetStateInfo() != _originalStateInfo;
-    bool subModelsChanged = _subModelsPanel->HasChanges();
+    return _facesPanel != nullptr && !ModelEditors::SameDefinitions(_facesPanel->GetFaceInfo(), _originalFaceInfo);
+}
 
-    _model->SetFaceInfo(faces);
-    _model->SetStateInfo(_statesPanel->GetStateInfo());
-    _subModelsPanel->Save();
+bool ModelDefinitionsDialog::StatesChanged() const
+{
+    return _statesPanel != nullptr && !ModelEditors::SameDefinitions(_statesPanel->GetStateInfo(), _originalStateInfo);
+}
 
-    // done here, not by the callers: every way of opening the dialog can rename
-    if (xLightsFrame* frame = xLightsApp::GetFrame(); frame != nullptr) {
-        for (const auto& [from, to] : _renamedStates) {
-            frame->GetSequenceElements().RenameModelStateOutlineReferences(_model->GetName(), from, to);
-        }
+bool ModelDefinitionsDialog::SubModelsChanged() const
+{
+    return _subModelsPanel != nullptr && _subModelsPanel->HasChanges();
+}
+
+bool ModelDefinitionsDialog::CommitAllChanges()
+{
+    bool faces = FacesChanged();
+    const bool states = StatesChanged();
+    const bool subModels = SubModelsChanged();
+    if (!faces && !states && !subModels) return true;
+
+    FaceStateData newFaces = _facesPanel != nullptr ? _facesPanel->GetFaceInfo() : _model->GetFaceInfo();
+    const FaceStateData unpruned = newFaces;
+    FacesEffect::PruneStateOutlines(newFaces, GetStateInfo());
+    faces = faces || newFaces != unpruned;
+
+    // A render may be reading what is replaced here, and the effect settings show the old names.
+    if (!SubModelsPanel::StopRender()) return false;
+    xLightsApp::GetFrame()->UnselectEffect();
+
+    // This deletes and recreates all submodels. It is first as it is the one that can still fail.
+    if (subModels) {
+        const bool namesChanged = _subModelsPanel->HaveNamesChanged();
+        if (!_subModelsPanel->Save()) return false;
+        _subModelsSaved = true;
+        _subModelListChanged = namesChanged;
     }
-
-    _contentChanged = facesChanged || statesChanged || subModelsChanged;
+    _contentChanged = true;
+    if (faces) _model->SetFaceInfo(newFaces);
+    if (states) _model->SetStateInfo(_statesPanel->GetStateInfo());
+    // done here, not by the callers: every way of opening the dialog can rename
+    for (const auto& [from, to] : _renamedStates) {
+        xLightsApp::GetFrame()->GetSequenceElements().RenameModelStateOutlineReferences(_model->GetName(), from, to);
+    }
+    return true;
 }
 
 void ModelDefinitionsDialog::OnNotebookPageChanged(wxBookCtrlEvent& event)
@@ -239,50 +341,39 @@ void ModelDefinitionsDialog::OnNotebookPageChanged(wxBookCtrlEvent& event)
     int oldPage = event.GetOldSelection();
     int newPage = event.GetSelection();
 
-    if (oldPage != wxNOT_FOUND) {
-        switch (oldPage) {
-            case TAB_FACES:     _facesPanel->OnDeactivate();     break;
-            case TAB_STATES:    _statesPanel->OnDeactivate();    break;
-            case TAB_SUBMODELS: _subModelsPanel->OnDeactivate(); break;
-        }
-    }
+    if (oldPage == TAB_FACES && _facesPanel != nullptr) _facesPanel->OnDeactivate();
+    if (oldPage == TAB_STATES && _statesPanel != nullptr) _statesPanel->OnDeactivate();
+    if (oldPage == TAB_SUBMODELS && _subModelsPanel != nullptr) _subModelsPanel->OnDeactivate();
 
-    switch (newPage) {
-        case TAB_FACES:
-            // Refresh the state outline dropdown from the States panel's live in-memory data
-            _facesPanel->RefreshStateOutlineChoice(_statesPanel->GetStateInfo());
-            _facesPanel->OnActivate();
-            break;
-        case TAB_STATES:    _statesPanel->OnActivate();    break;
-        case TAB_SUBMODELS: _subModelsPanel->OnActivate(); break;
-    }
+    if (newPage != wxNOT_FOUND) ActivateTab(newPage);
 
     event.Skip();
 }
 
 bool ModelDefinitionsDialog::HasUnsavedChanges() const
 {
-    return _isDirty || _subModelsPanel->HasChanges() ||
-           !ModelEditors::SameDefinitions(_facesPanel->GetFaceInfo(), _originalFaceInfo) ||
-           !ModelEditors::SameDefinitions(_statesPanel->GetStateInfo(), _originalStateInfo);
+    return _isDirty || SubModelsChanged() || FacesChanged() || StatesChanged();
 }
 
 void ModelDefinitionsDialog::OnOK(wxCommandEvent&)
 {
-    _subModelsPanel->ApplyTyping();
-    if (_statesPanel->HasInvalidRows()) {
+    if (_subModelsPanel != nullptr) _subModelsPanel->ApplyTyping();
+    if (_statesPanel != nullptr && _statesPanel->HasInvalidRows()) {
         wxMessageBox("One or more state rows have a name without a channel or a channel without a name. Please fix the highlighted rows before saving.",
                      "Invalid State Data", wxOK | wxICON_WARNING, this);
         _notebook->SetSelection(TAB_STATES);
         return;
     }
-    CommitAllChanges();
+    if (!CommitAllChanges()) {
+        DisplayError("A render is still running. Try again in a moment.", this);
+        return;
+    }
     EndModal(wxID_OK);
 }
 
 void ModelDefinitionsDialog::ConfirmClose()
 {
-    _subModelsPanel->ApplyTyping();
+    if (_subModelsPanel != nullptr) _subModelsPanel->ApplyTyping();
     if (HasUnsavedChanges()) {
         wxMessageDialog prompt(this, _("Your changes to the faces, states and submodels will be lost."),
                                _("Discard Your Changes?"), wxOK | wxCANCEL | wxCANCEL_DEFAULT | wxICON_QUESTION);

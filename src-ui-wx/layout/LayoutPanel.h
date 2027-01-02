@@ -609,6 +609,7 @@ class LayoutPanel: public wxPanel
         void ReplaceModel();
         void EditSubModelAlias();
         void ShowNodeLayout();
+        void EditDefinitions(int tab, const char* what);
         void EditSubmodels();
         void EditFaces();
         void EditStates();

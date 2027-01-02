@@ -187,6 +187,9 @@ public:
     void DeleteElementFromView(const std::string &name, int view);
     void DeleteTimingFromView(const std::string &name, int view);
     void DeleteTimingsFromView(int view);
+    // Puts the submodel rows of a model in this order, adds the missing ones and deletes the rest.
+    // Returns false if nothing had to change. Stop the render first.
+    bool SetSubModelOrder(const std::string& model, const std::vector<std::string>& submodels);
 
     void PopulateRowInformation();
     void PopulateVisibleRowInformation();
