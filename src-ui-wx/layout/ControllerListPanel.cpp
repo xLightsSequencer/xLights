@@ -1597,7 +1597,7 @@ void ControllerListPanel::UpdateControllerProperties() {
                 if (!p) {
                     p = _propGrid->AppendIn(_propGrid->GetRoot(), new wxStringProperty("Upload Status", "UploadStatus", ""));
                     p->SetHelpString("Whether the layout or the controller's settings changed since the last upload to it. "
-                                     "FPP, WLED and Falcon controllers are also read now and then while this list is open and the lights are off, to see changes made on the controller itself.");
+                                     "FPP, WLED, Falcon, Genius, ESPixelStick V4 and ILightThat controllers are also read now and then while this list is open and the lights are off, to see changes made on the controller itself.");
                 }
                 p->ChangeFlag(wxPGFlags::ReadOnly, true);
                 p->SetTextColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));

@@ -120,6 +120,29 @@ void RemoveKeys(nlohmann::json& json, const std::set<std::string>& keys) {
     }
 }
 
+// A controller may save a number as a string, or with other decimals, once it restarts
+nlohmann::json NormaliseNumbers(const nlohmann::json& json) {
+    if (json.is_structured()) {
+        nlohmann::json res = json;
+        for (auto& child : res) {
+            child = NormaliseNumbers(nlohmann::json(child));
+        }
+        return res;
+    }
+    if (json.is_number()) {
+        return fmt::format("{:.2f}", json.get<double>());
+    }
+    if (json.is_string()) {
+        const std::string text = json.get<std::string>();
+        char* end = nullptr;
+        const double value = std::strtod(text.c_str(), &end);
+        if (!text.empty() && end == text.c_str() + text.size()) {
+            return fmt::format("{:.2f}", value);
+        }
+    }
+    return json;
+}
+
 bool ReadFPP(const Reader& reader, const ControllerReadbackTarget& target, ControllerReadback& res) {
     // A file that was never saved is missing on some versions and empty on others
     auto describe = [&](const std::string& url, std::string& text) {
@@ -301,6 +324,79 @@ bool ReadFalcon(const Reader& reader, const ControllerReadbackTarget& target, Co
     return true;
 }
 
+bool ReadGenius(const Reader& reader, ControllerReadback& res) {
+    nlohmann::json cfg;
+    if (!reader.GetJSON("/api/config", cfg) || !cfg.is_object() || !cfg.contains("outputs") || !cfg["outputs"].is_array()) {
+        return false;
+    }
+    nlohmann::json all = Pick(cfg, { "inputs", "outputs", "long_range_ports" });
+    RemoveKeys(all["outputs"], { "power_enabled" }); // may be switched off by a fuse
+    all["system"] = Pick(Child(cfg, { "system" }), { "friendly_name", "auto_chain_all_outputs", "start_channel", "operating_mode" });
+    res.reported.output = HashConfigText(Dump(NormaliseNumbers(all)));
+    return true;
+}
+
+// The settings of each channel's chosen protocol. The others are kept in the file too.
+bool PickESPixelStickChannels(const nlohmann::json& channels, nlohmann::json& res) {
+    if (!channels.is_object() || channels.empty()) {
+        return false;
+    }
+    for (const auto& [id, channel] : channels.items()) {
+        if (!channel.is_object() || !channel.contains("type") || !channel["type"].is_number_integer()) {
+            return false;
+        }
+        const std::string type = std::to_string(channel["type"].get<int>());
+        res[id]["type"] = type;
+        if (channel.contains(type)) {
+            res[id]["settings"] = channel[type];
+        }
+    }
+    return true;
+}
+
+// V4 firmware. Older ones have no such files.
+bool ReadESPixelStick(const Reader& reader, const ControllerReadbackTarget& target, ControllerReadback& res) {
+    nlohmann::json input;
+    nlohmann::json output;
+    if (!reader.GetJSON("/conf/input_config.json", input) || !reader.GetJSON("/conf/output_config.json", output)) {
+        return false;
+    }
+    nlohmann::json inputs;
+    nlohmann::json outputs;
+    if (!PickESPixelStickChannels(Child(input, { "input_config", "channels" }), inputs) ||
+        !PickESPixelStickChannels(Child(output, { "output_config", "channels" }), outputs) || !inputs.contains("0")) {
+        return false;
+    }
+    // The second input channel isn't xLights'
+    nlohmann::json first = inputs["0"];
+    first["settings"] = Pick(Child(first, { "settings" }), { "type", "universe", "universe_limit" });
+    if (!target.ownsBrightness) {
+        RemoveKeys(outputs, { "brightness", "gamma" });
+    }
+    res.reported.input = HashConfigText(Dump(NormaliseNumbers(first)));
+    res.reported.output = HashConfigText(Dump(NormaliseNumbers(outputs)));
+    return true;
+}
+
+bool ReadILightThat(const Reader& reader, ControllerReadback& res) {
+    nlohmann::json cfg;
+    if (!reader.GetJSON("/settings", cfg) || !cfg.is_object() || !cfg.contains("ports") || !cfg["ports"].is_array()) {
+        return false;
+    }
+    nlohmann::json all = Pick(cfg, { "start_address", "start_universe", "channels_per_universe", "ports" });
+    for (auto& port : all["ports"]) {
+        nlohmann::json picked = Pick(port, { "num_pixels", "port_type", "models" });
+        if (picked.contains("models") && picked["models"].is_array()) {
+            for (auto& model : picked["models"]) {
+                model = Pick(model, { "name", "brightness", "gamma", "start_channel", "num_channels", "colour_order", "grouping", "start_null_channels", "end_null_channels", "zigzag" });
+            }
+        }
+        port = picked;
+    }
+    res.reported.output = HashConfigText(Dump(NormaliseNumbers(all)));
+    return true;
+}
+
 } // namespace
 
 void ControllerUploadRecord::Update(const ControllerUploadRecord& newer, bool inputs, bool outputs) {
@@ -340,6 +436,12 @@ ControllerReadbackTarget MakeControllerReadbackTarget(const Controller* controll
         res.ownsLiveInput = eth->GetProtocol() != OUTPUT_DDP;
     } else if (driver == "Falcon") {
         res.kind = ControllerReadbackTarget::Kind::Falcon;
+    } else if (driver == "Experience") {
+        res.kind = ControllerReadbackTarget::Kind::Genius;
+    } else if (driver == "ESPixelStick") {
+        res.kind = ControllerReadbackTarget::Kind::ESPixelStick;
+    } else if (driver == "ILightThat") {
+        res.kind = ControllerReadbackTarget::Kind::ILightThat;
     } else {
         return res;
     }
@@ -362,6 +464,9 @@ ControllerReadback ReadController(const ControllerReadbackTarget& target, const 
     case ControllerReadbackTarget::Kind::FPP: res.ok = ReadFPP(reader, target, res); break;
     case ControllerReadbackTarget::Kind::WLED: res.ok = ReadWLED(reader, target, res); break;
     case ControllerReadbackTarget::Kind::Falcon: res.ok = ReadFalcon(reader, target, res); break;
+    case ControllerReadbackTarget::Kind::Genius: res.ok = ReadGenius(reader, res); break;
+    case ControllerReadbackTarget::Kind::ESPixelStick: res.ok = ReadESPixelStick(reader, target, res); break;
+    case ControllerReadbackTarget::Kind::ILightThat: res.ok = ReadILightThat(reader, res); break;
     default: break;
     }
     return res.ok ? res : ControllerReadback();

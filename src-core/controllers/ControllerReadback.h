@@ -53,7 +53,7 @@ struct ControllerReadback {
 
 // What is needed to read a controller off the main thread
 struct ControllerReadbackTarget {
-    enum class Kind { None, FPP, WLED, Falcon };
+    enum class Kind { None, FPP, WLED, Falcon, Genius, ESPixelStick, ILightThat };
     Kind kind = Kind::None;
     std::string host; // asked over HTTP, the proxy when there is one
     std::string pathPrefix;

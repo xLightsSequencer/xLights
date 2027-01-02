@@ -19,8 +19,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (cybercop23)            MCP/automation: setFace takes stateOutline, getFaces reports it, and a Faces effect added
                                  without its own outline settings takes it
     -enh (scott)                 Controllers: an Upload Status column and property show when a controller needs uploading
-                                 again because the layout or its settings changed, and when an FPP, WLED or Falcon
-                                 was changed on the controller itself. FPP also knows of uploads from other computers.
+                                 again because the layout or its settings changed, and when an FPP, WLED, Falcon,
+                                 Genius, ESPixelStick V4 or ILightThat was changed on the controller itself. FPP also
+                                 knows of uploads from other computers.
                                  MCP/automation: getControllers reports it as uploadStatus
     -enh (scott)                 iPad - Controllers: each one the iPad can upload to shows whether it needs uploading
                                  again, or was changed on the controller itself, and when this iPad last uploaded to it

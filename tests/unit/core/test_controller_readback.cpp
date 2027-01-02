@@ -4,17 +4,22 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include <nlohmann/json.hpp>
 #include <spdlog/sinks/null_sink.h>
 #include <spdlog/spdlog.h>
 
 #include "controllers/ControllerReadback.h"
 #include "controllers/ControllerUploadTracker.h"
+#include "controllers/ESPixelStick.h"
+#include "controllers/Experience.h"
+#include "controllers/ILightThat.h"
 #include "support/FakeHttpServer.h"
 #include "support/VendorShow.h"
 
@@ -22,7 +27,7 @@ using Kind = ControllerReadbackTarget::Kind;
 
 namespace {
 
-// Serves files; posts to /api/configfile/ are kept, as an FPP does.
+// Serves files; posts to one of them, or to /api/configfile/ as on an FPP, are kept.
 struct FakeController {
     std::mutex m;
     std::map<std::string, std::string> files;
@@ -40,8 +45,9 @@ struct FakeController {
             FakeResponse resp;
             if (codes.count(r.path)) {
                 resp.status = codes[r.path];
-            } else if (r.method == "POST" && r.path.rfind("/api/configfile/", 0) == 0) {
+            } else if (r.method == "POST" && (r.path.rfind("/api/configfile/", 0) == 0 || files.count(r.path))) {
                 files[r.path] = r.body;
+                resp.body = "OK";
             } else {
                 // a Falcon V4 query is looked up by its body
                 const std::string key = r.method == "POST" ? r.body : r.path;
@@ -263,6 +269,117 @@ TEST_CASE("Reading back a Falcon V3 uses strings.xml", "[controllers][readback][
     CHECK(ReadController(target).reported.output != before.reported.output);
 }
 
+TEST_CASE("What an upload sends a Genius is read back", "[controllers][readback][http]") {
+    FakeController genius;
+    const auto target = genius.Target(Kind::Genius);
+    genius.Set("/api/state", R"({"system":{"controller_model_name":"Genius 16","controller_model":"G16_2023","firmware_version":"2.3.1-45","controller_line":"Genius",)"
+                             R"("number_of_local_outputs":16,"number_of_long_range_pixel_ports":2,"number_of_long_range_dmx_ports":2,"has_efuses":true}})");
+    genius.Set("/api/config", R"({"system":{"operating_mode":"ddp","friendly_name":"old","time_zone":"UTC"},"outputs":[]})");
+    VendorShow s("Experience Lights", "Genius Pixel 16", "", 4);
+    s.Pixels("Arch", 1, 50, 1, "Brightness=\"55\" gamma=\"2.2\"");
+    Experience e(genius.srv->Address(), "");
+    REQUIRE(e.IsConnected());
+    REQUIRE_UPLOAD(s, e.SetOutputs(&s.mm, &s.om, s.ctl, &s.ui));
+    const auto before = ReadController(target);
+    REQUIRE(before.ok);
+
+    auto edit = [&](const std::function<void(nlohmann::json&)>& change) {
+        auto cfg = nlohmann::json::parse(genius.Get("/api/config"));
+        change(cfg);
+        genius.Set("/api/config", cfg.dump());
+        return ReadController(target).reported == before.reported;
+    };
+    CHECK(edit([](auto& c) { c["system"]["time_zone"] = "EST"; }));
+    CHECK(edit([](auto& c) { c["outputs"][0]["power_enabled"] = false; }));
+    SECTION("pixels") { CHECK_FALSE(edit([](auto& c) { c["outputs"][0]["virtual_strings"][0]["ec"] = 51; })); }
+    // an upload sets or clears it, full control or not
+    SECTION("brightness") { CHECK_FALSE(edit([](auto& c) { c["outputs"][0]["virtual_strings"][0]["b"] = 1; })); }
+    SECTION("universes") { CHECK_FALSE(edit([](auto& c) { c["inputs"][0]["start_universe"] = 7; })); }
+    SECTION("mode") { CHECK_FALSE(edit([](auto& c) { c["system"]["operating_mode"] = "standalone"; })); }
+    SECTION("not a config") {
+        genius.Set("/api/config", "{}");
+        CHECK_FALSE(ReadController(target).ok);
+    }
+}
+
+TEST_CASE("What an upload sends an ESPixelStick is read back", "[controllers][readback][http]") {
+    FakeController esps;
+    auto target = esps.Target(Kind::ESPixelStick);
+    esps.Set("/conf/admininfo.json", R"({"admin":{"version":"4.0"}})");
+    esps.Set("/conf/input_config.json", R"({"input_config":{"channels":{"0":{"type":0,"0":{"type":"E1.31","universe":"99","universe_limit":"512"},"1":{"type":"DDP"}},"1":{"type":5}}}})");
+    esps.Set("/conf/output_config.json", R"({"output_config":{"channels":{"0":{"type":1,"0":{"type":"Disabled"},"1":{"type":"WS2811","color_order":"rgb","pixel_count":"170","brightness":"100","gamma":"2.2","group_size":"1"}}}}})");
+    const auto before = ReadController(target);
+    REQUIRE(before.ok);
+
+    // the firmware may write its numbers another way once it restarts
+    esps.Set("/conf/output_config.json", R"({"output_config":{"channels":{"0":{"type":1,"0":{"type":"Disabled","data_pin":2},"1":{"type":"WS2811","color_order":"rgb","pixel_count":170,"brightness":80,"gamma":2.200000048,"group_size":1}}}}})");
+    CHECK(ReadController(target).reported == before.reported);
+    target.ownsBrightness = true;
+    CHECK_FALSE(ReadController(target).reported == before.reported);
+    target.ownsBrightness = false;
+
+    SECTION("pixel count") {
+        esps.Set("/conf/output_config.json", R"({"output_config":{"channels":{"0":{"type":1,"1":{"type":"WS2811","color_order":"rgb","pixel_count":171,"group_size":1}}}}})");
+        const auto after = ReadController(target);
+        CHECK(after.reported.output != before.reported.output);
+        CHECK(after.reported.input == before.reported.input);
+    }
+    SECTION("protocol") {
+        esps.Set("/conf/output_config.json", R"({"output_config":{"channels":{"0":{"type":0,"0":{"type":"Disabled"}}}}})");
+        CHECK(ReadController(target).reported.output != before.reported.output);
+    }
+    SECTION("inputs") {
+        esps.Set("/conf/input_config.json", R"({"input_config":{"channels":{"0":{"type":1,"1":{"type":"DDP"}},"1":{"type":5}}}})");
+        const auto after = ReadController(target);
+        CHECK(after.reported.input != before.reported.input);
+        CHECK(after.reported.output == before.reported.output);
+    }
+    SECTION("an upload") {
+        VendorShow s("ESPixelStick", "ESPixelStick", "", 1, OUTPUT_E131, 510, 7);
+        ESPixelStick e(esps.srv->Address(), "");
+        REQUIRE(e.IsConnected());
+        REQUIRE_UPLOAD(s, e.SetInputUniverses(s.ctl, &s.ui));
+        CHECK(ReadController(target).reported.input != before.reported.input);
+    }
+    SECTION("older firmware") {
+        esps.Code("/conf/output_config.json", 404);
+        CHECK_FALSE(ReadController(target).ok);
+    }
+}
+
+TEST_CASE("What an upload sends an ILightThat is read back", "[controllers][readback][http]") {
+    FakeController baldrick;
+    const auto target = baldrick.Target(Kind::ILightThat);
+    baldrick.Set("/settings", R"({"ports":[{"port_type":"ws2811"},{"port_type":"relay"},{"port_type":"ws2811"}]})");
+    VendorShow s("ILightThat", "Baldrick8", "", 3);
+    s.Pixels("Arch", 1, 50, 1, "Brightness=\"50\" gamma=\"2.2\"");
+    ILightThat c(baldrick.srv->Address(), "");
+    REQUIRE(c.IsConnected());
+    REQUIRE_UPLOAD(s, c.SetOutputs(&s.mm, &s.om, s.ctl, &s.ui));
+    const auto before = ReadController(target);
+    REQUIRE(before.ok);
+
+    auto edit = [&](const std::function<void(nlohmann::json&)>& change) {
+        auto cfg = nlohmann::json::parse(baldrick.Get("/settings"));
+        for (auto& port : cfg["ports"]) {
+            if (port.contains("models") && !port["models"].empty()) {
+                change(port["models"][0]);
+            }
+        }
+        cfg["uptime"] = 12;
+        baldrick.Set("/settings", cfg.dump());
+        return ReadController(target).reported == before.reported;
+    };
+    CHECK(edit([](auto& m) { m["test_colour"] = 99; }));
+    CHECK(edit([](auto& m) { m["gamma"] = 2.2; }));
+    SECTION("length") { CHECK_FALSE(edit([](auto& m) { m["num_channels"] = 3; })); }
+    SECTION("brightness") { CHECK_FALSE(edit([](auto& m) { m["brightness"] = 51; })); }
+    SECTION("not settings") {
+        baldrick.Set("/settings", "[]");
+        CHECK_FALSE(ReadController(target).ok);
+    }
+}
+
 TEST_CASE("After an upload the record is saved once the controller has settled", "[controllers][readback][http]") {
     FakeController fpp;
     const auto target = fpp.Target(Kind::FPP);
@@ -345,8 +462,15 @@ TEST_CASE("The read back target follows the controller", "[controllers][readback
         CHECK(t.host == "10.9.9.9");
         CHECK(t.pathPrefix == "/proxy/10.1.2.3");
     }
-    VendorShow s("Experience", "Genius Pixel 16", "");
-    CHECK_FALSE(MakeControllerReadbackTarget(s.ctl, ControllerCaps::GetControllerConfig(s.ctl), "10.1.2.3").IsValid());
+    auto kindOf = [](const std::string& vendor, const std::string& model, const std::string& variant) {
+        VendorShow s(vendor, model, variant);
+        auto* caps = ControllerCaps::GetControllerConfig(s.ctl);
+        REQUIRE(caps != nullptr);
+        return MakeControllerReadbackTarget(s.ctl, caps, "10.1.2.3").kind;
+    };
+    CHECK(kindOf("Experience Lights", "Genius Pixel 16", "") == Kind::Genius);
+    CHECK(kindOf("ILightThat", "Baldrick8", "") == Kind::ILightThat);
+    CHECK(kindOf("J1Sys", "P12S", "") == Kind::None);
 }
 
 namespace {
