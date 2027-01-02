@@ -55,6 +55,8 @@
 #include "xLightsVersion.h"
 #include "Parallel.h"
 #include "ControllerCaps.h"
+#include "ControllerConfigHash.h"
+#include "ControllerReader.h"
 #include "utils/ExternalHooks.h"
 #include "utils/FileUtils.h"
 #include "TempFileManager.h"
@@ -6016,4 +6018,95 @@ ReceiverType FPP::DecodeReceiverType(int type, bool supportsV5, bool supportsV4)
     return ReceiverType::Standard;
 }
 
+namespace {
 
+class FPPReader : public ControllerReader {
+public:
+    FPPReader(const ControllerReaderTarget& target, const std::string& stringOutputs) :
+        ControllerReader(target), _stringOutputs(stringOutputs) {}
+
+    bool KeepsRecord() const override { return true; }
+
+    bool StoreRecord(const ControllerUploadRecord& record) const override {
+        nlohmann::json json;
+        json["version"] = 1;
+        json["input"] = record.input;
+        json["output"] = record.output;
+        json["reportedInput"] = record.reported.input;
+        json["reportedOutput"] = record.reported.output;
+        std::string response;
+        const int rc = ControllerRequests(Target()).Request("POST", RECORD_URL, Dump(json), response);
+        return rc >= 200 && rc < 300;
+    }
+
+    bool ReadConfig(const ControllerRequests& requests, ControllerReadback& res) const override {
+        // A file that was never saved is missing on some versions and empty on others
+        auto describe = [&](const std::string& url, std::string& text) {
+            std::string response;
+            const int rc = requests.Request("GET", url, "", response);
+            if (rc == 404) {
+                return true;
+            }
+            if (rc != 200) {
+                return false;
+            }
+            nlohmann::json json = nlohmann::json::parse(response, nullptr, false);
+            if (json.is_discarded()) {
+                return response.empty();
+            }
+            if (!Target().ownsBrightness) {
+                RemoveKeys(json, { "brightness", "gamma" });
+            }
+            if (json.is_structured() && !json.empty()) {
+                text += url + "|" + Dump(json) + "\n";
+            }
+            return true;
+        };
+
+        std::string input;
+        std::string output;
+        if (!describe("/api/configfile/ci-universes.json", input)) {
+            return false;
+        }
+        for (const std::string& url : { "/api/channel/output/" + _stringOutputs, std::string("/api/channel/output/channelOutputsJSON"),
+                                        std::string("/api/configfile/co-other.json"), std::string("/api/configfile/co-pwm.json") }) {
+            if (!describe(url, output)) {
+                return false;
+            }
+        }
+        res.reported.input = HashConfigText(input);
+        res.reported.output = HashConfigText(output);
+
+        std::string response;
+        const int rc = requests.Request("GET", RECORD_URL, "", response);
+        if (rc != 200 && rc != 404) {
+            return false;
+        }
+        if (rc == 200) {
+            const nlohmann::json json = nlohmann::json::parse(response, nullptr, false);
+            if (json.is_object()) {
+                res.record.input = GetString(json, "input");
+                res.record.output = GetString(json, "output");
+                res.record.reported.input = GetString(json, "reportedInput");
+                res.record.reported.output = GetString(json, "reportedOutput");
+            }
+        }
+        return true;
+    }
+
+private:
+    static constexpr const char* RECORD_URL = "/api/configfile/xlights-upload.json";
+
+    static std::string GetString(const nlohmann::json& json, const char* key) {
+        auto it = json.find(key);
+        return it != json.end() && it->is_string() ? it->get<std::string>() : std::string();
+    }
+
+    const std::string _stringOutputs;
+};
+
+} // namespace
+
+std::unique_ptr<ControllerReader> FPP::CreateReader(const ControllerReaderTarget& target, const std::string& stringOutputs) {
+    return std::make_unique<FPPReader>(target, stringOutputs);
+}

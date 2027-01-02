@@ -263,6 +263,7 @@ public:
     #endif
     
     std::string GetName() const { return _name; }
+    [[nodiscard]] static std::unique_ptr<ControllerReader> CreateReader(const ControllerReaderTarget& target);
     virtual bool UsesHTTP() const override { return true; }
     #pragma endregion
     

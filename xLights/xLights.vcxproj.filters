@@ -473,6 +473,9 @@
     <ClCompile Include="..\src-core\controllers\ControllerReadback.cpp">
       <Filter>Controllers</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\controllers\ControllerReader.cpp">
+      <Filter>Controllers</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\controllers\ControllerUploadData.cpp">
       <Filter>Controllers</Filter>
     </ClCompile>
@@ -2432,6 +2435,9 @@
       <Filter>Controllers</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\controllers\ControllerReadback.h">
+      <Filter>Controllers</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\controllers\ControllerReader.h">
       <Filter>Controllers</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\controllers\ControllerUploadData.h">

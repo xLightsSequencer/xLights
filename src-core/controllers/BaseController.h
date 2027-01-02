@@ -11,6 +11,7 @@
  **************************************************************/
 
 #include <list>
+#include <memory>
 #include <string>
 
 #include "ControllerUploadData.h"
@@ -19,6 +20,9 @@
 class ModelManager;
 class OutputManager;
 class Controller;
+class ControllerCaps;
+class ControllerReader;
+struct ControllerReaderTarget;
 class UICallbacks;
 
 class BaseController
@@ -50,6 +54,8 @@ public:
     
 #ifndef DISCOVERYONLY
     static BaseController *CreateBaseController(Controller *controller, const std::string &ip = "");
+    // Null for a controller that can't be read back. ip: "" for its resolved address. Call on the main thread.
+    [[nodiscard]] static std::unique_ptr<ControllerReader> CreateReader(const Controller* controller, const ControllerCaps* caps, const std::string& ip = "");
 #endif
 
     #pragma endregion

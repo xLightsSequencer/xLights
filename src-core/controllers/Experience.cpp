@@ -14,6 +14,8 @@
 
 #include "Experience.h"
 #include "ControllerCaps.h"
+#include "ControllerConfigHash.h"
+#include "ControllerReader.h"
 #include "UtilFunctions.h"
 #include "../utils/AppCallbacks.h"
 #include "../utils/FloatChecks.h"
@@ -558,4 +560,27 @@ bool Experience::SetOutputs(ModelManager* allmodels, OutputManager* outputManage
 }
 #pragma endregion
 
+namespace {
 
+class GeniusReader : public ControllerReader {
+public:
+    using ControllerReader::ControllerReader;
+
+    bool ReadConfig(const ControllerRequests& requests, ControllerReadback& res) const override {
+        nlohmann::json cfg;
+        if (!requests.GetJSON("/api/config", cfg) || !cfg.is_object() || !cfg.contains("outputs") || !cfg["outputs"].is_array()) {
+            return false;
+        }
+        nlohmann::json all = Pick(cfg, { "inputs", "outputs", "long_range_ports" });
+        RemoveKeys(all["outputs"], { "power_enabled" }); // may be switched off by a fuse
+        all["system"] = Pick(Child(cfg, { "system" }), { "friendly_name", "auto_chain_all_outputs", "start_channel", "operating_mode" });
+        res.reported.output = HashConfigText(Dump(NormaliseNumbers(all)));
+        return true;
+    }
+};
+
+} // namespace
+
+std::unique_ptr<ControllerReader> Experience::CreateReader(const ControllerReaderTarget& target) {
+    return std::make_unique<GeniusReader>(target);
+}

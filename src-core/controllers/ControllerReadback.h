@@ -17,12 +17,12 @@
 #include <functional>
 #include <list>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 
-class Controller;
-class ControllerCaps;
+class ControllerReader;
 
 // Hashes of the settings a controller itself reports. A part is empty when this
 // kind of controller doesn't report it.
@@ -51,27 +51,6 @@ struct ControllerReadback {
     ControllerUploadRecord record; // kept on the controller, FPP only
 };
 
-// What is needed to read a controller off the main thread
-struct ControllerReadbackTarget {
-    enum class Kind { None, FPP, WLED, Falcon, Genius, ESPixelStick, ILightThat };
-    Kind kind = Kind::None;
-    std::string host; // asked over HTTP, the proxy when there is one
-    std::string pathPrefix;
-    std::string stringOutputs; // FPP's pixel output file
-    bool ownsBrightness = false; // otherwise brightness and gamma set on the controller are kept by an upload
-    bool ownsLiveInput = false;  // WLED: the upload sets the universe and port
-
-    [[nodiscard]] bool IsValid() const { return kind != Kind::None && !host.empty(); }
-    [[nodiscard]] bool KeepsRecord() const { return kind == Kind::FPP; }
-};
-
-// ip: "" for the controller's resolved address. Call on the main thread.
-[[nodiscard]] ControllerReadbackTarget MakeControllerReadbackTarget(const Controller* controller, const ControllerCaps* caps, const std::string& ip = "");
-
-// These block on the network
-[[nodiscard]] ControllerReadback ReadController(const ControllerReadbackTarget& target, const std::atomic<bool>* cancel = nullptr);
-[[nodiscard]] bool StoreUploadRecord(const ControllerReadbackTarget& target, const ControllerUploadRecord& record);
-
 // Reads controllers on its own thread, one at a time.
 class ControllerReadbackWorker {
 public:
@@ -99,9 +78,10 @@ public:
     ControllerReadbackWorker(const ControllerReadbackWorker&) = delete;
     ControllerReadbackWorker& operator=(const ControllerReadbackWorker&) = delete;
 
-    void Check(const std::string& name, const ControllerReadbackTarget& target);
+    // A null reader is for a controller that can't be read back
+    void Check(const std::string& name, std::shared_ptr<const ControllerReader> reader);
     // Waits for the controller to settle, reads it and saves the record on it where it can be.
-    void AfterUpload(const std::string& name, const ControllerReadbackTarget& target, const ControllerUploadRecord& record, bool inputs, bool outputs);
+    void AfterUpload(const std::string& name, std::shared_ptr<const ControllerReader> reader, const ControllerUploadRecord& record, bool inputs, bool outputs);
     // Not superseded by a later upload or Forget()
     [[nodiscard]] bool IsCurrent(const Result& result) const;
     void Forget();
@@ -110,7 +90,7 @@ public:
 private:
     struct Job {
         std::string name;
-        ControllerReadbackTarget target;
+        std::shared_ptr<const ControllerReader> reader;
         uint64_t serial = 0;
         bool afterUpload = false;
         bool inputs = false;

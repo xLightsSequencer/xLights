@@ -70,6 +70,7 @@ public:
 #ifndef DISCOVERYONLY
     virtual bool SetOutputs(ModelManager* allmodels, OutputManager* outputManager, Controller* controller, UICallbacks* ui) override;
 #endif
+    [[nodiscard]] static std::unique_ptr<ControllerReader> CreateReader(const ControllerReaderTarget& target, bool ownsLiveInput);
     virtual bool UsesHTTP() const override { return true; }
     #pragma endregion
 

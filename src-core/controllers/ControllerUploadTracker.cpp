@@ -10,7 +10,9 @@
 
 #include "ControllerUploadTracker.h"
 
+#include "BaseController.h"
 #include "ControllerCaps.h"
+#include "ControllerReader.h"
 #include "../outputs/Controller.h"
 #include "../outputs/OutputManager.h"
 #include "../utils/UtilFunctions.h"
@@ -65,7 +67,7 @@ void ControllerUploadTracker::RecordUpload(const Controller* controller, const C
         return;
     }
     const std::string name = controller->GetName();
-    const ControllerReadbackTarget target = MakeControllerReadbackTarget(controller, ControllerCaps::GetControllerConfig(controller), ip);
+    const std::shared_ptr<const ControllerReader> reader = BaseController::CreateReader(controller, ControllerCaps::GetControllerConfig(controller), ip);
     ControllerUploadRecord record;
     record.input = hashes.input;
     record.output = hashes.output;
@@ -79,10 +81,10 @@ void ControllerUploadTracker::RecordUpload(const Controller* controller, const C
         if (inputs) save("LastInputUpload", hashes.input);
         if (outputs) save("LastOutputUpload", hashes.output);
         SaveReported(name, {}, inputs, outputs);
-        _store.write(Key("LastUploadNotStored", name), target.KeepsRecord() ? "1" : "");
+        _store.write(Key("LastUploadNotStored", name), reader != nullptr && reader->KeepsRecord() ? "1" : "");
         _store.flush();
         _reads.erase(name);
-        _worker.AfterUpload(name, target, record, inputs, outputs);
+        _worker.AfterUpload(name, reader, record, inputs, outputs);
     }
     _changed();
 }
@@ -94,10 +96,10 @@ void ControllerUploadTracker::ReadBack(OutputManager* outputManager) {
             controller->GetProtocol() == OUTPUT_ZCPP || !IsAlone(controller, outputManager)) {
             continue;
         }
-        const ControllerReadbackTarget target = MakeControllerReadbackTarget(controller, caps);
+        const std::shared_ptr<const ControllerReader> reader = BaseController::CreateReader(controller, caps);
         std::lock_guard<std::mutex> l(_lock);
-        if (target.KeepsRecord() || !LoadRecord(controller->GetName()).reported.IsEmpty()) {
-            _worker.Check(controller->GetName(), target);
+        if (reader != nullptr && (reader->KeepsRecord() || !LoadRecord(controller->GetName()).reported.IsEmpty())) {
+            _worker.Check(controller->GetName(), reader);
         }
     }
 }

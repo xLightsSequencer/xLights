@@ -9,6 +9,8 @@
  **************************************************************/
 
 #include "ControllerCaps.h"
+#include "ControllerConfigHash.h"
+#include "ControllerReader.h"
 #include "ILightThat.h"
 
 #include "UtilFunctions.h"
@@ -342,3 +344,35 @@ bool ILightThat::SetOutputs(ModelManager* allmodels, OutputManager* outputManage
     return false;
 }
 #pragma endregion
+
+namespace {
+
+class ILightThatReader : public ControllerReader {
+public:
+    using ControllerReader::ControllerReader;
+
+    bool ReadConfig(const ControllerRequests& requests, ControllerReadback& res) const override {
+        nlohmann::json cfg;
+        if (!requests.GetJSON("/settings", cfg) || !cfg.is_object() || !cfg.contains("ports") || !cfg["ports"].is_array()) {
+            return false;
+        }
+        nlohmann::json all = Pick(cfg, { "start_address", "start_universe", "channels_per_universe", "ports" });
+        for (auto& port : all["ports"]) {
+            nlohmann::json picked = Pick(port, { "num_pixels", "port_type", "models" });
+            if (picked.contains("models") && picked["models"].is_array()) {
+                for (auto& model : picked["models"]) {
+                    model = Pick(model, { "name", "brightness", "gamma", "start_channel", "num_channels", "colour_order", "grouping", "start_null_channels", "end_null_channels", "zigzag" });
+                }
+            }
+            port = picked;
+        }
+        res.reported.output = HashConfigText(Dump(NormaliseNumbers(all)));
+        return true;
+    }
+};
+
+} // namespace
+
+std::unique_ptr<ControllerReader> ILightThat::CreateReader(const ControllerReaderTarget& target) {
+    return std::make_unique<ILightThatReader>(target);
+}
