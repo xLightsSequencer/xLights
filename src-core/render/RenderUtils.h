@@ -37,40 +37,6 @@ public:
     bool operator<(const NodeRange &r) const {
         return start < r.start;
     }
-
-    bool Overlaps(const NodeRange &r) const {
-        
-        if (end < r.start) {
-            return false;
-        }
-        if (r.end < start) {
-            return false;
-        }
-        if (start > r.end) {
-            return false;
-        }
-        if (r.start > end) {
-            return false;
-        }
-        
-        if (start >= r.start && start <= r.end) {
-            //start is in the range
-            return true;
-        }
-        if (end >= r.start && start <= r.end) {
-            //end is in the range
-            return true;
-        }
-        if (r.start >= start && r.start <= end) {
-            //start is in the range
-            return true;
-        }
-        if (r.end >= start && r.start <= end) {
-            //end is in the range
-            return true;
-        }
-        return false;
-    }
 };
 
 inline void SortAndMergeNodeRanges(std::list<NodeRange> &ranges) {
@@ -89,4 +55,21 @@ inline void SortAndMergeNodeRanges(std::list<NodeRange> &ranges) {
             ++it2;
         }
     }
+}
+
+// Whether any range of `a` overlaps one of `b`. Both must be sorted, as
+// SortAndMergeNodeRanges leaves them.
+[[nodiscard]] inline bool NodeRangesOverlap(const std::list<NodeRange>& a, const std::list<NodeRange>& b) {
+    auto itA = a.begin();
+    auto itB = b.begin();
+    while (itA != a.end() && itB != b.end()) {
+        if (itA->end < itB->start) {
+            ++itA;
+        } else if (itB->end < itA->start) {
+            ++itB;
+        } else {
+            return true;
+        }
+    }
+    return false;
 }

@@ -4382,14 +4382,7 @@ public:
     }
 
     bool Overlaps(RenderTreeData &e) {
-        for (const auto& it : ranges) {
-            for (const auto& it2 : e.ranges) {
-                if (it.Overlaps(it2)) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        return NodeRangesOverlap(ranges, e.ranges);
     }
 
     void Add(Model *el) {

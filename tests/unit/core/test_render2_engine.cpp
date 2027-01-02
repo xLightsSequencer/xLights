@@ -13,6 +13,9 @@
 #include <chrono>
 #include <thread>
 
+#include <spdlog/sinks/callback_sink.h>
+#include <spdlog/spdlog.h>
+
 #include "support/PromptFreeScope.h"
 #include "support/TempDir.h"
 #include "render/DimmingCurve.h"
@@ -923,6 +926,43 @@ TEST_CASE("Render tree lists every model and rebuilds on change", "[render2][eng
     CHECK(eng->GetRenderTree().renderTreeChangeCount == before + 1);
     CHECK(eng->GetRenderTree().renderTreeChangeCount != before);
     CHECK(eng->GetRenderTree().GetModels().size() == models.size());
+}
+
+TEST_CASE("Render tree lists under each model the ones that share its channels, in row order", "[render2][engine]") {
+    // C lies over the end of A and the start of B. A and B only touch, and Far
+    // is apart from them until G joins it to A.
+    ShowSpec s;
+    s.models = SingleLine("A", 1, 2) + SingleLine("B", 7, 2) + SingleLine("C", 4, 2) + SingleLine("Far", 100, 2);
+    s.groups = R"(<modelGroup name="G" models="A,Far"/><modelGroup name="H" models="B"/>)";
+    s.modelElements = { "A", "B", "C", "Far", "G", "H" };
+    Show show(s);
+    REQUIRE(show.result.rendered);
+
+    // The names under a model can only be read from the log.
+    std::vector<std::string> lines;
+    auto sink = std::make_shared<spdlog::sinks::callback_sink_mt>([&lines](const spdlog::details::log_msg& m) {
+        lines.emplace_back(m.payload.data(), m.payload.size());
+    });
+    auto logger = spdlog::get("render");
+    const auto oldLevel = logger->level();
+    logger->set_level(spdlog::level::debug);
+    logger->sinks().push_back(sink);
+    show.ctx->_renderEngine->GetRenderTree().Print();
+    auto& sinks = logger->sinks();
+    sinks.erase(std::remove(sinks.begin(), sinks.end(), sink), sinks.end());
+    logger->set_level(oldLevel);
+
+    const std::vector<std::string> expected{
+        "========== RENDER TREE",
+        "   A:   (1)", "        A", "        C", "        G",
+        "   B:   (1)", "        B", "        C", "        H",
+        "   C:   (1)", "        A", "        B", "        C", "        G", "        H",
+        "   Far:   (1)", "        Far", "        G",
+        "   G:   (2)", "        A", "        C", "        Far", "        G",
+        "   H:   (1)", "        B", "        C", "        H",
+        "========== END RENDER TREE"
+    };
+    CHECK(lines == expected);
 }
 
 TEST_CASE("Rendering a group's member alone gives the group's colour on its nodes", "[render2][engine]") {

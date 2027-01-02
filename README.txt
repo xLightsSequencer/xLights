@@ -61,6 +61,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  dimmed beams too dark
     -bug (ryanbuzzanca)          Importing a singing face onto a singing prop uses the prop's own
                                  face, not a picture face (#7359, #7630, #7716)
+    -enh (ryanbuzzanca)          The first render after opening a sequence or changing the layout
+                                 starts sooner in large shows whose models and groups have their
+                                 channels in many separate pieces
     -enh (ryanbuzzanca)          New sequence wizard: new pictures, the default frame rate marked,
                                  what Done makes, and the length of an animation or effect sequence
     -bug (ryanbuzzanca)          Sequence Settings: the frame rate was cut to a whole number. 33 ms
