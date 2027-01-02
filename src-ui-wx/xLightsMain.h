@@ -1970,7 +1970,7 @@ public:
 
     // Helper methods for preset rendering
     void EnsurePresetModel();
-    void LoadPresetEffects(const CopyFormat1& pd);
+    void LoadPresetEffects(const CopyFormat1& pd, const std::string& version);
     Model* GetPresetModel() { EnsurePresetModel(); return _presetModel; }
     SequenceData& GetPresetSequenceData() { return _presetSequenceData; }
     SequenceElements& GetPresetSequenceElements() { return _presetSequenceElements; }
@@ -2109,6 +2109,8 @@ protected:
     bool SeqLoadXlightsFile(const wxString& filename, bool ChooseModels);
     bool SeqLoadXlightsFile(SequenceFile& xml_file, pugi::xml_document& doc, bool ChooseModels);
     void ResetEffectsXml();
+    // SetStatusText, from whichever thread is doing a backup.
+    void BackupStatus(const wxString& message);
     bool CopyFiles(const wxString& wildcard, wxDir& srcDir, wxString& targetDirName, wxString lastCreatedDirectory, bool forceallfiles, std::string& errors);
     void BackupDirectory(wxString sourceDir, wxString targetDirName, wxString lastCreatedDirectory, bool forceallfiles, bool backupSubfolders, std::string& errors);
     void CreateMissingDirectories(wxString targetDirName, wxString lastCreatedDirectory, std::string& errors);

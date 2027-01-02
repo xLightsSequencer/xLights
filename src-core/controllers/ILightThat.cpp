@@ -111,6 +111,15 @@ bool ILightThat::GetBoardCapabilities(BoardCapabilities& caps, std::string& erro
             caps.zigzag = true;
         }
     }
+    if (info.contains("link_role") && info["link_role"].is_string()) {
+        caps.linkRole = info["link_role"].get<std::string>();
+    }
+    if (info.contains("link_lead") && info["link_lead"].is_string()) {
+        caps.linkLead = info["link_lead"].get<std::string>();
+    }
+    if (info.contains("link_ports") && info["link_ports"].is_number_integer()) {
+        caps.linkOwnPorts = info["link_ports"].get<int>();
+    }
     return true;
 }
 
@@ -157,6 +166,35 @@ bool ILightThat::SetOutputs(ModelManager* allmodels, OutputManager* outputManage
         if (!GetBoardCapabilities(boardCaps, capsError)) {
             spdlog::error("ILightThat Outputs Upload: {}", (const char*)capsError.c_str());
             ui->ShowMessage("ILightThat Upload Error:\n" + capsError, "Error");
+            return false;
+        }
+
+        if (boardCaps.linkRole == "member") {
+            std::string const msg = "This board is in the pod led by the Baldrick at " + boardCaps.linkLead +
+                                    ", which sets its ports. Upload to that board's controller instead, or take this board out of the pod on its web page.";
+            spdlog::warn("ILightThat Outputs Upload: {}", (const char*)msg.c_str());
+            ui->ShowMessage("ILightThat Upload Error:\n" + msg, "Error");
+            return false;
+        }
+
+        int const relayPorts = controller->GetControllerCaps()->GetMaxSerialPort();
+        int const boardPixelPorts = jsonVal["ports"].is_array() ? (int)jsonVal["ports"].size() - relayPorts : 0;
+        bool const linkedPorts = boardCaps.linkRole == "lead" || controller->GetModel() == "BaldrickPod";
+        if (linkedPorts && boardPixelPorts > 0 && cud.GetMaxPixelPort() > boardPixelPorts) {
+            std::string msg;
+            if (boardCaps.linkRole == "lead") {
+                msg = "The boards in this pod have " + std::to_string(boardPixelPorts) + " ports between them (" +
+                      std::to_string(boardCaps.linkOwnPorts) + " on this board), but port " + std::to_string(cud.GetMaxPixelPort()) +
+                      " has models on it. Add another board to the pod on this board's web page, or move those models.";
+            } else {
+                msg = "This board has " + std::to_string(boardPixelPorts) + " ports, but port " + std::to_string(cud.GetMaxPixelPort()) +
+                      " has models on it.";
+                if (boardCaps.linkRole == "none") {
+                    msg += " Add the other boards to its pod on this board's web page first.";
+                }
+            }
+            spdlog::warn("ILightThat Outputs Upload: {}", (const char*)msg.c_str());
+            ui->ShowMessage("ILightThat Upload Error:\n" + msg, "Error");
             return false;
         }
 

@@ -23095,7 +23095,11 @@ static bool EditSongStructureStep(SequenceElements& se, const char* label,
     // Cap the render span so an absurdly long preset doesn't stall the
     // thumbnail; one second of frames is plenty for a representative still.
     const int cappedSpan = std::min(spanMs, 1000);
-    el->AddEffect(0, fxName, fxSettings, fxPalette, 0, cappedSpan, EFFECT_NOT_SELECTED, false);
+    Effect* effect = el->AddEffect(0, fxName, fxSettings, fxPalette, 0, cappedSpan, EFFECT_NOT_SELECTED, false);
+    RenderableEffect* fx = effect == nullptr ? nullptr : _context->GetEffectManager().GetEffect(fxName);
+    if (fx != nullptr && fx->needToAdjustSettings(preset->GetXLightsVersion())) {
+        fx->adjustSettings(preset->GetXLightsVersion(), effect, false);
+    }
 
     const size_t numFrames = std::max<size_t>(1, (size_t)(cappedSpan / frameTimeMs));
     auto frames = _context->RenderEffectToFrames(model,
@@ -23234,6 +23238,17 @@ static bool EditSongStructureStep(SequenceElements& se, const char* label,
 
     bool any = false;
 
+    // A preset keeps the settings of the version that saved it; desktop
+    // migrates them on paste (EffectsGrid::Paste).
+    const std::string& presetVersion = preset->GetXLightsVersion();
+    auto migrate = [&](Effect* e) {
+        RenderableEffect* fx = _context->GetEffectManager().GetEffect(e->GetEffectName());
+        if (fx == nullptr || !fx->needToAdjustSettings(presetVersion)) return;
+        _context->GetSequenceElements().GetCommandExecutor().EditEffect(e, [&](Effect& ef) {
+            fx->adjustSettings(presetVersion, &ef, false);
+        }, false);
+    };
+
     if (usingLayers) {
         // Stack every effect onto the anchor row's element, on successive
         // effect layers (growing the element as needed). Ignores relRow.
@@ -23253,6 +23268,7 @@ static bool EditSongStructureStep(SequenceElements& se, const char* label,
             Effect* e = exec.AddEffect(layer, r.name, r.settings, r.palette,
                                        targetStart, targetEnd, EFFECT_NOT_SELECTED, false, false);
             if (e) {
+                migrate(e);
                 _context->RenderEffectForModel(element->GetModelName(),
                                                targetStart, targetEnd, false);
                 any = true;
@@ -23274,6 +23290,7 @@ static bool EditSongStructureStep(SequenceElements& se, const char* label,
         Effect* e = _context->GetSequenceElements().GetCommandExecutor().AddEffect(layer, r.name, r.settings, r.palette,
                                                                                   targetStart, targetEnd, EFFECT_NOT_SELECTED, false, false);
         if (e) {
+            migrate(e);
             Element* element = layer->GetParentElement();
             if (element) {
                 _context->RenderEffectForModel(element->GetModelName(),
