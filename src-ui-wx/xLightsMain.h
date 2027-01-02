@@ -1982,7 +1982,7 @@ public:
 
     // Helper methods for preset rendering
     void EnsurePresetModel();
-    void LoadPresetEffects(const CopyFormat1& pd);
+    void LoadPresetEffects(const CopyFormat1& pd, const std::string& version);
     Model* GetPresetModel() { EnsurePresetModel(); return _presetModel; }
     SequenceData& GetPresetSequenceData() { return _presetSequenceData; }
     SequenceElements& GetPresetSequenceElements() { return _presetSequenceElements; }
