@@ -593,6 +593,69 @@ TEST_CASE("setState validates nodes, colors, indexes and names", "[automation][l
     CHECK(info.at("s007-Name") == "c");
 }
 
+TEST_CASE("renameState and deleteState keep a face's outline state in step", "[automation][layout][states]") {
+    SubFixture f;
+    REQUIRE(f.Run("setState", { { "model", "Grid" }, { "name", "Lights" }, { "type", "NodeRange" }, { "states", json::array({ { { "name", "on" }, { "nodes", "1-12" }, { "color", "#00FF00" } } }) } }).code == 200);
+    REQUIRE(f.Run("setFace", { { "model", "Grid" }, { "name", "F" }, { "type", "NodeRange" }, { "nodes", { { "Mouth-AI", "1" } } }, { "stateOutline", "Lights" } }).code == 200);
+    auto outline = [&] {
+        auto r = f.Run("getFaces", { { "model", "Grid" } });
+        const json& face = r.body["faces"][0];
+        return face.value("stateOutline", "");
+    };
+    CHECK(outline() == "Lights");
+    REQUIRE(f.Run("renameState", { { "model", "Grid" }, { "from", "Lights" }, { "to", "Glow" } }).code == 200);
+    CHECK(outline() == "Glow");
+    REQUIRE(f.Run("deleteState", { { "model", "Grid" }, { "name", "Glow" } }).code == 200);
+    CHECK(outline().empty());
+}
+
+TEST_CASE("renameState and deleteState count Faces effects using the state as their outline", "[automation][layout][states]") {
+    SubFixture f;
+    REQUIRE(f.Run("setState", { { "model", "Grid" }, { "name", "Lights" }, { "type", "NodeRange" }, { "states", json::array({ { { "name", "on" }, { "nodes", "1-12" } } }) } }).code == 200);
+    Effect* used = f.Seed("Grid", 0, "Faces", 0, 1000, "E_CHECKBOX_Faces_Outline=1,E_CHOICE_Faces_UseState=Lights");
+    auto r = f.Run("renameState", { { "model", "Grid" }, { "from", "Lights" }, { "to", "Glow" } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    CHECK(r.body["effectsChanged"] == 1);
+    CHECK(used->GetSettings().Get("E_CHOICE_Faces_UseState", "") == "Glow");
+    CHECK(f.Run("deleteState", { { "model", "Grid" }, { "name", "Glow" } }).code == 409);
+}
+
+TEST_CASE("setFace takes a stateOutline, and added Faces effects use it", "[automation][layout][states]") {
+    SubFixture f;
+    auto state = [&](const std::string& name, bool coloured) {
+        json row = { { "name", "on" }, { "nodes", "1-12" } };
+        if (coloured) row["color"] = "#00FF00";
+        return f.Run("setState", { { "model", "Grid" }, { "name", name }, { "type", "NodeRange" }, { "states", json::array({ row }) } }).code;
+    };
+    REQUIRE(state("Ring", true) == 200);
+    REQUIRE(state("Plain", false) == 200);
+    auto face = [&](const std::string& type, const std::string& outline) {
+        return f.Run("setFace", { { "model", "Grid" }, { "name", "F" }, { "type", type }, { "stateOutline", outline } }).code;
+    };
+    CHECK(face("NodeRange", "Missing") == 400);
+    CHECK(face("NodeRange", "Plain") == 400);
+    CHECK(face("SingleNode", "Ring") == 400);
+    CHECK(f.Grid()->GetFaceInfo().count("F") == 0);
+    REQUIRE(face("NodeRange", "Ring") == 200);
+    CHECK(f.Run("getFaces", { { "model", "Grid" } }).body["faces"][0]["stateOutline"] == "Ring");
+
+    auto add = [&](int start, const json& settings) {
+        auto r = f.Run("editEffects", { { "ops", json::array({ { { "op", "add" }, { "row", "Grid" }, { "name", "Faces" }, { "start", start }, { "end", start + 500 }, { "settings", settings } } }) } });
+        INFO(r.body.dump());
+        REQUIRE(r.code == 200);
+        auto* me = dynamic_cast<ModelElement*>(f.se.GetElement("Grid"));
+        return me->GetEffectLayer(0)->GetEffectByTime(start + 1);
+    };
+    Effect* filled = add(0, json::object());
+    REQUIRE(filled != nullptr);
+    CHECK(filled->GetSettings().Get("E_CHECKBOX_Faces_Outline", "") == "1");
+    CHECK(filled->GetSettings().Get("E_CHOICE_Faces_UseState", "") == "Ring");
+    Effect* chosen = add(1000, { { "E_CHECKBOX_Faces_Outline", "0" } });
+    REQUIRE(chosen != nullptr);
+    CHECK(chosen->GetSettings().Get("E_CHOICE_Faces_UseState", "").empty());
+}
+
 TEST_CASE("renameState points the State effects at the new name; deleteState is refused while used", "[automation][layout][states]") {
     SubFixture f;
     REQUIRE(f.Run("setState", { { "model", "Grid" }, { "name", "Lights" }, { "type", "NodeRange" }, { "states", json::array({ { { "name", "on" }, { "nodes", "1-12" } } }) } }).code == 200);

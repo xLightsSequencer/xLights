@@ -762,6 +762,60 @@ TEST_CASE("Moving head import: a shutter row on a channel that only has the name
     CHECK(c.lightRows.count("Their Shutter") == 1);
 }
 
+TEST_CASE("Moving head import: a shutter row of its own wins over a shutter set to another channel", "[mhimport]") {
+    struct Setup {
+        int shutterChannel; // 5 is the dimmer, 1 pan, 3 tilt
+        bool ownRow;
+        bool strobe;        // what channel 6 is called
+        bool follows;       // whether the shutter follows the row, or else the dimmer
+    };
+    const Setup setup = GENERATE(Setup{ 5, true, false, true }, Setup{ 1, true, false, true }, Setup{ 3, true, false, true }, Setup{ 5, false, false, false },
+                                 Setup{ 5, true, true, false });
+    HeadSpec theirs;
+    theirs.shutterChannel = setup.shutterChannel;
+    if (setup.strobe) {
+        Replace(theirs.names, "Shutter", "Strobe");
+    }
+    auto other = Spec(HeadRow("Theirs ", 2, theirs));
+    AddHeadRow(other, "Their Dimmer", "Theirs ", 2, 5, "Single Color White");
+    AddHeadRow(other, "Their Shutter", "Theirs ", 2, 6, "Single Color White");
+    const std::string white = renderhelp::Pal("#FFFFFF");
+    other.effects = {
+        DmxMove("Theirs 1", 0, 0, 4000, Dmx(100, 90)),
+        DmxMove("Theirs 2", 0, 0, 4000, Dmx(120, 90)),
+        renderhelp::Eff("Their Dimmer", 0, "On", 500, 1000, white),
+        renderhelp::Eff("Their Dimmer", 0, "On", 2000, 3000, white),
+    };
+    if (setup.ownRow) {
+        other.effects.push_back(renderhelp::Eff("Their Shutter", 0, "On", 0, 4000, white));
+    }
+    auto user = Spec(HeadRow("Mine ", 2));
+    AddHeadRow(user, "My Dimmer", "Mine ", 2, 5, "Single Color White");
+    AddHeadRow(user, "My Shutter", "Mine ", 2, 6, "Single Color White");
+    Import f(other, user);
+    REQUIRE(f.scan.CanConvert());
+    const Conversion c = Convert(f.scan, f.scan.suggested);
+    auto times = [&](const std::string& model) {
+        std::vector<std::pair<int, int>> result;
+        for (const Row& row : c.rows) {
+            for (const auto& layer : row.layers) {
+                for (const NewEffect& e : layer) {
+                    if (row.model == model) {
+                        result.emplace_back(e.startMS, e.endMS);
+                    }
+                }
+            }
+        }
+        return result;
+    };
+    const std::vector<std::pair<int, int>> lit{ { 500, 1000 }, { 2000, 3000 } };
+    const std::vector<std::pair<int, int>> song{ { 0, 4000 } };
+    INFO("shutter set to channel " << setup.shutterChannel << ", a row of its own: " << setup.ownRow << ", called strobe: " << setup.strobe);
+    CHECK(times("My Dimmer") == lit);
+    CHECK(times("My Shutter") == (setup.follows ? song : lit));
+    CHECK(c.lightRows.count("Their Shutter") == (setup.follows ? 1 : 0));
+}
+
 TEST_CASE("Moving head import: effects on single nodes go to the heads that follow them", "[mhimport]") {
     auto other = AxisRowSpec();
     AddHeadRow(other, "Their Dimmer", "Theirs ", 2, 5, "Single Color Intensity");

@@ -14,7 +14,12 @@
 
 #include <map>
 #include <string>
+
+class Model;
+class CommandExecutor;
+class SettingsMap;
 class SequenceElements;
+class SequenceFaces;
 class EffectLayer;
 class FacesRenderCache;
 
@@ -65,6 +70,40 @@ public:
     static bool sWrapXDefault;
     static int sStartScaleDefault;
     static int sEndScaleDefault;
+
+    // faceInfo attribute naming the state that a newly placed Faces effect
+    // takes as its outline. Read only when an effect is created, never at
+    // render time, so layout edits don't change effects already in sequences.
+    static constexpr const char* STATE_OUTLINE_KEY = "StateOutline";
+    // Only a NodeRange state with custom colours draws as an outline.
+    [[nodiscard]] static bool IsOutlineState(const std::map<std::string, std::string>& state);
+    // The outline state named by the face a new effect on this model would
+    // use, or "" when there is none that would draw. A sequence face renders
+    // instead of a model face of the same name the model lacks, and has none.
+    [[nodiscard]] static std::string GetFaceStateOutline(const Model* model, const std::string& faceDefinition,
+                                                         const SequenceFaces* sequenceFaces = nullptr);
+    // Ticks Show outline and picks the face's outline state on a just created
+    // Faces effect, with no undo of its own (undoing the add removes it).
+    // Does nothing for other effects. Never call this for copies.
+    static void ApplyStateOutline(CommandExecutor& exec, Effect* effect, const Model* model);
+    // The user picked another face on an effect. A face with an outline state
+    // ticks Show outline and picks it; a face without one removes an outline
+    // state that came from another face. Returns whether settings changed.
+    static bool ApplyFaceChange(SettingsMap& settings, const Model* model, const std::string& newFace);
+    // An effect moved to another model's row. An outline that was the old
+    // model's default (or none, where it had none) follows to the new model's
+    // default; any other choice is kept. Returns whether settings changed.
+    static bool ApplyModelChange(SettingsMap& settings, const Model* from, const Model* to,
+                                 const SequenceFaces* sequenceFaces = nullptr);
+    // For a face being copied from elsewhere: adds the state it names as its
+    // outline to states, under a new name if a different state already has that
+    // one, and repoints the face. The setting is dropped if sourceStates lacks it.
+    static void ImportStateOutline(std::map<std::string, std::string>& face,
+                                   const std::map<std::string, std::map<std::string, std::string>>& sourceStates,
+                                   std::map<std::string, std::map<std::string, std::string>>& states);
+    // Drops face references to states that no longer exist.
+    static void PruneStateOutlines(std::map<std::string, std::map<std::string, std::string>>& faces,
+                                   const std::map<std::string, std::map<std::string, std::string>>& states);
 
 protected:
     virtual void OnMetadataLoaded() override;

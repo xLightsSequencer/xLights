@@ -1455,6 +1455,18 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // static defaults resolve from the JSON metadata on both platforms.
 - (NSString*)seedSettingsForEffect:(NSString*)effectName onRow:(int)rowIndex
     NS_SWIFT_NAME(seedSettings(forEffect:onRow:));
+
+// The settings for an effect being moved onto another row.
+- (NSString*)settingsForMovedEffect:(NSString*)settings
+                              named:(NSString*)effectName
+                            fromRow:(int)fromRow
+                              toRow:(int)toRow
+    NS_SWIFT_NAME(settings(forMovedEffect:named:fromRow:toRow:));
+
+// For a newly placed Faces effect only: adds the face's saved outline state to
+// `settings`. Returns `settings` unchanged otherwise.
+- (NSString*)applyFaceStateOutline:(NSString*)settings forEffect:(NSString*)effectName onRow:(int)rowIndex
+    NS_SWIFT_NAME(applyFaceStateOutline(_:forEffect:onRow:));
 - (NSArray<NSString*>*)facesForRow:(int)rowIndex atIndex:(int)effectIndex;
 - (NSArray<NSString*>*)modelNodeNamesForRow:(int)rowIndex atIndex:(int)effectIndex;
 // The models, submodels and strands with effects, except the row's own: what
@@ -2142,6 +2154,12 @@ typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
         faceInfoForModel:(NSString*)modelName;
 - (NSDictionary<NSString*, NSDictionary<NSString*, NSString*>*>*)
         stateInfoForModel:(NSString*)modelName;
+// Settings to write when the user picks another face on a Faces effect
+// (value "" = remove the key).
+- (NSDictionary<NSString*, NSString*>*)outlineSettingsForFace:(NSString*)face useState:(NSString*)useState onRow:(int)rowIndex
+    NS_SWIFT_NAME(outlineSettings(forFace:useState:onRow:));
+// States that can serve as a face's outline (node range with custom colours).
+- (NSArray<NSString*>*)outlineStatesForModel:(NSString*)modelName;
 
 // What the definition editor writes into a new face or state definition and the
 // setting names it offers (core `ModelDefinitions`).

@@ -5017,6 +5017,17 @@ class SequencerViewModel {
                                                onRow: Int32(sel.rowIndex)),
                                 forKey: Self.stateNameKey)
             }
+            // Picking another face brings its outline state along. Written
+            // through here so it undoes together with the face.
+            if key == "E_CHOICE_Faces_FaceDefinition" {
+                let state = document.effectSettingValue(forKey: "E_CHOICE_Faces_UseState",
+                                                        inRow: Int32(sel.rowIndex),
+                                                        at: Int32(sel.effectIndex))
+                for (k, v) in document.outlineSettings(forFace: value, useState: state,
+                                                       onRow: Int32(sel.rowIndex)) {
+                    setSettingValue(v, forKey: k)
+                }
+            }
             if key == "E_CHECKBOX_MHLinkToNext" && sel.name == "Moving Head" {
                 // Link is a destructive rewrite of the head settings —
                 // it strips whatever was driving Pan/Tilt — so the
@@ -5284,6 +5295,24 @@ class SequencerViewModel {
                         prevValues.append(Prev(rowIndex: sel.rowIndex,
                                                 effectIndex: sel.effectIndex,
                                                 key: Self.stateNameKey, value: state))
+                    }
+                }
+                if key == "E_CHOICE_Faces_FaceDefinition" {
+                    let state = document.effectSettingValue(forKey: "E_CHOICE_Faces_UseState",
+                                                            inRow: Int32(sel.rowIndex),
+                                                            at: Int32(sel.effectIndex))
+                    for (k, v) in document.outlineSettings(forFace: value, useState: state,
+                                                           onRow: Int32(sel.rowIndex)) {
+                        let old = document.effectSettingValue(forKey: k,
+                                                              inRow: Int32(sel.rowIndex),
+                                                              at: Int32(sel.effectIndex))
+                        if document.setEffectSettingValue(v, forKey: k,
+                                                          inRow: Int32(sel.rowIndex),
+                                                          at: Int32(sel.effectIndex)) {
+                            prevValues.append(Prev(rowIndex: sel.rowIndex,
+                                                    effectIndex: sel.effectIndex,
+                                                    key: k, value: old))
+                        }
                     }
                 }
                 renderEffectAndTrack(rowIndex: sel.rowIndex,
@@ -6674,7 +6703,8 @@ class SequencerViewModel {
                 let settings = Self.encodeSettingsString(
                     randomizedSettings(current: [], metadata: loadEffectMetadata(name)))
                 let idx = addEffectWithSettings(rowIndex: rowIndex, name: name,
-                                                 settings: settings,
+                                                 settings: document.applyFaceStateOutline(settings, forEffect: name,
+                                                                                          onRow: Int32(rowIndex)),
                                                  palette: Self.defaultPaletteString,
                                                  startMS: startMS, endMS: endMS)
                 if idx >= 0 { created += 1 }
@@ -9077,7 +9107,8 @@ class SequencerViewModel {
         // a real value for these keys.
         let defaults = document.seedSettings(forEffect: name, onRow: Int32(rowIndex))
         guard let sel = selectedEffect else {
-            return (defaults, Self.defaultPaletteString)
+            return (document.applyFaceStateOutline(defaults, forEffect: name, onRow: Int32(rowIndex)),
+                    Self.defaultPaletteString)
         }
         let palette: String = {
             let pal = document.effectPaletteString(forRow: Int32(sel.rowIndex),
@@ -9088,7 +9119,8 @@ class SequencerViewModel {
             ? (document.effectSettingsString(forRow: Int32(sel.rowIndex),
                                               at: Int32(sel.effectIndex)))
             : defaults
-        return (settings, palette)
+        return (document.applyFaceStateOutline(settings, forEffect: name, onRow: Int32(rowIndex)),
+                palette)
     }
 
     /// Fallback palette used when no effect is currently selected at
@@ -9404,9 +9436,12 @@ class SequencerViewModel {
                              startMS: oldStart, endMS: oldEnd,
                              clear: true)
 
+        let movedSettings = document.settings(forMovedEffect: settings, named: name,
+                                              fromRow: Int32(srcRowIndex),
+                                              toRow: Int32(dstRowIndex))
         let newIdx = Int(document.addEffect(toRow: Int32(dstRowIndex),
                                              name: name,
-                                             settings: settings,
+                                             settings: movedSettings,
                                              palette: palette,
                                              startMS: Int32(newStartMS),
                                              endMS: Int32(newEndMS)))

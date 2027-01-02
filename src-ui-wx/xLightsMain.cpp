@@ -152,6 +152,7 @@
 #include "layout/ViewsModelsPanel.h"
 #include "xLightsApp.h"
 #include "xLightsMain.h"
+#include "utils/BackgroundBackup.h"
 #include "../common/xlBaseApp.h"
 #include "xLightsVersion.h"
 #include "settings/XLightsConfigAdapter.h"
@@ -2562,6 +2563,8 @@ xLightsFrame::~xLightsFrame()
         return;
     }
     reenter = true;
+    // The backup thread posts to this window.
+    BackgroundBackup::Instance().Finish();
     AppCallbacks::SetDisplayMessageCallback(nullptr);
     // make sure we abort any render that is going on or we could crash as things get destroyed
     // however, only wait 2000ms to avoid complete hang on shutdown if a
@@ -3676,6 +3679,11 @@ void xLightsFrame::OnClose(wxCloseEvent& event)
 
     CheckUnsavedChanges();
 
+    if (BackgroundBackup::Instance().IsBusy()) {
+        SetStatusText("Finishing the show folder backup...");
+        BackgroundBackup::Instance().Finish();
+    }
+
     StopShowFileWatch();
     _presenceTimer.Stop();
     {
@@ -3782,17 +3790,18 @@ void xLightsFrame::DoBackup(bool prompt, bool startup, bool forceallfiles)
         spdlog::info("Backup directory '{}' created", (const char*)newDir.c_str());
     }
 
-    std::string errors = "";
-    BackupDirectory(CurrentDir, newDir, newDir, forceallfiles, _backupSubfolders, errors);
+    // Read here, as the copying may happen off the main thread.
+    const bool useAppData = (GetKeybindingsLocation() == "AppData-shared");
+    const wxString appDataDir = wxString(GetSettingsFilePath().parent_path().wstring());
+    auto backup = [this, showDir = CurrentDir, newDir, forceallfiles, subfolders = _backupSubfolders, useAppData, appDataDir](std::string& errors) {
+        BackupDirectory(showDir, newDir, newDir, forceallfiles, subfolders, errors);
 
-    // Key bindings can live in the show folder and/or AppData
-    {
-        bool useAppData = (GetKeybindingsLocation() == "AppData-shared");
+        // Key bindings can live in the show folder and/or AppData
         wxFileName preferredKbf;
-        preferredKbf.AssignDir(useAppData ? wxString(GetSettingsFilePath().parent_path().wstring()) : CurrentDir);
+        preferredKbf.AssignDir(useAppData ? appDataDir : showDir);
         preferredKbf.SetFullName(XLIGHTS_KEYBINDING_FILE);
         wxFileName otherKbf;
-        otherKbf.AssignDir(useAppData ? CurrentDir : wxString(GetSettingsFilePath().parent_path().wstring()));
+        otherKbf.AssignDir(useAppData ? showDir : appDataDir);
         otherKbf.SetFullName(XLIGHTS_KEYBINDING_FILE);
 
         wxFileName backupSource = FileExists(preferredKbf) ? preferredKbf : otherKbf;
@@ -3802,11 +3811,30 @@ void xLightsFrame::DoBackup(bool prompt, bool startup, bool forceallfiles)
                 spdlog::warn("Failed to backup key bindings from {}", backupSource.GetFullPath().ToStdString());
             }
         }
+    };
+
+    if (!startup) {
+        std::string errors;
+        backup(errors);
+        if (errors != "") {
+            DisplayError(errors, this);
+        }
+        return;
     }
 
-    if (errors != "") {
-        DisplayError(errors, this);
-    }
+    // The show does not wait for the startup backup; a save into the folder does.
+    BackgroundBackup::Instance().Run(ToStdString(CurrentDir), [this, backup]() {
+        std::string errors;
+        backup(errors);
+        spdlog::info("Background backup finished.");
+        CallAfter([this, errors]() {
+            if (errors.empty()) {
+                SetStatusText("Show folder backup finished.");
+            } else {
+                DisplayError(errors, this);
+            }
+        });
+    });
 }
 
 void xLightsFrame::OnMenuItemBackupSelected(wxCommandEvent& event)
@@ -3855,6 +3883,15 @@ void xLightsFrame::CreateMissingDirectories(wxString targetDirName, wxString las
     }
 }
 
+void xLightsFrame::BackupStatus(const wxString& message)
+{
+    if (wxThread::IsMain()) {
+        SetStatusText(message);
+    } else {
+        CallAfter([this, message]() { SetStatusText(message); });
+    }
+}
+
 bool xLightsFrame::CopyFiles(const wxString& wildcard, wxDir& srcDir, wxString& targetDirName, wxString lastCreatedDirectory, bool forceallfiles, std::string& errors)
 {
     
@@ -3882,7 +3919,7 @@ bool xLightsFrame::CopyFiles(const wxString& wildcard, wxDir& srcDir, wxString& 
 
             wxString dstFullPath = targetDirName + wxFileName::GetPathSeparator() + fname;
             spdlog::debug("    to {}.", (const char*)dstFullPath.c_str());
-            SetStatusText("Copying File \"" + srcFile.GetFullPath());
+            BackupStatus("Copying File \"" + srcFile.GetFullPath());
             std::error_code ec;
             std::filesystem::copy_file(std::filesystem::path(srcFile.GetFullPath().ToStdString()),
                                        std::filesystem::path(dstFullPath.ToStdString()),
@@ -3938,7 +3975,7 @@ void xLightsFrame::BackupDirectory(wxString sourceDir, wxString targetDirName, w
         }
     }
 
-    SetStatusText("All xml files backed up.");
+    BackupStatus("All xml files backed up.");
 }
 
 namespace
@@ -4049,6 +4086,7 @@ void xLightsFrame::OnGitPush(wxCommandEvent& event)
 
 void xLightsFrame::OnGitPull(wxCommandEvent& event)
 {
+    BackgroundBackup::Instance().Finish();
     std::string output;
     if (GitUtils::Instance().Pull(output)) {
         SetStatusText("Git pull completed.");
@@ -9545,7 +9583,7 @@ void xLightsFrame::OnCommandPalette(wxCommandEvent& event)
             std::string palette;
             std::string effectSettings = GetEffectTextFromWindows(palette);
 
-            Effect* ef = mainSequencer->PanelEffectGrid->Paste(
+            Effect* ef = mainSequencer->PanelEffectGrid->PasteNewEffect(
                 effectName + "\t" + effectSettings + "\t" + palette + "\n",
                 xlights_version_string);
             if (ef != nullptr) {
@@ -10575,6 +10613,8 @@ void xLightsFrame::OnMenuItemRestoreBackupSelected(wxCommandEvent& event)
         wxMessageBox("Please Close the Open Sequence Before Using the Restore Backup Dialog");
         return;
     }
+    // A restore overwrites the files a background backup may still be reading.
+    BackgroundBackup::Instance().Finish();
     RestoreBackupDialog restore(showDirectory, _backupDirectory, this);
     if (restore.ShowModal() == wxID_OK) {
         auto restoreFolder = restore.GetRestoreFolder();

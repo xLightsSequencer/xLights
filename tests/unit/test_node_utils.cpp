@@ -84,3 +84,15 @@ TEST_CASE("OverlayOffset places an overlay at each anchor", "[nodeutils]") {
     CHECK(OverlayOffset(A::End, 3, 4) == 0);
     CHECK(OverlayOffset(A::Centre, 3, 4) == 0);
 }
+
+TEST_CASE("Shifting or reversing a face leaves its outline state name alone") {
+    for (const std::string state : { "Ring-1", "2" }) {
+        std::map<std::string, std::string> face{ { "Mouth-AI", "1-4" }, { "StateOutline", state } };
+        NodeUtils::ShiftNodes(face, 5, 1, 20);
+        CHECK(face["Mouth-AI"] == "6-9");
+        CHECK(face["StateOutline"] == state);
+        NodeUtils::ReverseNodes(face, 21);
+        CHECK(face["Mouth-AI"] == "15-12");
+        CHECK(face["StateOutline"] == state);
+    }
+}

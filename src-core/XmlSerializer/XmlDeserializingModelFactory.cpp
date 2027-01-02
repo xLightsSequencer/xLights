@@ -89,15 +89,19 @@ using namespace XmlSerialize;
 // name already merged. Each is merged into the one of its name already there,
 // as a layout load does; a cleaned name never takes a name the file or the
 // model already uses, so only two different names that clean the same get -2.
-static void AddImportedDefinitions(const ModelManager& mm, const std::string& kind, const FaceStateData& read, FaceStateData& into) {
+// Returns the name in the file to the name it was added under.
+static std::map<std::string, std::string> AddImportedDefinitions(const ModelManager& mm, const std::string& kind, const FaceStateData& read, FaceStateData& into) {
+    std::map<std::string, std::string> names;
     for (const auto& [name, def] : read) {
         const std::string clean = mm.CleanImportedName(kind, name, true,
                                                        [&](const std::string& n) { return into.count(n) > 0 || read.count(n) > 0; });
+        names[name] = clean;
         auto& target = into[clean];
         for (const auto& [key, value] : def) {
             target[key] = value;
         }
     }
+    return names;
 }
 
 // Helper to read an attribute, falling back to a legacy attribute name
@@ -639,17 +643,29 @@ void XmlDeserializingModelFactory::DeserializeCommonModelChildElements(Model* mo
     }
 
     if (importing) {
+        FaceStateData newFaceInfo(model->GetFaceInfo());
+        std::map<std::string, std::string> faceNames;
         if (hasImportedFaces) {
-            FaceStateData newFaceInfo(model->GetFaceInfo());
-            AddImportedDefinitions(modelManager, "Face", importedFaces, newFaceInfo);
-            model->SetFaceInfo(newFaceInfo);
-            model->UpdateFaceInfoNodes();
+            faceNames = AddImportedDefinitions(modelManager, "Face", importedFaces, newFaceInfo);
         }
         if (hasImportedStates) {
             FaceStateData newStateInfo(model->GetStateInfo());
-            AddImportedDefinitions(modelManager, "State", importedStates, newStateInfo);
+            const auto stateNames = AddImportedDefinitions(modelManager, "State", importedStates, newStateInfo);
             model->SetStateInfo(newStateInfo);
             model->UpdateStateInfoNodes();
+            // a face's outline state follows its state to the cleaned name
+            for (const auto& [fileName, faceName] : faceNames) {
+                auto& face = newFaceInfo[faceName];
+                if (auto outline = face.find("StateOutline"); outline != face.end()) {
+                    if (auto renamed = stateNames.find(outline->second); renamed != stateNames.end()) {
+                        outline->second = renamed->second;
+                    }
+                }
+            }
+        }
+        if (hasImportedFaces) {
+            model->SetFaceInfo(newFaceInfo);
+            model->UpdateFaceInfoNodes();
         }
         modelManager.NoteImportedSubModelNames(node.attribute("name").as_string(), subModelNames);
         for (const auto& g : importedGroups) {

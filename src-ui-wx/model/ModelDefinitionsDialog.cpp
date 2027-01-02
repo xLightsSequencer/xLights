@@ -10,6 +10,7 @@
 
 #include "ModelDefinitionsDialog.h"
 #include "ModelEditorLayout.h"
+#include "effects/FacesEffect.h"
 #include "ModelFacesPanel.h"
 #include "ModelStatesPanel.h"
 #include "SubModelsPanel.h"
@@ -24,6 +25,9 @@
 #include <algorithm>
 #include "shared/utils/wxUtilities.h"
 #include "utils/ModelEditorHelpers.h"
+#include "render/SequenceElements.h"
+#include "../xLightsApp.h"
+#include "../xLightsMain.h"
 
 BEGIN_EVENT_TABLE(ModelDefinitionsDialog, wxDialog)
     EVT_INIT_DIALOG(                ModelDefinitionsDialog::OnInit)
@@ -107,6 +111,19 @@ ModelDefinitionsDialog::ModelDefinitionsDialog(wxWindow* parent, OutputManager* 
     // Wire cross-tab state access so the Faces state-outline overlay reflects
     // in-flight (not-yet-saved) States tab edits.
     _facesPanel->SetStateInfoCallback([this] { return _statesPanel->GetStateInfo(); });
+    _facesPanel->SetStateImportCallback([this](std::map<std::string, std::string>& face, const FaceStateData& sourceStates) {
+        FaceStateData states = _statesPanel->GetStateInfo();
+        const size_t count = states.size();
+        FacesEffect::ImportStateOutline(face, sourceStates, states);
+        if (states.size() != count) {
+            _statesPanel->SetStateInfo(_model, states);
+            _facesPanel->RefreshStateOutlineChoice(states);
+        }
+    });
+    _statesPanel->SetRenameCallback([this](const std::string& from, const std::string& to) {
+        _facesPanel->OnStateRenamed(from, to);
+        _renamedStates.emplace_back(from, to);
+    });
 
     // Load data into panels
     _originalFaceInfo = _model->GetFaceInfo();
@@ -192,13 +209,22 @@ bool ModelDefinitionsDialog::GetReloadLayout() const
 
 void ModelDefinitionsDialog::CommitAllChanges()
 {
-    bool facesChanged = _facesPanel->GetFaceInfo() != _originalFaceInfo;
+    FaceStateData faces = _facesPanel->GetFaceInfo();
+    FacesEffect::PruneStateOutlines(faces, _statesPanel->GetStateInfo());
+    bool facesChanged = faces != _originalFaceInfo;
     bool statesChanged = _statesPanel->GetStateInfo() != _originalStateInfo;
     bool subModelsChanged = _subModelsPanel->HasChanges();
 
-    _model->SetFaceInfo(_facesPanel->GetFaceInfo());
+    _model->SetFaceInfo(faces);
     _model->SetStateInfo(_statesPanel->GetStateInfo());
     _subModelsPanel->Save();
+
+    // done here, not by the callers: every way of opening the dialog can rename
+    if (xLightsFrame* frame = xLightsApp::GetFrame(); frame != nullptr) {
+        for (const auto& [from, to] : _renamedStates) {
+            frame->GetSequenceElements().RenameModelStateOutlineReferences(_model->GetName(), from, to);
+        }
+    }
 
     _contentChanged = facesChanged || statesChanged || subModelsChanged;
 }

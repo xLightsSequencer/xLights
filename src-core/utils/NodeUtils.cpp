@@ -152,6 +152,9 @@ namespace NodeUtils
 			if (Contains(line.first, "Type")) {
                 continue;
             }
+			if (line.first == "StateOutline") { // a state name, which may contain a dash
+                continue;
+            }
 			auto const oldnodes = ExpandNodes(line.second);
 			std::vector<std::string> oldNodeArray;
 			Split(oldnodes, ',', oldNodeArray);
@@ -189,6 +192,9 @@ namespace NodeUtils
                 continue;
             }
 			if (Contains(line.first, "Type")) {
+                continue;
+            }
+			if (line.first == "StateOutline") { // a state name, which may contain a dash
                 continue;
             }
 			auto const oldnodes = ExpandNodes(line.second);
