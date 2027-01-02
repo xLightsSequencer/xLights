@@ -184,6 +184,18 @@ void SequenceView::RenameModel(const std::string& oldname, const std::string& ne
 	}
 }
 
+void SequenceView::SubModelsRenamed(const std::map<std::string, std::string>& names)
+{
+	for (auto& name : _modelNames)
+	{
+		if (auto it = names.find(name); it != names.end())
+		{
+			name = it->second;
+		}
+	}
+	_modelNames.remove("");
+}
+
 bool SequenceView::ContainsModel(const std::string& model)
 {
 	return (std::find(_modelNames.begin(), _modelNames.end(), model) != _modelNames.end());
@@ -351,6 +363,14 @@ void SequenceViewManager::RenameModel(const std::string& oldname, const std::str
 	for (auto it = _views.begin(); it != _views.end(); ++it)
 	{
 		(*it)->RenameModel(oldname, newname);
+	}
+}
+
+void SequenceViewManager::SubModelsRenamed(const std::map<std::string, std::string>& names)
+{
+	for (auto* view : _views)
+	{
+		view->SubModelsRenamed(names);
 	}
 }
 

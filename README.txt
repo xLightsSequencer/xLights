@@ -73,6 +73,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  frame, it could make a sequence that can't be saved
     -bug (ryanbuzzanca)          New sequence wizard: Change... on the Info / Media tab tried to
                                  save and reopen the sequence. Now it only sets the frame rate
+    -bug (ryanbuzzanca)          SubModels: effects and groups stay with their submodel when its
+                                 name goes to another submodel in one edit. Aliases, start channels
+                                 and Duplicate effects follow every rename in the window
     -enh (ryanbuzzanca)          iPad - New sequence wizard: the desktop's pictures, and any frame
                                  interval from 10 to 1000 ms, also for a musical sequence
     -bug (ryanbuzzanca)          iPad - A new musical sequence was always 30 seconds long. Now it is

@@ -34,6 +34,7 @@
 #include "SequenceMutationGuard.h"
 #include "SongStructureManager.h"
 
+namespace ModelEditors { struct SubModelNameChanges; }
 class SequenceElements;
 class SequenceFaces;
 class SongStructureManager;
@@ -474,13 +475,18 @@ bool SetRenderDisabled(SequenceElements& seq, Element* element, bool disabled, b
 // sequence has one. The layout rename itself is not undoable from the
 // sequence, so callers pass recordUndo=false.
 bool RenameModel(SequenceElements& seq, const std::string& oldName, const std::string& newName, bool recordUndo = true);
-// Follows submodels of `model` renamed in the layout (old name -> new name):
-// renames their rows so the effects stay with them. A row already holding a
-// new name (left by a submodel removed earlier) is dropped when empty; when it
-// has effects that rename is skipped. Like the layout rename it is not a
-// sequence undo step. Returns the renames done.
-std::vector<std::pair<std::string, std::string>> RenameSubModelRows(SequenceElements& seq, const std::string& model,
-                                                                    const std::vector<std::pair<std::string, std::string>>& renames);
+struct SubModelRowChanges {
+    std::vector<std::pair<std::string, std::string>> renamed; // old name, new name
+    std::vector<std::string> removedWithEffects;              // the names they had
+};
+// Follows submodels of `model` renamed in the layout, all at once: renames
+// their rows so the effects stay with them, and what Duplicate effects copy.
+// When Arm is renamed to Leg and there is a row Leg already:
+// - Leg is one of changes.removed: its row goes with its effects.
+// - It is not (a row that a submodel deleted earlier left, for example): the
+//   effects of Arm count, and only when Arm has none those on Leg stay.
+// Like the layout rename it is not a sequence undo step.
+SubModelRowChanges RenameSubModelRows(SequenceElements& seq, const std::string& model, const ModelEditors::SubModelNameChanges& changes);
 
 } // namespace ElementEdits
 

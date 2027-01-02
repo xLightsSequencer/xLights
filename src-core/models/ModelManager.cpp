@@ -52,6 +52,7 @@
 #include "../utils/string_utils.h"
 #include "../utils/LayoutObjectId.h"
 #include "../utils/LayoutRecords.h"
+#include "../utils/ModelEditorHelpers.h"
 #include "WindowFrameModel.h"
 #include "WreathModel.h"
 #include "XmlSerializer/XmlSerializer.h"
@@ -444,27 +445,34 @@ bool ModelManager::Rename(const std::string& oldName, const std::string& newName
 
 bool ModelManager::RenameSubModel(const std::string& oldName, const std::string& newName)
 {
+    const auto on = Trim(oldName);
+    const auto nn = Trim(newName);
+    const size_t slash = on.find('/');
+    if (slash == std::string::npos || nn.compare(0, slash + 1, on, 0, slash + 1) != 0) {
+        return false;
+    }
+    return RenameSubModels(on.substr(0, slash), { { { on.substr(slash + 1), nn.substr(slash + 1) } }, {} });
+}
+
+bool ModelManager::RenameSubModels(const std::string& model, const ModelEditors::SubModelNameChanges& changes)
+{
     if (LayoutLock::Refuses(_layoutLock, "renaming a submodel")) {
         return false;
     }
+    if (changes.renamed.empty()) {
+        return false;
+    }
+
     bool changed = false;
-
-    auto on = Trim(oldName);
-    auto nn = Trim(newName);
-
+    const auto names = changes.FullNames(model);
     for (auto& m : *this) {
-        if (m.second->GetDisplayAs() == DisplayAsType::ModelGroup) {
-            ModelGroup* mg = dynamic_cast<ModelGroup*>(m.second);
-            changed |= mg->SubModelRenamed(on, nn);
-        }
+        changed |= m.second->SubModelsRenamed(names);
     }
 
     // The submodel's sequence row follows, or its effects stay on a row no
     // submodel has (and the editors drop rows they don't recognise).
-    const size_t so = on.find('/');
-    const size_t sn = nn.find('/');
-    if (_renderContext != nullptr && so != std::string::npos && sn != std::string::npos && on.substr(0, so) == nn.substr(0, sn)) {
-        ElementEdits::RenameSubModelRows(_renderContext->GetSequenceElements(), on.substr(0, so), { { on.substr(so + 1), nn.substr(sn + 1) } });
+    if (_renderContext != nullptr) {
+        ElementEdits::RenameSubModelRows(_renderContext->GetSequenceElements(), model, changes);
     }
 
     return changed;

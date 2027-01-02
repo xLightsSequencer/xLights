@@ -42,8 +42,8 @@ struct RenameFixture : AutoFixture {
 } // namespace
 
 TEST_CASE("the editors' submodel rename keeps the sequence row and its effects", "[submodels][layout]") {
-    // The desktop submodels dialog and the iPad editor rename through
-    // ModelManager::RenameSubModel ("Model/Old" -> "Model/New").
+    // ModelManager::RenameSubModel ("Model/Old" -> "Model/New") is the iPad
+    // bridge's rename; the desktop's submodels window uses RenameSubModels.
     RenameFixture f;
     f.SeedSub("Top", 0, 1000);
     REQUIRE(f.Run("setGroup", { { "name", "Parts" }, { "create", true }, { "members", json::array({ "Grid/Top", "Line" }) } }).code == 200);

@@ -1030,6 +1030,24 @@ bool Model::ModelRenamed(const std::string& oldName, const std::string& newName)
     return changed;
 }
 
+bool Model::SubModelsRenamed(const std::map<std::string, std::string>& names)
+{
+    // The channel it starts at stays the same, so there is nothing to set up again.
+    bool changed = false;
+    auto follow = [&](std::string& sc) {
+        auto it = names.find(StartChannelRelativeTo(sc));
+        if (it != names.end() && !it->second.empty()) {
+            sc = Trim(sc)[0] + it->second + sc.substr(sc.find(':'));
+            changed = true;
+        }
+    };
+    follow(ModelStartChannel);
+    for (auto& sc : _indivStartChannels) {
+        follow(sc);
+    }
+    return changed;
+}
+
 // Returns true if s is a non-empty string of digits (no '.') representing a positive integer
 static bool IsPositiveInteger(const std::string& s) {
     if (s.empty() || s.find('.') != std::string::npos) return false;

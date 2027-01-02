@@ -11,6 +11,7 @@
  **************************************************************/
 
 #include <list>
+#include <map>
 #include <string>
 #include <vector>
 #include <pugixml.hpp>
@@ -44,6 +45,7 @@ public:
 	void RemoveModel(const std::string& model);
 	void RemoveModel(const Model* model);
 	void RenameModel(const std::string& oldname, const std::string& newname);
+	void SubModelsRenamed(const std::map<std::string, std::string>& names);
 	bool ContainsModel(const std::string& model);
 	std::string GetModelsString() const;
     void MoveModelAfter(const std::string& model, const std::string& after);
@@ -90,6 +92,8 @@ public:
 	SequenceView* GetView(int index) const;
 	SequenceView* GetViewByObjectId(const std::string& id) const;
 	void RenameModel(const std::string& oldname, const std::string& newname);
+	// Submodels that a view lists were renamed (see ModelEditors::SubModelNameChanges).
+	void SubModelsRenamed(const std::map<std::string, std::string>& names);
 	void DeleteModel(const std::string& model);
 	void Reset();
     int GetViewCount() const { return _views.size(); }
