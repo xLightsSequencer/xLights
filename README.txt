@@ -81,6 +81,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  longest is one hour
     -bug (ryanbuzzanca)          iPad - Sequence Settings: an audio file chosen from the show folder
                                  was only loaded when the sequence was opened again
+    -bug (ryanbuzzanca)          iPad - The sequencer fits a narrow window, such as portrait on an
+                                 11-inch iPad or iPad mini. Less used buttons move into a More menu
 
 
 2026.25  December 30, 2026

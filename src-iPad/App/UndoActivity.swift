@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 /// Owns the sequencer's `UndoManager` and counts every change to its
 /// history: a new undo group opening (something registered an undo
@@ -9,27 +10,45 @@ import Foundation
 ///
 /// UndoManager opens a group lazily, on the first registration in a
 /// run-loop pass, so idle passes don't move the serial.
-@MainActor
+@Observable @MainActor
 final class UndoActivity {
-    let manager = UndoManager()
-    private(set) var serial = 0
-    nonisolated(unsafe) private var tokens: [NSObjectProtocol] = []
+    /// UndoManager isn't observable. Reading `changes` with it makes a view
+    /// that shows canUndo, canRedo or an action name follow the history.
+    var manager: UndoManager {
+        _ = changes
+        return undoManager
+    }
+    private let undoManager = UndoManager()
+    /// Moves with `serial`, and once more when a group closes: when it opens,
+    /// its undo isn't in it yet.
+    private var changes = 0
+    @ObservationIgnored private(set) var serial = 0
+    @ObservationIgnored nonisolated(unsafe) private var tokens: [NSObjectProtocol] = []
 
     init() {
         let names: [Notification.Name] = [
             .NSUndoManagerDidOpenUndoGroup,
+            .NSUndoManagerDidCloseUndoGroup,
             .NSUndoManagerDidUndoChange,
             .NSUndoManagerDidRedoChange,
         ]
         for name in names {
             tokens.append(NotificationCenter.default.addObserver(
-                forName: name, object: manager, queue: nil) { [weak self] _ in
+                forName: name, object: undoManager, queue: nil) { [weak self] _ in
                     // UndoManager is main-actor bound and posts on the main thread.
                     MainActor.assumeIsolated {
-                        self?.serial &+= 1
+                        guard let self else { return }
+                        self.changes &+= 1
+                        if name != .NSUndoManagerDidCloseUndoGroup { self.serial &+= 1 }
                     }
                 })
         }
+    }
+
+    /// UndoManager posts nothing for this.
+    func removeAllActions() {
+        undoManager.removeAllActions()
+        changes &+= 1
     }
 
     deinit {

@@ -1,7 +1,7 @@
 #pragma once
 
 #include <stack>
-
+#include <vector>
 
 #include "../xlGraphicsContext.h"
 #include "IMetalCanvas.h"
@@ -106,6 +106,7 @@ protected:
     xlGraphicsContext* drawPrimitive(MTLPrimitiveType type, xlVertexIndexedColorAccumulator *vac, int start, int count);
     
     xlTexture *createTexture(const xlImage &image, bool pvt, const std::string &n);
+    void finalizeTexture(id<MTLTexture> texture);
     void setPointSize(float ps, bool smoothPoints);
 
     // False only when the pipeline could not be built (the draw must be skipped).
@@ -119,4 +120,8 @@ protected:
     std::stack<simd::float4x4> matrixStack;
     
     void *lastAccumulator = nullptr;
+
+    // Made in this frame; Commit() optimizes them. They must not be written again:
+    // a write while the GPU optimizes the texture can get lost.
+    std::vector<id<MTLTexture>> finalizedTextures;
 };

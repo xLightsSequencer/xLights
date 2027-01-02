@@ -14,6 +14,9 @@ import MetalKit
 struct EffectsMetalGridView: UIViewRepresentable {
     // Data
     let rows: [SequencerViewModel.RowInfo]
+    /// Here so that the grid redraws when something changed that isn't in
+    /// `rows`, such as an effect's lock.
+    let rowsRevision: Int
     let metrics: GridMetrics
     let pixelsPerMS: CGFloat
     let selection: SequencerViewModel.EffectSelection?
@@ -26,10 +29,11 @@ struct EffectsMetalGridView: UIViewRepresentable {
     let activeDrag: SequencerViewModel.ActiveDrag?
     let timingMarkTimesMS: [Int]
     /// Bumped by the view model whenever a render kickoff has
-    /// completed. Only purpose on this view is to appear in the
-    /// parameter list so SwiftUI re-runs `updateUIView` (which calls
-    /// `setNeedsDisplay`) and the grid picks up the newly populated
-    /// effect-background display lists for `DrawEffectBackground`.
+    /// completed, and once a second during a full render. Only
+    /// purpose on this view is to appear in the parameter list so
+    /// SwiftUI re-runs `updateUIView` (which calls `setNeedsDisplay`)
+    /// and the grid picks up the newly populated effect-background
+    /// display lists for `DrawEffectBackground`.
     let renderedBackgroundsRevision: Int
     /// Bumped on every inspector setting edit, before the render
     /// finishes. Lets the grid redraw immediately so effects whose

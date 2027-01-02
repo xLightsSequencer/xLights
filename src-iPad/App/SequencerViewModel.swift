@@ -132,6 +132,10 @@ class SequencerViewModel {
     /// `reloadRows` populates `timing` exactly for the indices in that list.
     private(set) var timingRows: [RowInfo] = []
     private(set) var modelRows: [RowInfo] = []
+    /// Moves with every `reloadRows()`. Rows equal to the old ones notify
+    /// nobody, but the grid, row headers and menus also show what isn't in
+    /// them: locked effects, Disable Render, the chosen view.
+    private(set) var rowsRevision = 0
     var sequenceFiles: [SequenceEntry] = []
 
     // Audio state
@@ -517,7 +521,7 @@ class SequencerViewModel {
     /// zoom to force a redraw.
     var renderedBackgroundsRevision: Int = 0
     /// Bumped once a second while a full render runs, so the previews show
-    /// the frames as they fill in.
+    /// the frames, and the grid the effect backgrounds, as they fill in.
     private(set) var renderingPreviewRevision: Int = 0
     /// The latest full render's setup. Replaced when another full render is
     /// requested and cancelled when the render is cancelled, so a pass that
@@ -4667,6 +4671,9 @@ class SequencerViewModel {
     /// The effect may also have another type now (linked to a symbol,
     /// converted, or either undone), so the names and the panel follow too.
     func refreshSelectedEffectSettings() {
+        // The grid draws some effects from their settings and colours. No
+        // render tells it to while rendering is suspended.
+        inspectorRevision &+= 1
         refreshSelectedEffectTypes()
         guard let sel = selectedEffect else { return }
         var merged: [String: String] = [:]
@@ -9504,13 +9511,10 @@ class SequencerViewModel {
         }
         guard changed else { return }
         renderEffectAndTrack(rowIndex: rowIndex, effectIndex: effectIndex)
-        // Don't reloadRows — fade changes don't affect rows[] geometry,
-        // and we don't want to invalidate all tiles. The canvas reads
-        // live fades via the fadeProvider closure, which hits the
-        // document directly, so its next invalidate(xRanges:) picks up
-        // the new values. Do bump the @Observable by nil-ing and
-        // re-setting the selection so SwiftUI re-evaluates bodies that
-        // depend on selected settings.
+        // No reloadRows: fades aren't in `rows`. The grid asks the document
+        // for them when it draws, so it only needs to be told to. The render
+        // doesn't do that while rendering is suspended.
+        inspectorRevision &+= 1
         undoManager.registerUndo(withTarget: self) { vm in
             vm.adjustFade(rowIndex: rowIndex, effectIndex: effectIndex,
                           fadeInSec: oldIn, fadeOutSec: oldOut)
@@ -10741,6 +10745,7 @@ class SequencerViewModel {
         rows = newRows
         timingRows = newRows.filter { $0.timing != nil }
         modelRows = newRows.filter { $0.timing == nil }
+        rowsRevision &+= 1
     }
 
     func reloadRows() {

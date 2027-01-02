@@ -18,29 +18,29 @@ final class PreviewStatus {
     fileprivate(set) var errorReason: String? = nil
     /// True after the first frame that completed `EndDrawing`.
     fileprivate(set) var hasRenderedSuccessfully: Bool = false
-    /// Wall-clock deadline; while now < deadline, suppress the banner.
-    /// Set to `now + initialGrace` whenever a fresh error appears.
-    private var bannerDeadline: Date = .distantFuture
-    private static let initialGrace: TimeInterval = 1.0
+    /// What the host view should render. nil = no banner.
+    private(set) var bannerMessage: String? = nil
+    @ObservationIgnored private var bannerTask: Task<Void, Never>?
+    private static let initialGrace: Duration = .seconds(1)
 
     func update(reason: String?, rendered: Bool) {
         let cleaned = (reason?.isEmpty == false) ? reason : nil
         if cleaned != errorReason {
             errorReason = cleaned
             // New error → start a fresh grace period; cleared error
-            // → no deadline at all so banner clears immediately.
-            bannerDeadline = (cleaned != nil)
-                ? Date().addingTimeInterval(Self.initialGrace)
-                : .distantFuture
+            // → the banner clears immediately.
+            bannerMessage = nil
+            bannerTask?.cancel()
+            bannerTask = cleaned.map { message in
+                Task { [weak self] in
+                    try? await Task.sleep(for: Self.initialGrace)
+                    if !Task.isCancelled {
+                        self?.bannerMessage = message
+                    }
+                }
+            }
         }
         hasRenderedSuccessfully = rendered
-    }
-
-    /// What the host view should render. nil = no banner.
-    var bannerMessage: String? {
-        guard let reason = errorReason else { return nil }
-        if Date() < bannerDeadline { return nil }
-        return reason
     }
 }
 
