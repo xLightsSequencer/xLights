@@ -11,6 +11,7 @@
 
 #include "BaseController.h"
 #include "ControllerCaps.h"
+#include "ControllerReader.h"
 #include "../outputs/OutputManager.h"
 #include "../models/ModelManager.h"
 #include "../outputs/ControllerEthernet.h"
@@ -104,6 +105,42 @@ BaseController *BaseController::CreateBaseController(Controller *controller, con
         bc = new FPP(ip, proxy, caps->GetModel());
     }
     return bc;
+}
+
+std::unique_ptr<ControllerReader> BaseController::CreateReader(const Controller* controller, const ControllerCaps* caps, const std::string& ip) {
+    const auto* eth = dynamic_cast<const ControllerEthernet*>(controller);
+    if (eth == nullptr || caps == nullptr || !caps->SupportsUpload()) {
+        return nullptr;
+    }
+    const std::string address = ip.empty() ? eth->GetResolvedIP() : ip;
+    if (address.empty() || address == "MULTICAST") {
+        return nullptr;
+    }
+    ControllerReaderTarget target;
+    target.ownsBrightness = caps->SupportsFullxLightsControl() && eth->IsFullxLightsControl();
+    const std::string proxy = eth->GetFPPProxy();
+    target.host = proxy.empty() ? address : proxy;
+    if (!proxy.empty()) {
+        target.pathPrefix = "/proxy/" + address;
+    }
+
+    const std::string driver = caps->GetConfigDriver();
+    if (driver == "Falcon") {
+        return Falcon::CreateReader(target);
+    } else if (driver == "ESPixelStick") {
+        return ESPixelStick::CreateReader(target);
+    } else if (driver == "Experience") {
+        return Experience::CreateReader(target);
+    } else if (driver == "WLED") {
+        // an upload leaves the universe and port alone for DDP
+        return WLED::CreateReader(target, eth->GetProtocol() != OUTPUT_DDP);
+    } else if (driver == "ILightThat") {
+        return ILightThat::CreateReader(target);
+    } else if (driver == "FPP" || driver.empty()) { // as in CreateBaseController()
+        const std::string stringOutputs = caps->GetCustomPropertyByPath("fppStringFileName");
+        return FPP::CreateReader(target, stringOutputs.empty() ? "co-bbbStrings" : stringOutputs);
+    }
+    return nullptr;
 }
 #endif
 

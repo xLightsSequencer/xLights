@@ -181,7 +181,7 @@ namespace {
                     "groups": { "type": "boolean", "description": "Include model groups (default true)." }
                 }
               })") },
-            { "getControllers", "Get the list of configured controllers. uploadStatus (upToDate, needsUpload or unknown) says whether one needs uploading again.", "getControllers",
+            { "getControllers", "Get the list of configured controllers. uploadStatus (upToDate, changedOnController, needsUpload or unknown) says whether one needs uploading again.", "getControllers",
               Schema(R"({"type":"object","properties":{}})") },
             { "getEffectSettings", "Deprecated (kept for existing scripts; effect ids are positions that change as effects are added): use getEffect / findEffects instead. Get the settings, palette, and timing of one effect on a model.", "getEffectSettings",
               Schema(R"({

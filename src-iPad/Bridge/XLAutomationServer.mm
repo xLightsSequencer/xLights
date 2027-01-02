@@ -303,6 +303,11 @@ public:
         if (err != nil) why = err.UTF8String;
         return err == nil;
     }
+    std::string ControllerUploadStatusToken(const std::string& controllerName) override {
+        NSString* name = [NSString stringWithUTF8String:controllerName.c_str()];
+        NSString* token = name != nil ? [_doc controllerUploadStatusToken:name] : nil;
+        return token != nil ? std::string(token.UTF8String) : std::string();
+    }
     bool LastFullRenderIncomplete() const override {
         iPadRenderContext* ctx = Context();
         return ctx != nullptr && ctx->WasRenderAborted();

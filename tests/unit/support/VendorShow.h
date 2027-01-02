@@ -35,6 +35,8 @@ struct RealCapsFixture {
         dir.Write("controllers/experience.xcontroller", kCaps_experience);
         dir.Write("controllers/powerdmx.xcontroller", kCaps_powerdmx);
         dir.Write("controllers/wled.xcontroller", kCaps_wled);
+        dir.Write("controllers/espixelstick.xcontroller", R"(<Vendor Name="ForkInEye"><Controller Name="ESPixelStickV4"><Variant Name="ESP32" ID="ESP32"><SupportsUpload/><SupportsInputOnlyUpload/><MaxPixelPort>2</MaxPixelPort><ConfigDriver>ESPixelStick</ConfigDriver></Variant></Controller></Vendor>)");
+        dir.Write("controllers/fpp.xcontroller", R"(<Vendor Name="FPP"><Controller Name="PiHat"><Variant Name="" ID="PiHat"><SupportsUpload/><MaxPixelPort>2</MaxPixelPort><ConfigDriver>FPP</ConfigDriver><fppStringFileName>co-pixelStrings</fppStringFileName></Variant></Controller></Vendor>)");
         dir.Write("controllers/acme.xcontroller", R"(<Vendor Name="Acme"><Controller Name="Plain"><Variant Name=""><SupportsUpload/><MaxPixelPort>4</MaxPixelPort></Variant></Controller></Vendor>)");
         ControllerCaps::UnloadControllers();
         FileUtils::SetResourcesDir(dir.path.string());

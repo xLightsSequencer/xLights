@@ -16,6 +16,8 @@ class Controller;
 class ControllerCaps;
 class ModelManager;
 class OutputManager;
+struct ControllerReadback;
+struct ControllerUploadRecord;
 
 // Fingerprints of what an upload would send to a controller. Kept after a
 // successful upload and compared with the live configuration, they show whether
@@ -30,6 +32,7 @@ enum class ControllerUploadState {
     NotApplicable, // this controller can't be uploaded to
     Unknown,       // no record of an upload to compare with
     UpToDate,
+    ChangedOnController, // uploaded, but the controller no longer reports what it did then
     NeedsUpload
 };
 
@@ -50,7 +53,15 @@ struct ControllerUploadStatus {
 // Whether the controller's inputs are uploaded separately from its outputs
 [[nodiscard]] bool HasSeparateInputUpload(const Controller* controller, const ControllerCaps* caps);
 
-// uploadedInput / uploadedOutput: the hashes recorded at the last successful uploads, "" when there is none
+// The hash of a description of a configuration, marked with the version of the hashing
+[[nodiscard]] std::string HashConfigText(const std::string& text);
+
+// The record to compare with: the one kept on the controller, which other computers
+// update too, or else this computer's.
+// notStored: this computer's last upload could not be recorded on the controller
+[[nodiscard]] ControllerUploadRecord ChooseUploadRecord(const ControllerUploadRecord& local, bool notStored, const ControllerReadback* read);
+
+// read: what the controller reported when last asked, nullptr when it wasn't
 [[nodiscard]] ControllerUploadStatus GetControllerUploadStatus(const Controller* controller, const ControllerCaps* caps,
                                                                const ControllerConfigHashes& current,
-                                                               const std::string& uploadedInput, const std::string& uploadedOutput);
+                                                               const ControllerUploadRecord& uploaded, const ControllerReadback* read = nullptr);

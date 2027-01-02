@@ -80,6 +80,7 @@ public:
     [[nodiscard]] int32_t SetInputUniverses(nlohmann::json& data, Controller* controller);
     bool SetOutputs(ModelManager* allmodels, OutputManager* outputManager, Controller* controller, UICallbacks* ui) override;
 #endif
+    [[nodiscard]] static std::unique_ptr<ControllerReader> CreateReader(const ControllerReaderTarget& target);
     [[nodiscard]] bool UsesHTTP() const override { return true; }
 
     [[nodiscard]] std::string GetFullName() const override {

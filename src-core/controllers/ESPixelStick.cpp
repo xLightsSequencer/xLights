@@ -20,6 +20,8 @@
 #include "../utils/AppCallbacks.h"
 #include "../utils/string_utils.h"
 #include "ControllerCaps.h"
+#include "ControllerConfigHash.h"
+#include "ControllerReader.h"
 #include "../render/UICallbacks.h"
 #include "../outputs/ControllerEthernet.h"
 
@@ -1092,3 +1094,59 @@ bool ESPixelStick::SetOutputsV3(ModelManager* allmodels, OutputManager* outputMa
     return success;
 }
 #pragma endregion
+
+namespace {
+
+class ESPixelStickReader : public ControllerReader {
+public:
+    using ControllerReader::ControllerReader;
+
+    // V4 firmware. Older ones have no such files.
+    bool ReadConfig(const ControllerRequests& requests, ControllerReadback& res) const override {
+        nlohmann::json input;
+        nlohmann::json output;
+        if (!requests.GetJSON("/conf/input_config.json", input) || !requests.GetJSON("/conf/output_config.json", output)) {
+            return false;
+        }
+        nlohmann::json inputs;
+        nlohmann::json outputs;
+        if (!PickChannels(Child(input, { "input_config", "channels" }), inputs) ||
+            !PickChannels(Child(output, { "output_config", "channels" }), outputs) || !inputs.contains("0")) {
+            return false;
+        }
+        // The second input channel isn't xLights'
+        nlohmann::json first = inputs["0"];
+        first["settings"] = Pick(Child(first, { "settings" }), { "type", "universe", "universe_limit" });
+        if (!Target().ownsBrightness) {
+            RemoveKeys(outputs, { "brightness", "gamma" });
+        }
+        res.reported.input = HashConfigText(Dump(NormaliseNumbers(first)));
+        res.reported.output = HashConfigText(Dump(NormaliseNumbers(outputs)));
+        return true;
+    }
+
+private:
+    // The settings of each channel's chosen protocol. The others are kept in the file too.
+    static bool PickChannels(const nlohmann::json& channels, nlohmann::json& res) {
+        if (!channels.is_object() || channels.empty()) {
+            return false;
+        }
+        for (const auto& [id, channel] : channels.items()) {
+            if (!channel.is_object() || !channel.contains("type") || !channel["type"].is_number_integer()) {
+                return false;
+            }
+            const std::string type = std::to_string(channel["type"].get<int>());
+            res[id]["type"] = type;
+            if (channel.contains(type)) {
+                res[id]["settings"] = channel[type];
+            }
+        }
+        return true;
+    }
+};
+
+} // namespace
+
+std::unique_ptr<ControllerReader> ESPixelStick::CreateReader(const ControllerReaderTarget& target) {
+    return std::make_unique<ESPixelStickReader>(target);
+}

@@ -10,6 +10,7 @@
 
 #include "controllers/ControllerCaps.h"
 #include "controllers/ControllerConfigHash.h"
+#include "controllers/ControllerReadback.h"
 #include "models/Model.h"
 #include "models/ModelManager.h"
 #include "outputs/ControllerEthernet.h"
@@ -73,6 +74,13 @@ struct Fixture {
 
     ControllerConfigHashes Hashes() { return HashControllerConfig(ctl, &om, &mm); }
 };
+
+ControllerUploadRecord Record(const std::string& input, const std::string& output) {
+    ControllerUploadRecord r;
+    r.input = input;
+    r.output = output;
+    return r;
+}
 
 } // namespace
 
@@ -155,17 +163,63 @@ TEST_CASE("The upload status compares with what was uploaded", "[controllers][co
     REQUIRE(HasSeparateInputUpload(f.ctl, caps));
     const auto was = f.Hashes();
 
-    CHECK(GetControllerUploadStatus(f.ctl, caps, was, "", "").state == ControllerUploadState::Unknown);
-    CHECK(GetControllerUploadStatus(f.ctl, caps, was, "", was.output).state == ControllerUploadState::Unknown);
-    CHECK(GetControllerUploadStatus(f.ctl, caps, was, "0:1", "0:1").state == ControllerUploadState::Unknown);
-    CHECK(GetControllerUploadStatus(f.ctl, caps, was, was.input, was.output).state == ControllerUploadState::UpToDate);
-    CHECK(GetControllerUploadStatus(f.ctl, nullptr, was, was.input, was.output).state == ControllerUploadState::NotApplicable);
+    CHECK(GetControllerUploadStatus(f.ctl, caps, was, {}).state == ControllerUploadState::Unknown);
+    CHECK(GetControllerUploadStatus(f.ctl, caps, was, Record("", was.output)).state == ControllerUploadState::Unknown);
+    CHECK(GetControllerUploadStatus(f.ctl, caps, was, Record("0:1", "0:1")).state == ControllerUploadState::Unknown);
+    CHECK(GetControllerUploadStatus(f.ctl, caps, was, Record(was.input, was.output)).state == ControllerUploadState::UpToDate);
+    CHECK(GetControllerUploadStatus(f.ctl, nullptr, was, Record(was.input, was.output)).state == ControllerUploadState::NotApplicable);
 
     f.ctl->SetDefaultBrightnessUnderFullControl(55);
-    auto status = GetControllerUploadStatus(f.ctl, caps, f.Hashes(), was.input, was.output);
+    auto status = GetControllerUploadStatus(f.ctl, caps, f.Hashes(), Record(was.input, was.output));
     CHECK(status.state == ControllerUploadState::NeedsUpload);
     CHECK(status.outputChanged);
     CHECK_FALSE(status.inputChanged);
     CHECK(status.Label() == "Needs Output Upload");
     CHECK(status.Token() == "needsUpload");
+}
+
+TEST_CASE("The upload status tells of changes made on the controller", "[controllers][confighash]") {
+    Fixture f;
+    f.Line("A", 1);
+    const ControllerCaps* caps = ControllerCaps::GetControllerConfig(f.ctl);
+    const auto was = f.Hashes();
+    auto record = Record(was.input, was.output);
+    record.reported = { HashConfigText("in"), HashConfigText("out"), HashConfigText("mode") };
+    ControllerReadback read;
+    read.ok = true;
+    read.reported = record.reported;
+    auto state = [&] { return GetControllerUploadStatus(f.ctl, caps, f.Hashes(), record, &read).state; };
+    CHECK(state() == ControllerUploadState::UpToDate);
+
+    read.reported.input = ""; // not reported by this controller
+    CHECK(state() == ControllerUploadState::UpToDate);
+
+    SECTION("outputs") { read.reported.output = HashConfigText("edited"); }
+    SECTION("inputs") { read.reported.input = HashConfigText("edited"); }
+    SECTION("mode") { read.reported.shared = HashConfigText("edited"); }
+    CHECK(state() == ControllerUploadState::ChangedOnController);
+    CHECK(GetControllerUploadStatus(f.ctl, caps, was, record, &read).Token() == "changedOnController");
+
+    read.ok = false;
+    CHECK(state() == ControllerUploadState::UpToDate);
+
+    read.ok = true;
+    f.ctl->SetDefaultBrightnessUnderFullControl(55);
+    CHECK(state() == ControllerUploadState::NeedsUpload);
+}
+
+TEST_CASE("The record kept on the controller wins over this computer's", "[controllers][confighash]") {
+    const auto local = Record("localIn", "localOut");
+    ControllerReadback read;
+    read.ok = true;
+    CHECK(ChooseUploadRecord(local, false, nullptr).output == "localOut");
+    CHECK(ChooseUploadRecord(local, false, &read).output == "localOut");
+
+    read.record = Record("", "theirsOut");
+    read.record.reported.output = "theirsReported";
+    const auto chosen = ChooseUploadRecord(local, false, &read);
+    CHECK(chosen.input == "localIn");
+    CHECK(chosen.output == "theirsOut");
+    CHECK(chosen.reported.output == "theirsReported");
+    CHECK(ChooseUploadRecord(local, true, &read).output == "localOut");
 }

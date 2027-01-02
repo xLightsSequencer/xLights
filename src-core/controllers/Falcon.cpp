@@ -15,6 +15,8 @@
 #include <cassert>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <set>
 #include "../outputs/Output.h"
 #include "../outputs/OutputManager.h"
 
@@ -26,6 +28,8 @@
 #endif
 
 #include "ControllerCaps.h"
+#include "ControllerConfigHash.h"
+#include "ControllerReader.h"
 #include "UtilFunctions.h"
 #include "../utils/string_utils.h"
 #include "../outputs/ControllerEthernet.h"
@@ -3296,3 +3300,117 @@ bool Falcon::SetOutputs(ModelManager* allmodels, OutputManager* outputManager, C
 }
 #endif
 #pragma endregion
+
+namespace {
+
+class FalconReader : public ControllerReader {
+public:
+    using ControllerReader::ControllerReader;
+
+    bool ReadConfig(const ControllerRequests& requests, ControllerReadback& res) const override {
+        std::string response;
+        pugi::xml_document status;
+        if (requests.Request("GET", "/status.xml", "", response) != 200 || !status.load_string(response.c_str())) {
+            return false;
+        }
+        const pugi::xml_node root = status.document_element();
+        if (std::strtol(root.child("p").text().as_string("0"), nullptr, 10) >= 128) {
+            return ReadV4(requests, res);
+        }
+
+        pugi::xml_document strings;
+        if (requests.Request("GET", "/strings.xml", "", response) != 200 || !strings.load_string(response.c_str())) {
+            return false;
+        }
+        std::string text;
+        DescribeXML(strings.document_element(), Target().ownsBrightness ? std::set<std::string>() : std::set<std::string>{ "b", "ga" }, text);
+        res.reported.output = HashConfigText(text);
+        res.reported.shared = HashConfigText(fmt::format("{}|{}", root.child("m").text().as_string(), root.child("a").text().as_string()));
+        return true;
+    }
+
+private:
+    static constexpr int MAX_BATCHES = 200;
+
+    // V4 and V5 answer a query in batches
+    static bool Query(const ControllerRequests& requests, const std::string& what, const std::function<bool(const nlohmann::json&)>& onBatch) {
+        for (int batch = 0; batch < MAX_BATCHES; batch++) {
+            std::string response;
+            const std::string query = fmt::format("{{\"T\":\"Q\",\"M\":\"{}\",\"B\":{},\"E\":0,\"I\":0,\"P\":{{}}}}", what, batch);
+            if (requests.Request("POST", "/api", query, response) != 200) {
+                return false;
+            }
+            nlohmann::json json = nlohmann::json::parse(response, nullptr, false);
+            if (json.is_discarded()) {
+                // names may hold characters that are not UTF-8
+                std::replace_if(response.begin(), response.end(), [](char c) { return static_cast<unsigned char>(c) > 127; }, '?');
+                json = nlohmann::json::parse(response, nullptr, false);
+            }
+            if (!json.is_object() || json.value("R", nlohmann::json()) != 200 || !json.contains("P") || !onBatch(json["P"])) {
+                return false;
+            }
+            if (json.value("F", nlohmann::json()) == 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool ReadV4(const ControllerRequests& requests, ControllerReadback& res) const {
+        nlohmann::json status = nlohmann::json::object();
+        if (!Query(requests, "ST", [&](const nlohmann::json& p) {
+                if (p.is_object()) status.update(p);
+                return p.is_object();
+            })) {
+            return false;
+        }
+        auto readList = [&](const char* what, nlohmann::json& list) {
+            list = nlohmann::json::array();
+            return Query(requests, what, [&](const nlohmann::json& p) {
+                if (!p.is_object() || !p.contains("A") || !p["A"].is_array()) {
+                    return false;
+                }
+                list.insert(list.end(), p["A"].begin(), p["A"].end());
+                return true;
+            });
+        };
+        nlohmann::json inputs;
+        nlohmann::json strings;
+        if (!readList("IN", inputs) || !readList("SP", strings)) {
+            return false;
+        }
+        for (auto& s : strings) {
+            s = Pick(s, { "p", "s", "r", "u", "nm", "bl", "g", "b", "z", "ne", "ns", "o", "v", "gp", "n", "l", "sc" });
+        }
+        if (!Target().ownsBrightness) {
+            RemoveKeys(strings, { "b", "g" });
+        }
+        res.reported.input = HashConfigText(Dump(inputs));
+        // board mode, then the serial port
+        res.reported.output = HashConfigText(Dump(strings) + Dump(Pick(status, { "B", "sm", "su", "ssc", "sr" })));
+        // operating mode, its start channel and the addressing
+        res.reported.shared = HashConfigText(Dump(Pick(status, { "O", "ps", "A" })));
+        return true;
+    }
+
+    static void DescribeXML(const pugi::xml_node& node, const std::set<std::string>& ignore, std::string& text) {
+        text += node.name();
+        for (const auto& a : node.attributes()) {
+            if (ignore.find(a.name()) == ignore.end()) {
+                text += fmt::format("|{}={}", a.name(), a.value());
+            }
+        }
+        text += '\n';
+        for (const auto& child : node.children()) {
+            if (child.type() == pugi::node_element) {
+                DescribeXML(child, ignore, text);
+            }
+        }
+    }
+};
+
+} // namespace
+
+std::unique_ptr<ControllerReader> Falcon::CreateReader(const ControllerReaderTarget& target) {
+    return std::make_unique<FalconReader>(target);
+}

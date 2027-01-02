@@ -82,6 +82,7 @@
 
 #include "../common/xlBaseApp.h"
 #include "controllers/ControllerConfigHash.h"
+#include "controllers/ControllerUploadTracker.h"
 #include "outputs/OutputManager.h"
 #include "utils/LayoutObjectId.h"
 #include "render/PixelBuffer.h"
@@ -92,6 +93,7 @@
 #include "shared/utils/wxUtilities.h"
 #include "models/ModelManager.h"
 #include "models/ViewObjectManager.h"
+#include "settings/XLightsSettings.h"
 #include "shared/utils/wxFilterQuery.h"
 #include "shared/utils/xLightsTimer.h"
 #include "JobPool.h"
@@ -1789,7 +1791,19 @@ public:
     void RefreshControllerUploadStatuses();
     ControllerUploadStatus CalculateControllerUploadStatus(Controller* controller);
     std::string GetControllerUploadStatusLabel(const std::string& controllerName) const;
-    void RecordControllerUpload(const std::string& controllerName, const ControllerConfigHashes& hashes, bool input, bool output);
+    // ip: the address uploaded to, "" for the controller's own
+    void RecordControllerUpload(const std::string& controllerName, const ControllerConfigHashes& hashes, bool input, bool output, const std::string& ip = "");
+
+    // Controllers are also read back in the background, every so often while
+    // the list is on screen and the lights are off.
+    FilterDelay _controllerReadbackDelay{ [this] { ReadBackControllers(); } };
+    void ReadBackControllers();
+    ControllerUploadTracker _controllerUploadTracker{
+        { [](const std::string& key) { return XLightsSettings::Get().ReadString(key); },
+          [](const std::string& key, const std::string& value) { XLightsSettings::Get().WriteString(key, value); },
+          [] { XLightsSettings::Get().Flush(); } },
+        [this] { CallAfter([this] { _controllerUploadStatusDelay.StartOnce(500); }); }
+    };
     ControllerCaps* GetControllerCaps(const std::string& name);
     bool ControllerSupportsOutputUpload(Controller* controller);
     bool UploadInputToController(Controller* controller, wxString& message);

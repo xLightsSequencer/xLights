@@ -16,6 +16,8 @@
 #include "../outputs/DDPOutput.h"
 #include "../models/ModelManager.h"
 #include "ControllerCaps.h"
+#include "ControllerConfigHash.h"
+#include "ControllerReader.h"
 #include "../outputs/ControllerEthernet.h"
 #include "../discovery/Discovery.h"
 #include "UtilFunctions.h"
@@ -646,3 +648,48 @@ bool WLED::SetOutputs(ModelManager* allmodels, OutputManager* outputManager, Con
     return worked;
 }
 #pragma endregion
+
+namespace {
+
+class WLEDReader : public ControllerReader {
+public:
+    WLEDReader(const ControllerReaderTarget& target, bool ownsLiveInput) :
+        ControllerReader(target), _ownsLiveInput(ownsLiveInput) {}
+
+    bool ReadConfig(const ControllerRequests& requests, ControllerReadback& res) const override {
+        nlohmann::json cfg;
+        if (!requests.GetJSON("/json/cfg", cfg)) {
+            return false;
+        }
+        const nlohmann::json strings = Child(cfg, { "hw", "led", "ins" });
+        if (!strings.is_array()) {
+            return false; // the settings are locked with a PIN
+        }
+        nlohmann::json outputs = nlohmann::json::array();
+        for (const auto& s : strings) {
+            outputs.push_back(Pick(s, { "start", "len", "pin", "type", "order", "rev", "skip", "ref" }));
+        }
+        nlohmann::json all;
+        all["outputs"] = outputs;
+        const nlohmann::json live = Child(cfg, { "if", "live" });
+        all["live"] = Pick(live, { "en" });
+        if (_ownsLiveInput) {
+            all["live"] = Pick(live, { "en", "port", "mc" });
+            all["dmx"] = Pick(Child(live, { "dmx" }), { "uni", "addr" });
+        }
+        if (Target().ownsBrightness) {
+            all["light"] = Pick(Child(cfg, { "light" }), { "scale-bri" });
+        }
+        res.reported.output = HashConfigText(Dump(all));
+        return true;
+    }
+
+private:
+    const bool _ownsLiveInput;
+};
+
+} // namespace
+
+std::unique_ptr<ControllerReader> WLED::CreateReader(const ControllerReaderTarget& target, bool ownsLiveInput) {
+    return std::make_unique<WLEDReader>(target, ownsLiveInput);
+}

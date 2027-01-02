@@ -263,6 +263,7 @@ class FPP : public BaseController
     virtual bool SetOutputs(ModelManager* allmodels, OutputManager* outputManager, Controller* controller, UICallbacks* ui) override;
     virtual bool UploadForImmediateOutput(ModelManager* allmodels, OutputManager* outputManager, Controller* controller, UICallbacks* ui) override;
 #endif
+    [[nodiscard]] static std::unique_ptr<ControllerReader> CreateReader(const ControllerReaderTarget& target, const std::string& stringOutputs);
     virtual bool UsesHTTP() const override { return true; }
 #pragma endregion
 

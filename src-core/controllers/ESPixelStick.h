@@ -115,6 +115,7 @@ public:
     virtual bool UploadForImmediateOutput(ModelManager* allmodels, OutputManager* outputManager, Controller* controller, UICallbacks* ui) override;
 #endif
 
+    [[nodiscard]] static std::unique_ptr<ControllerReader> CreateReader(const ControllerReaderTarget& target);
     virtual bool UsesHTTP() const override { return false; }
     #pragma endregion
 };

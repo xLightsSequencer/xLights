@@ -19,8 +19,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (cybercop23)            MCP/automation: setFace takes stateOutline, getFaces reports it, and a Faces effect added
                                  without its own outline settings takes it
     -enh (scott)                 Controllers: an Upload Status column and property show when a controller needs uploading
-                                 again because the layout or its settings changed. Changes made on the controller itself
-                                 are not seen. MCP/automation: getControllers reports it as uploadStatus
+                                 again because the layout or its settings changed, and when an FPP, WLED, Falcon,
+                                 Genius, ESPixelStick V4 or ILightThat was changed on the controller itself. FPP also
+                                 knows of uploads from other computers.
+                                 MCP/automation: getControllers reports it as uploadStatus
+    -enh (scott)                 iPad - Controllers: each one the iPad can upload to shows whether it needs uploading
+                                 again, or was changed on the controller itself, and when this iPad last uploaded to it
     -change (cybercop23)         Faces effect: a model with no face lights nothing, instead of some random pixels
     -change (cybercop23)         Opening a show saved by a different xLights version no longer marks the layout unsaved
 
