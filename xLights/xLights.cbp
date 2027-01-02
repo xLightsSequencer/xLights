@@ -913,6 +913,8 @@
 		<Unit filename="../src-core/controllers/ControllerCaps.cpp" />
 		<Unit filename="../src-core/controllers/ControllerCaps.h" />
 		<Unit filename="../src-core/controllers/ExportSettings.h" />
+		<Unit filename="../src-core/controllers/ControllerConfigHash.cpp" />
+		<Unit filename="../src-core/controllers/ControllerConfigHash.h" />
 		<Unit filename="../src-core/controllers/ControllerUploadData.cpp" />
 		<Unit filename="../src-core/controllers/ControllerUploadData.h" />
 		<Unit filename="../src-core/controllers/ESPixelStick.cpp" />

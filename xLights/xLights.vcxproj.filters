@@ -467,6 +467,9 @@
     <ClCompile Include="..\src-core\controllers\AlphaPix.cpp">
       <Filter>Controllers</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\controllers\ControllerConfigHash.cpp">
+      <Filter>Controllers</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\controllers\ControllerUploadData.cpp">
       <Filter>Controllers</Filter>
     </ClCompile>
@@ -2417,6 +2420,9 @@
       <Filter>Controllers</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\controllers\AlphaPix.h">
+      <Filter>Controllers</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\controllers\ControllerConfigHash.h">
       <Filter>Controllers</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\controllers\ControllerUploadData.h">

@@ -49,6 +49,7 @@ public:
 
     void UpdateControllerList();
     void RefreshStatusColumn();
+    void RefreshUploadStatus();
     std::list<std::string> GetSelectedControllerNames() const;
     Controller* GetFirstSelectedController() const;
     // dropModelSelection: false for programmatic re-selects (e.g. after network

@@ -135,6 +135,10 @@ public:
         finished = true;
         return _f.AutomationRenderAll(highDefinition, why);
     }
+    std::string ControllerUploadStatusToken(const std::string& controllerName) override {
+        Controller* c = _f.GetOutputManager()->GetController(controllerName);
+        return c != nullptr ? _f.CalculateControllerUploadStatus(c).Token() : std::string();
+    }
     bool LastFullRenderIncomplete() const override { return _f.LastFullRenderIncomplete(); }
     bool IsCheckOptionDisabled(const std::string& option) const override { return xLightsFrame::IsCheckSequenceOptionDisabledS(option); }
     std::string RenderCacheMode() const override { return _f.EnableRenderCache().ToStdString(); }

@@ -2446,9 +2446,8 @@ std::string Falcon::GetMode() {
 
 #ifndef DISCOVERYONLY
 bool Falcon::UploadForImmediateOutput(ModelManager* allmodels, OutputManager* outputManager, Controller* controller, UICallbacks* ui) {
-    SetInputUniverses(controller, ui);
-    SetOutputs(allmodels, outputManager, controller, ui, false);
-    return true;
+    const bool inputsUploaded = SetInputUniverses(controller, ui);
+    return SetOutputs(allmodels, outputManager, controller, ui, false) && inputsUploaded;
 }
 
 bool Falcon::V4_ValidateWAV(const std::string& media) {

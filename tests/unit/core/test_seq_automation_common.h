@@ -91,6 +91,8 @@ struct TestHost : ISeqAutomationHost {
     bool HasOpenSequence() const override { return open; }
     int SequenceDurationMS() const override { return durationMS; }
     std::string SequenceName() const override { return "Test"; }
+    std::string uploadStatus;
+    std::string ControllerUploadStatusToken(const std::string&) override { return uploadStatus; }
     void AfterEdit(bool rowsChanged) override {
         ++afterEdits;
         lastRowsChanged = rowsChanged;

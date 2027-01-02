@@ -1589,6 +1589,7 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
             prgs->setActionLabel(ToUTF8(wxString::Format(_("Sending settings to %s - %s"), wxString::FromUTF8(inst->hostName), wxString::FromUTF8(inst->ipAddress))));
             std::vector<wxString> sent;
             bool noConnection = false;
+            bool outputsFailed = false;
             auto controller = _outputManager->GetControllers(inst->ipAddress);
             if (controller.size() == 1 && inst->ranges == "") {
                 ControllerEthernet *ipcontroller = dynamic_cast<ControllerEthernet*>(controller.front());
@@ -1626,6 +1627,8 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                     auto c = _outputManager->GetControllers(inst->ipAddress);
                     if (c.size() == 1) {
                         bool controllerCancelled = false;
+                        const std::string controllerName = c.front()->GetName();
+                        const ControllerConfigHashes hashes = HashControllerConfig(c.front(), _outputManager, &frame->AllModels);
                         controllerCancelled |= inst->UploadPanelOutputs(&frame->AllModels, _outputManager, c.front());
                         controllerCancelled |= inst->UploadVirtualMatrixOutputs(&frame->AllModels, _outputManager, c.front());
                         controllerCancelled |= inst->UploadPixelOutputs(&frame->AllModels, _outputManager, c.front());
@@ -1634,13 +1637,9 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                         cancelled |= controllerCancelled;
                         sent.push_back(_("controller outputs"));
 
-                        if (!controllerCancelled) {
-                            auto ts = FormatTimestamp();
-                            auto* config = GetXLightsConfig();
-                            auto ctrlName = c.front()->GetName();
-                            config->Write(MakeControllerTimestampKey("LastInputUpload", ctrlName, frame->showDirectory), wxString::FromUTF8(ts.c_str()));
-                            config->Write(MakeControllerTimestampKey("LastOutputUpload", ctrlName, frame->showDirectory), wxString::FromUTF8(ts.c_str()));
-                            config->Flush();
+                        if (!controllerCancelled && !inst->IsUnreachable()) {
+                            // PWM outputs are not sent from here
+                            frame->RecordControllerUpload(controllerName, hashes, true, !hashes.hasPWM);
                         }
                     }
                 }
@@ -1664,6 +1663,8 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                 //if restart flag is now set, restart and recheck range
                 inst->Restart(true);
             } else if (GetCheckValue(UPLOAD_CONTROLLER_COL + rowStr) && controller.size() == 1) {
+                const std::string controllerName = controller.front()->GetName();
+                const ControllerConfigHashes hashes = HashControllerConfig(controller.front(), _outputManager, &frame->AllModels);
                 BaseController* bc = BaseController::CreateBaseController(controller.front(), inst->ipAddress);
                 if (bc == nullptr) {
                     // CreateBaseController returns null when the controller has no
@@ -1673,16 +1674,13 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                     noConnection = true;
                 } else if (bc->UploadForImmediateOutput(&frame->AllModels, _outputManager, controller.front(), frame)) {
                     sent.push_back(_("controller outputs"));
-                    auto ts = FormatTimestamp();
-                    auto* config = GetXLightsConfig();
-                    auto ctrlName = controller.front()->GetName();
-                    config->Write(MakeControllerTimestampKey("LastInputUpload", ctrlName, frame->showDirectory), wxString::FromUTF8(ts.c_str()));
-                    config->Write(MakeControllerTimestampKey("LastOutputUpload", ctrlName, frame->showDirectory), wxString::FromUTF8(ts.c_str()));
-                    config->Flush();
+                    frame->RecordControllerUpload(controllerName, hashes, true, true);
+                } else {
+                    outputsFailed = true;
                 }
                 delete bc;
             }
-            const bool failed = cancelled && !prgs->isCancelled();
+            const bool failed = outputsFailed || (cancelled && !prgs->isCancelled());
             wxString status;
             for (auto const& what : sent) {
                 status += (status.empty() ? _("Sent ") : wxString(", ")) + what;

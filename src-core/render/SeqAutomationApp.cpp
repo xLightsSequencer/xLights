@@ -50,7 +50,9 @@ SeqAutomationResult CmdGetControllers(ISeqAutomationHost& host, const nlohmann::
     if (OutputManager* om = host.Show().GetOutputManager(); om != nullptr) {
         for (const Controller* c : om->GetControllers()) {
             nlohmann::json j = nlohmann::json::parse(c->GetJSONData(), nullptr, false);
-            if (!j.is_discarded()) list.push_back(std::move(j));
+            if (j.is_discarded()) continue;
+            if (std::string status = host.ControllerUploadStatusToken(c->GetName()); !status.empty()) j["uploadStatus"] = status;
+            list.push_back(std::move(j));
         }
     }
     nlohmann::json b = nlohmann::json::object();
@@ -123,7 +125,7 @@ void RegisterAppCommands(std::vector<SeqAutomationCommand>& out) {
     out.push_back({ "getShowFolder", "Get the current show folder.", none, &CmdGetShowFolder, false, false, false });
     out.push_back({ "getOpenSequence", "Get the open sequence: name (seq), full path (fullseq), audio (media), length in ms (len) and frame time in ms (framems).",
                     none, &CmdGetOpenSequence, false, false, false });
-    out.push_back({ "getControllers", "Get the configured controllers (name, type, addresses, protocol and more).", none, &CmdGetControllers, false, false, false });
+    out.push_back({ "getControllers", "Get the configured controllers (name, type, addresses, protocol and more). uploadStatus, when reported, is upToDate, needsUpload (the configuration changed since the last upload from this computer) or unknown (no upload recorded).", none, &CmdGetControllers, false, false, false });
 
     // These act for the user, so web pages and other computers need an
     // approved session, as for an edit; scripts and programs on this
