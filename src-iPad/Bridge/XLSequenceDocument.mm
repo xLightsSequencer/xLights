@@ -15234,12 +15234,12 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     long startSample = (startMS * rate) / 1000;
     long endSample = (endMS * rate) / 1000;
     if (startSample < 0) startSample = 0;
-    if (endSample > trackSize) endSample = trackSize;
-    if (startSample >= endSample) return nil;
+    if (startSample >= std::min(endSample, trackSize)) return nil;
 
-    long totalSamples = endSample - startSample;
-    long samplesPerBucket = totalSamples / numSamples;
-    if (samplesPerBucket < 1) samplesPerBucket = 1;
+    // The buckets share out the range asked for, not the audio in it, so each
+    // stays at its own time when the audio ends before the sequence does.
+    const long rangeSamples = endSample - startSample;
+    const long totalSamples = std::min(endSample, trackSize) - startSample;
 
     // Source-pointer resolution: raw path or filter-specific path.
     // Filter ids map to `AUDIOSAMPLETYPE` (RAW/BASS/TREBLE/ALTO/
@@ -15299,10 +15299,12 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     // Output: numSamples * 3 floats — {min, max, rms} per bucket. RMS
     // is the A10 peak-vs-RMS overlay data; consumers that only want
     // the peak polygon can ignore the third lane.
-    std::vector<float> peaks(numSamples * 3);
-    for (int i = 0; i < numSamples; i++) {
-        long bucketStart = i * samplesPerBucket;
-        long bucketEnd = std::min(bucketStart + samplesPerBucket, totalSamples);
+    std::vector<float> peaks;
+    peaks.reserve(size_t(numSamples) * 3);
+    for (long i = 0; i < numSamples; i++) {
+        long bucketStart = i * rangeSamples / numSamples;
+        if (bucketStart >= totalSamples) break;
+        long bucketEnd = std::min(std::max((i + 1) * rangeSamples / numSamples, bucketStart + 1), totalSamples);
         float mn = 0, mx = 0;
         double sumSq = 0;
         long count = 0;
@@ -15313,9 +15315,9 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
             sumSq += double(v) * double(v);
             count++;
         }
-        peaks[i * 3] = mn;
-        peaks[i * 3 + 1] = mx;
-        peaks[i * 3 + 2] = count > 0 ? (float)std::sqrt(sumSq / double(count)) : 0.0f;
+        peaks.push_back(mn);
+        peaks.push_back(mx);
+        peaks.push_back(count > 0 ? (float)std::sqrt(sumSq / double(count)) : 0.0f);
     }
 
     return [NSData dataWithBytes:peaks.data() length:peaks.size() * sizeof(float)];

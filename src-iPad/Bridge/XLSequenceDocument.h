@@ -2900,6 +2900,8 @@ typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
 // Returns per-bucket float triples `{min, max, rms}` for the given
 // time range. `peaks[i*3+0]` = bucket min (<=0), `peaks[i*3+1]` = max
 // (>=0), `peaks[i*3+2]` = RMS (>=0, used by A10 RMS overlay).
+// Bucket i starts at startMS + i * (endMS - startMS) / numSamples. There are
+// fewer than numSamples buckets when the audio ends before endMS.
 - (nullable NSData*)waveformDataFromMS:(long)startMS
                          toMS:(long)endMS
                    numSamples:(int)numSamples;

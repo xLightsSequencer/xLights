@@ -81,6 +81,16 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  longest is one hour
     -bug (ryanbuzzanca)          iPad - Sequence Settings: an audio file chosen from the show folder
                                  was only loaded when the sequence was opened again
+    -bug (ryanbuzzanca)          iPad - Stop ends the preview loop of a selected effect
+    -bug (ryanbuzzanca)          iPad - The model rows could be scrolled out of sight. Now they stop
+                                 at the last one
+    -bug (ryanbuzzanca)          Spectrogram: the last moment of the audio was drawn on to the right
+                                 edge. Now it is empty after the end of the audio
+    -bug (ryanbuzzanca)          iPad - The waveform is at the right time when it ends before the
+                                 sequence or its effects do, and at a close zoom
+    -bug (ryanbuzzanca)          iPad - The play line was drawn a little to the left of its time
+    -bug (ryanbuzzanca)          iPad - Previews: "No model selected" covered the title of a narrow
+                                 pane
 
 
 2026.25  December 30, 2026

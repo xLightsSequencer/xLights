@@ -35,7 +35,8 @@ Spectrogram ComputeSpectrogram(AudioManager* audio,
 
 // Resample the spectrogram into an `outWidth x outHeight` BGRA
 // buffer covering [startMS, endMS]. Log-frequency y-axis, dB-scaled
-// magnitudes clipped to `dBFloor..0`, magenta→yellow colormap. The
+// magnitudes clipped to `dBFloor..0`, magenta→yellow colormap. Columns
+// after the end of the audio stay transparent. The
 // caller owns `outBGRA`; it will be resized to `outWidth * outHeight
 // * 4` bytes.
 void RenderSpectrogramBGRA(const Spectrogram& sg,

@@ -40,7 +40,8 @@ struct SyncedScrollView<Content: View>: UIViewRepresentable {
         sv.delegate = context.coordinator
         sv.showsHorizontalScrollIndicator = showsIndicators && targetHOffset == nil
         sv.showsVerticalScrollIndicator = showsIndicators && targetVOffset == nil && followVOffset == nil
-        sv.bounces = true
+        // The Metal grid beside it stops at the first and last row, so this has to.
+        sv.bounces = false
         sv.bouncesZoom = false
         sv.decelerationRate = .normal
         sv.contentInsetAdjustmentBehavior = .never

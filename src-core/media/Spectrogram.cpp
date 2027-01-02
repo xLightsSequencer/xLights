@@ -145,6 +145,8 @@ void RenderSpectrogramBGRA(const Spectrogram& sg,
 
     const double msPerFrame = sg.hopMS > 0 ? double(sg.hopMS) : 1.0;
     const double rangeMS = double(endMS - startMS);
+    // The last frame reaches to the end of the audio.
+    const double audioEndMS = double(sg.frames - 1) * msPerFrame + 1000.0 * double(sg.frameSize) / double(sampleRate);
 
     // Precompute per-row bin index (log freq → linear bin).
     std::vector<int> rowToBin;
@@ -161,6 +163,7 @@ void RenderSpectrogramBGRA(const Spectrogram& sg,
 
     for (int x = 0; x < outWidth; x++) {
         double ms = double(startMS) + rangeMS * (double(x) + 0.5) / double(outWidth);
+        if (ms >= audioEndMS) break;
         int frameIdx = int(ms / msPerFrame);
         if (frameIdx < 0) frameIdx = 0;
         if (frameIdx >= sg.frames) frameIdx = sg.frames - 1;

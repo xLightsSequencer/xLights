@@ -232,6 +232,39 @@ TEST_CASE("Spectrogram rejects invalid options", "[media][spectrogram]") {
     CHECK(ComputeSpectrogram(L.get(), o).frames == 0);
 }
 
+TEST_CASE("Spectrogram image is transparent after the end of the audio", "[media][spectrogram]") {
+    Loaded L(Sine(kSR, 1000.0, 1.0, 0.8));
+    Spectrogram sg = ComputeSpectrogram(L.get());
+    REQUIRE(sg.frames > 0);
+    constexpr int W = 200;
+    constexpr int H = 16;
+    std::vector<uint8_t> img;
+    auto drawn = [&](int x) {
+        int n = 0;
+        for (int y = 0; y < H; y++) n += img[size_t(y * W + x) * 4 + 3] == 255 ? 1 : 0;
+        return n;
+    };
+
+    // 10 ms a column: the audio ends at column 100. The last whole frame ends
+    // up to one hop (12 ms) sooner.
+    RenderSpectrogramBGRA(sg, 0, 2000, W, H, img);
+    REQUIRE(img.size() == size_t(W * H * 4));
+    CHECK(drawn(0) == H);
+    CHECK(drawn(97) == H);
+    CHECK(drawn(100) == 0);
+    CHECK(drawn(W - 1) == 0);
+
+    // Scrolled past the end.
+    RenderSpectrogramBGRA(sg, 1500, 2500, W, H, img);
+    CHECK(drawn(0) == 0);
+    CHECK(drawn(W - 1) == 0);
+
+    // All within the audio.
+    RenderSpectrogramBGRA(sg, 200, 900, W, H, img);
+    CHECK(drawn(0) == H);
+    CHECK(drawn(W - 1) == H);
+}
+
 TEST_CASE("Spectrogram tolerates null and failed audio", "[media][spectrogram]") {
     CHECK(ComputeSpectrogram(nullptr).frames == 0);
     TempDir td;

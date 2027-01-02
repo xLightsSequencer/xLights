@@ -361,6 +361,9 @@ class SequencerViewModel {
 
     // Waveform cache
     var waveformPeaks: [Float] = []
+    /// Time between two peaks. They stop where the audio ends, which can be
+    /// before `waveformEndMS`.
+    private(set) var waveformMSPerPeak: Double = 0
     var waveformStartMS: Int = 0
     var waveformEndMS: Int = 0
 
@@ -3209,6 +3212,8 @@ class SequencerViewModel {
     }
 
     func stop() {
+        // On the desktop too, Stop ends the preview loop of the selected effect.
+        stopScrub()
         playbackStopAtMS = nil
         if hasAudio {
             document.audioStop()
@@ -10456,7 +10461,7 @@ class SequencerViewModel {
             if buckets > 0 {
                 let rangeMS = endMS - startMS
                 for i in 0..<buckets {
-                    let midMS = startMS + rangeMS * i / buckets
+                    let midMS = startMS + rangeMS * i / numSamples
                     let gain = soundClassGate(atMS: midMS)
                     floats[i*3]   *= gain
                     floats[i*3+1] *= gain
@@ -10465,6 +10470,7 @@ class SequencerViewModel {
             }
         }
         waveformPeaks = floats
+        waveformMSPerPeak = Double(endMS - startMS) / Double(numSamples)
         waveformStartMS = startMS
         waveformEndMS = endMS
         waveformSampleCount = numSamples

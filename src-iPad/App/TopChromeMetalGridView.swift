@@ -12,6 +12,8 @@ struct TopChromeMetalGridView: UIViewRepresentable {
     let waveformHeight: CGFloat
     let hasAudio: Bool
     let peaks: [Float]
+    /// Time between two peaks.
+    let msPerPeak: Double
     @Binding var scrollOffsetX: CGFloat
     let onSeek: (Int) -> Void
     /// B40: optional scrub-flavoured seek used while the user is
@@ -97,6 +99,7 @@ struct TopChromeMetalGridView: UIViewRepresentable {
         c.waveformHeight = waveformHeight
         c.hasAudio = hasAudio
         c.peaks = peaks
+        c.msPerPeak = msPerPeak
         c.scrollOffsetX = scrollOffsetX
         c.onSeek = onSeek
         c.onScrubSeek = onScrubSeek
@@ -141,6 +144,7 @@ struct TopChromeMetalGridView: UIViewRepresentable {
         var waveformHeight: CGFloat = 48
         var hasAudio: Bool = false
         var peaks: [Float] = []
+        var msPerPeak: Double = 0
         var scrollOffsetX: CGFloat = 0
         var onSeek: (Int) -> Void = { _ in }
         var onScrubSeek: ((Int) -> Void)?
@@ -501,17 +505,17 @@ final class TopChromeMetalMTKView: MTKView, MTKViewDelegate {
             let numBuckets = c.peaks.count / 3
             let centerY = c.rulerHeight + c.waveformHeight / 2
             let scale = (c.waveformHeight / 2) * 0.9
-            let timelineW = CGFloat(c.durationMS) * c.pixelsPerMS
-            if timelineW > 0 {
+            let bucketW = CGFloat(c.msPerPeak) * c.pixelsPerMS
+            if bucketW > 0 {
                 let visMinX = c.scrollOffsetX - 4
                 let visMaxX = c.scrollOffsetX + size.width + 4
-                let firstB = max(0, Int((visMinX / timelineW) * CGFloat(numBuckets)) - 1)
+                let firstB = max(0, Int(visMinX / bucketW) - 1)
                 let lastB = min(numBuckets - 1,
-                                 Int((visMaxX / timelineW) * CGFloat(numBuckets)) + 1)
+                                 Int(visMaxX / bucketW) + 1)
                 if firstB <= lastB {
                     for i in firstB..<lastB {
-                        let xi = (CGFloat(i)/CGFloat(numBuckets)) * timelineW - c.scrollOffsetX
-                        let xj = (CGFloat(i+1)/CGFloat(numBuckets)) * timelineW - c.scrollOffsetX
+                        let xi = CGFloat(i) * bucketW - c.scrollOffsetX
+                        let xj = CGFloat(i+1) * bucketW - c.scrollOffsetX
                         let yiMin = centerY - CGFloat(c.peaks[i*3]) * scale
                         let yiMax = centerY - CGFloat(c.peaks[i*3+1]) * scale
                         let yjMin = centerY - CGFloat(c.peaks[(i+1)*3]) * scale
@@ -533,8 +537,8 @@ final class TopChromeMetalMTKView: MTKView, MTKViewDelegate {
                         let ri = CGFloat(c.peaks[i*3+2])
                         let rj = CGFloat(c.peaks[(i+1)*3+2])
                         if ri < 0.001 && rj < 0.001 { continue }
-                        let xi = (CGFloat(i)/CGFloat(numBuckets)) * timelineW - c.scrollOffsetX
-                        let xj = (CGFloat(i+1)/CGFloat(numBuckets)) * timelineW - c.scrollOffsetX
+                        let xi = CGFloat(i) * bucketW - c.scrollOffsetX
+                        let xj = CGFloat(i+1) * bucketW - c.scrollOffsetX
                         let yiTop = centerY - ri * scale
                         let yiBot = centerY + ri * scale
                         let yjTop = centerY - rj * scale
@@ -552,7 +556,7 @@ final class TopChromeMetalMTKView: MTKView, MTKViewDelegate {
                     var pX: CGFloat = 0
                     var pY: CGFloat = 0
                     for (k, i) in (firstB...lastB).enumerated() {
-                        let x = (CGFloat(i)/CGFloat(numBuckets)) * timelineW - c.scrollOffsetX
+                        let x = CGFloat(i) * bucketW - c.scrollOffsetX
                         let yMin = centerY - CGFloat(c.peaks[i*3]) * scale
                         if k > 0 {
                             bridge.appendLineX1(pX, y1: pY, x2: x, y2: yMin,
@@ -561,7 +565,7 @@ final class TopChromeMetalMTKView: MTKView, MTKViewDelegate {
                         pX = x; pY = yMin
                     }
                     for (k, i) in (firstB...lastB).reversed().enumerated() {
-                        let x = (CGFloat(i)/CGFloat(numBuckets)) * timelineW - c.scrollOffsetX
+                        let x = CGFloat(i) * bucketW - c.scrollOffsetX
                         let yMax = centerY - CGFloat(c.peaks[i*3+1]) * scale
                         if k > 0 {
                             bridge.appendLineX1(pX, y1: pY, x2: x, y2: yMax,
