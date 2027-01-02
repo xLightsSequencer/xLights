@@ -86,6 +86,7 @@ extension SequencerViewModel {
     /// Their changes reached memory: refresh what shows the models,
     /// controllers and presets.
     func afterIncomingShowChanges() {
+        refreshLayoutGroups()
         showFilesReloadToken &+= 1
         reloadPresets()
         if isSequenceLoaded { reloadRows() }

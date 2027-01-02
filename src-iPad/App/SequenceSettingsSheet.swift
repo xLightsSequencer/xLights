@@ -163,7 +163,7 @@ private struct InfoTab: View {
                 guard !new.isEmpty else { return }
                 if viewModel.document.sequenceType() != new {
                     _ = viewModel.document.setSequenceType(new)
-                    currentMediaPath = viewModel.document.currentMediaFilePath()
+                    if viewModel.document.currentMediaFilePath() != currentMediaPath { audioChanged() }
                 }
             }
             Text("Changing from Musical clears the attached audio file.")
@@ -182,8 +182,7 @@ private struct InfoTab: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if !currentMediaPath.isEmpty {
                     Button {
-                        _ = viewModel.document.setMediaFilePath("")
-                        currentMediaPath = ""
+                        if viewModel.document.setMediaFilePath("") { audioChanged() }
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
@@ -223,10 +222,10 @@ private struct InfoTab: View {
             picked: $pickedMediaURL,
             subdirectory: ""
         ) { storedPath in
-            _ = viewModel.document.setMediaFilePath(storedPath)
-            currentMediaPath = storedPath
-            viewModel.sequenceSettingsChangedByCommand()
-            if viewModel.document.audioLengthMS() > 0 { viewModel.dropAudioNotReadBanner() }
+            if viewModel.document.setMediaFilePath(storedPath) {
+                audioChanged()
+                if viewModel.document.audioLengthMS() > 0 { viewModel.dropAudioNotReadBanner() }
+            }
             if overwriteTags {
                 let title = viewModel.document.audioTitle()
                 let artist = viewModel.document.audioArtist()
@@ -236,6 +235,12 @@ private struct InfoTab: View {
                 if !album.isEmpty { _ = viewModel.document.setHeaderInfo(album, forKey: "album") }
             }
         }
+    }
+
+    /// The waveform, volume slider and transport follow the document.
+    private func audioChanged() {
+        currentMediaPath = viewModel.document.currentMediaFilePath()
+        viewModel.sequenceAudioChanged()
     }
 
     private func commitDuration() {

@@ -1903,6 +1903,14 @@ struct SequencerGridV2View: View {
             })
     }
 
+    /// Per Model styles are for groups, so like desktop only the rows of a
+    /// group get the menu entry. Layer rows follow their element's first row.
+    private func convertToPerModelAction(_ row: SequencerViewModel.RowInfo) -> ((_ allLayers: Bool) -> Void)? {
+        let first = row.id - row.layerIndex
+        guard viewModel.rows.indices.contains(first), viewModel.rows[first].isModelGroup else { return nil }
+        return { viewModel.convertEffectsToPerModel(rowIndex: row.id, allLayers: $0) }
+    }
+
     /// Encode the row's model to a temp animated GIF (wx-free core encoder),
     /// then hand the path to the system share sheet. The encode runs off the
     /// main thread; the overlay spinner shows "Exporting GIF…" meanwhile.
@@ -2664,10 +2672,7 @@ struct SequencerGridV2View: View {
                     onExportModelGif: {
                         startGifExport(rowIndex: row.id)
                     },
-                    onConvertToPerModel: { allLayers in
-                        viewModel.convertEffectsToPerModel(rowIndex: row.id,
-                                                            allLayers: allLayers)
-                    },
+                    onConvertToPerModel: convertToPerModelAction(row),
                     onPromoteNodeEffects: {
                         viewModel.promoteNodeEffects(rowIndex: row.id)
                     },
@@ -2896,21 +2901,39 @@ struct SequencerGridV2View: View {
 /// change stay scoped to this small label.
 private struct SelectionReadout: View {
     @Environment(SequencerViewModel.self) var viewModel
+    @State private var showingAll = false
     var body: some View {
         if let sel = viewModel.selectedEffect {
             let dur = sel.endTimeMS - sel.startTimeMS
             let rowName = (sel.rowIndex >= 0 && sel.rowIndex < viewModel.rows.count)
                 ? viewModel.rows[sel.rowIndex].displayName
                 : ""
-            let description = viewModel.effectDescription(
-                rowIndex: sel.rowIndex, effectIndex: sel.effectIndex)
+            let description = viewModel.settingValue(
+                forKey: "X_Effect_Description", defaultValue: "")
             let base = "\(sel.name) · \(Self.ms(sel.startTimeMS))–\(Self.ms(sel.endTimeMS)) · \(Self.dur(dur)) · \(rowName)"
             if description.isEmpty {
                 Text(base)
             } else {
-                // B20: appended in italics-ish so the eye groups it
-                // as a note, not part of the timing data.
-                Text("\(base) · “\(description)”")
+                // B20: the note comes first, the line has room for about 25
+                // characters. A tap shows all of it.
+                Button { showingAll = true } label: {
+                    Text("“\(description)” · \(base)")
+                }
+                .buttonStyle(.plain)
+                .popover(isPresented: $showingAll) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(description)
+                        Text(base).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .frame(idealWidth: 360, maxWidth: 360, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)  // as tall as its lines need
+                    .padding()
+                    .presentationCompactAdaptation(.popover)
+                    // Gone with its button: don't open again with the next note.
+                    .onDisappear { showingAll = false }
+                }
             }
         } else if viewModel.selectedEffects.count > 1 {
             Text("\(viewModel.selectedEffects.count) effects selected")

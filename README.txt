@@ -59,6 +59,21 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (AGFazio)               Import Effects: long model names no longer squeeze the Map To column until it can't be read
     -bug (AGFazio)               Moving heads with a colour wheel: the preview no longer applies the dimmer twice, which drew
                                  dimmed beams too dark
+    -bug (ryanbuzzanca)          iPad - The effect panel stayed old after Undo of a fade, Color
+                                 Replace, a renamed timing track, a new layer or a new description
+    -bug (ryanbuzzanca)          iPad - Convert Effects to 'Per Model' is only offered on model
+                                 groups. Render Style was empty on single models that had been
+                                 converted
+    -bug (ryanbuzzanca)          iPad - The waveform, volume slider and playback stayed with the old
+                                 audio file after another one or none was chosen in Sequence
+                                 Settings
+    -bug (ryanbuzzanca)          iPad - The waveform filter stayed on in the next sequence, and the
+                                 spectrogram could show the song before
+    -bug (ryanbuzzanca)          iPad - A newly opened sequence or audio track played at full volume
+                                 until the volume slider was moved
+    -bug (ryanbuzzanca)          iPad - House Preview went black when a preview was created in the
+                                 Layout Editor, and could not go back to Default. Its list now
+                                 follows too
     -bug (ryanbuzzanca)          Importing a singing face onto a singing prop uses the prop's own
                                  face, not a picture face (#7359, #7630, #7716)
     -enh (ryanbuzzanca)          New sequence wizard: new pictures, the default frame rate marked,

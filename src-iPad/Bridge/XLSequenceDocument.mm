@@ -1222,8 +1222,10 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     auto* sf = _context->GetSequenceFile();
     if (!sf) return NO;
     std::string p = path ? std::string([path UTF8String]) : std::string();
-    if (sf->GetMediaFile() == p) return NO;
     FileUtils::ClearNonExistentFiles(); // the file may have been put there just now
+    // The same file again is loaded if it could not be read before.
+    if (sf->GetMediaFile() == FileUtils::FixFile(_context->GetShowDirectory(), p) &&
+        (p.empty() || (sf->GetMedia() != nullptr && sf->GetMedia()->IsOk()))) return NO;
     // Preserve any existing header metadata — user is swapping
     // the file, not re-tagging from the new one.
     sf->SetMediaFile(_context->GetShowDirectory(), p, /*overwrite_tags=*/false);
@@ -7464,6 +7466,9 @@ static NSDictionary* SubModelImportDataToDict(const XmlSerialize::SubModelImport
     if ([self refusesLayoutEdit]) return NO;
     if (!_context || name.length == 0) return NO;
     if (!_context->DeleteNamedLayoutGroup(std::string(name.UTF8String))) return NO;
+    // Its background goes with it when it was on show.
+    [[NSNotificationCenter defaultCenter]
+        postNotificationName:@"XLLayoutGroupChanged" object:self];
     [self recalcModelStartChannels];
     return YES;
 }
@@ -13700,6 +13705,14 @@ std::string buildXccDocument(const std::string& serialised) {
         [out addObject:[NSString stringWithUTF8String:s.c_str()]];
     }
     return out;
+}
+
+- (NSString*)bufferStyle:(NSString*)style shownForRow:(int)rowIndex {
+    if (!_context || !style) return style;
+    auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
+    if (!row || !row->element) return style;
+    Model* m = _context->GetModelManager()[row->element->GetFullName()];
+    return m ? XLShowString(m->AdjustBufferStyle(std::string(style.UTF8String ?: ""))) : style;
 }
 
 - (NSArray<NSString*>*)statesForRow:(int)rowIndex atIndex:(int)effectIndex {

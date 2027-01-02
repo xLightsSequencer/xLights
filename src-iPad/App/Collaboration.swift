@@ -739,6 +739,7 @@ extension SequencerViewModel {
         refreshTimelineExtent()
         frameIntervalMS = Int(document.frameIntervalMS())
         hasAudio = document.hasAudio()
+        clearAudioAnalysis()
         reloadAltTracks()
         reloadRows()
         reloadTagPositions()

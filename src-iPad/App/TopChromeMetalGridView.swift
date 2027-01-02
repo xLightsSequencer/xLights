@@ -114,6 +114,8 @@ struct TopChromeMetalGridView: UIViewRepresentable {
         c.showPitchContour = showPitchContour
         c.pitchContour = pitchContour
         c.showSpectrogram = showSpectrogram
+        // Its picture is kept per time range. The next one may be of another song.
+        if !showSpectrogram { c.spectrogramCacheKey = "" }
         c.spectrogramFetcher = spectrogramFetcher
         c.tagPositions = tagPositions
         // A boundary drag keeps its own live copy of the bands until it

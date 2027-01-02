@@ -319,8 +319,7 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // so existing song / artist metadata isn't clobbered when the
 // user is swapping the audio track on a sequence that already
 // has populated header fields. Pass empty to clear the media
-// file (turns a Musical sequence into an Animation — matches
-// desktop behaviour).
+// file; the sequence type stays.
 - (NSString*)currentMediaFilePath;
 - (BOOL)setMediaFilePath:(NSString*)path;
 
@@ -1447,6 +1446,9 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // Model::GetBufferStyles — the same list desktop's BufferPanel shows
 // (BufferPanel::UpdateBufferStyles). Empty on unresolvable model.
 - (NSArray<NSString*>*)bufferStylesForRow:(int)rowIndex atIndex:(int)effectIndex;
+// The offered style that `style` renders as on the row's model, from
+// Model::AdjustBufferStyle: "Per Model Default" is "Default" on a single model.
+- (NSString*)bufferStyle:(NSString*)style shownForRow:(int)rowIndex;
 
 // Settings a freshly-created effect of `effectName` should start with
 // on `rowIndex`, as a comma-separated settings string ("" for most

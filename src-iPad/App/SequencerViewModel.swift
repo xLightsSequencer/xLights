@@ -132,7 +132,15 @@ class SequencerViewModel {
     /// `reloadRows` populates `timing` exactly for the indices in that list.
     private(set) var timingRows: [RowInfo] = []
     private(set) var modelRows: [RowInfo] = []
+    /// Moves with every `reloadRows()`. Rows equal to the old ones notify
+    /// nobody, but the grid, row headers and menus also show what isn't in
+    /// them: locked effects, Disable Render, the chosen view.
+    private(set) var rowsRevision = 0
     var sequenceFiles: [SequenceEntry] = []
+    /// The document's preview groups and the one on show, for every view that
+    /// has a control for them. `refreshLayoutGroups()` keeps them in step.
+    private(set) var layoutGroups: [String] = ["Default"]
+    private(set) var activeLayoutGroup = "Default"
 
     // Audio state
     var hasAudio = false
@@ -419,6 +427,8 @@ class SequencerViewModel {
     // Peak count used to build the current `waveformPeaks`. Compared against
     // the target-for-current-zoom to decide whether to re-sample.
     @ObservationIgnored private var waveformSampleCount: Int = 0
+    /// The grid's zoom, for a waveform that is read again without a zoom.
+    @ObservationIgnored private var waveformPixelsPerMS: CGFloat = 0
     // Debounce task for zoom-driven waveform re-sampling so rapid pinches
     // don't swamp the main actor with redundant bridge calls.
     @ObservationIgnored private var waveformReloadTask: Task<Void, Never>?
@@ -1449,6 +1459,7 @@ class SequencerViewModel {
     private func applyLoadResult(loaded: Bool, sequenceFiles: [SequenceEntry], path: String) async {
         self.isShowFolderLoaded = loaded
         refreshLayoutLock()
+        refreshLayoutGroups()
         self.sequenceFiles = sequenceFiles
         if loaded {
             // The show load runs detached so it is off the first-frame path,
@@ -1713,6 +1724,7 @@ class SequencerViewModel {
             refreshTimelineExtent()
             frameIntervalMS = Int(document.frameIntervalMS())
             hasAudio = document.hasAudio()
+            clearAudioAnalysis()
             reloadAltTracks()
             reloadRows()
             reloadTagPositions()
@@ -1884,6 +1896,7 @@ class SequencerViewModel {
         refreshTimelineExtent()
         frameIntervalMS = Int(document.frameIntervalMS())
         hasAudio = document.hasAudio()
+        clearAudioAnalysis()
         reloadAltTracks()
         reloadRows()
         reloadTagPositions()
@@ -2055,6 +2068,7 @@ class SequencerViewModel {
                 // during the package session.
                 self.showFolderPath = self.document.showFolderPath()
                 self.isShowFolderLoaded = true
+                self.refreshLayoutGroups()  // the package is a show of its own
                 self.isSequenceLoaded = true
                 self.isDirty = false
                 self.isReadOnly = false
@@ -2063,6 +2077,7 @@ class SequencerViewModel {
                 self.refreshTimelineExtent()
                 self.frameIntervalMS = Int(self.document.frameIntervalMS())
                 self.hasAudio = self.document.hasAudio()
+                self.clearAudioAnalysis()
                 self.reloadAltTracks()
                 self.reloadRows()
                 self.reloadTagPositions()
@@ -2977,23 +2992,7 @@ class SequencerViewModel {
         hasAudio = false
         setRows([])
         waveformPeaks = []
-        onsetTimesMS = []
-        showOnsets = false
-        onsetsComputed = false
-        soundClasses = [:]
-        selectedSoundClass = nil
-        isClassifyingSound = false
-        pitchContour = []
-        showPitchContour = false
-        pitchComputed = false
-        isComputingPitch = false
-        showSpectrogram = false
-        spectrogramReady = false
-        stemsPhase = .idle
-        stemsProgressPct = 0
-        stemsAvailable = false
-        stemsPendingFilter = nil
-        stemsInstallRoot = nil
+        clearAudioAnalysis()
 
         // Tear down off the main actor: abortRenderAndWait blocks up to
         // 5s draining render workers (they hold pointers into
@@ -3012,6 +3011,7 @@ class SequencerViewModel {
                 try? FileManager.default.removeItem(at: sandbox)
             }
         }.value
+        refreshLayoutGroups()  // a package had its own
 
         collab.clientDocument = false
         collab.overlay = CollabOverlay()
@@ -3131,9 +3131,9 @@ class SequencerViewModel {
         }
     }
 
-    /// A command (automation, undo/redo, a collaborator) or Sequence
-    /// Settings changed the duration or the audio; a splice also moves tags
-    /// and song-structure regions.
+    /// A command (automation, undo/redo, a collaborator) changed the
+    /// duration or the alternate audio tracks; a splice also moves tags and
+    /// song-structure regions.
     func sequenceSettingsChangedByCommand() {
         guard isSequenceLoaded else { return }
         sequenceDurationMS = Int(document.sequenceDurationMS())
@@ -3144,6 +3144,67 @@ class SequencerViewModel {
         reloadSongStructure()
         loadWaveform(startMS: 0, endMS: sequenceDurationMS)
         storageNeedChanged()
+    }
+
+    /// Forgets what was worked out from the audio file.
+    /// Like the desktop, the next one starts with the unfiltered waveform.
+    func clearAudioAnalysis() {
+        waveformReloadTask?.cancel()
+        customBandReloadTask?.cancel()
+        waveformSampleCount = 0  // no waveform to read again for the filter
+        waveformFilter = .raw
+        onsetTimesMS = []
+        showOnsets = false
+        onsetsComputed = false
+        soundClasses = [:]
+        selectedSoundClass = nil
+        isClassifyingSound = false
+        pitchContour = []
+        showPitchContour = false
+        pitchComputed = false
+        isComputingPitch = false
+        showSpectrogram = false
+        spectrogramReady = false
+        stemsPhase = .idle
+        stemsProgressPct = 0
+        stemsAvailable = false
+        stemsPendingFilter = nil
+        stemsInstallRoot = nil
+    }
+
+    /// Sequence Settings removed the audio file or chose another one. The
+    /// old one is gone from the document already.
+    func sequenceAudioChanged() {
+        guard isSequenceLoaded else { return }
+        audioScrubbed = false
+        if isPlaying { stop() }
+        hasAudio = document.hasAudio()
+        reloadAltTracks()
+        waveformPeaks = []
+        clearAudioAnalysis()
+        if hasAudio {
+            loadWaveform(startMS: 0, endMS: sequenceDurationMS,
+                         numSamples: targetWaveformSamples(pixelsPerMS: waveformPixelsPerMS))
+            syncPlaybackToWaveformFilter()  // an alternate track is still filtered
+        }
+        placeAudio(atMS: playPositionMS)
+    }
+
+    /// Show another preview group. The House Preview and the Layout Editor
+    /// show the same one. So do the Layout tab and the House Preview on
+    /// desktop, which catches up with a new group only when
+    /// `LayoutPanel::UpdateModelList` sets `PreviewModels` the next time.
+    func setActiveLayoutGroup(_ name: String) {
+        document.setActiveLayoutGroup(name)
+        refreshLayoutGroups()
+    }
+
+    /// Call after every change of the document's preview groups.
+    func refreshLayoutGroups() {
+        let groups = document.layoutGroups()
+        if groups != layoutGroups { layoutGroups = groups }
+        let active = document.activeLayoutGroup()
+        if active != activeLayoutGroup { activeLayoutGroup = active }
     }
 
     func refreshLayoutLock() {
@@ -3253,6 +3314,8 @@ class SequencerViewModel {
             playbackStartMS = ms
         } else {
             document.audioSeek(toMS: ms)
+            // The first seek of a track opens its output at full volume.
+            document.setAudioVolume(Int32(volume))
             if isPlaying, wasOnClock {
                 document.setAudioPlaybackRate(playSpeed)
                 document.audioPlay()
@@ -3282,6 +3345,7 @@ class SequencerViewModel {
         let now = Date().timeIntervalSinceReferenceDate
         if now - lastScrubAudioBurstAt >= 0.050 {
             document.audioPlaySegment(fromMS: Int(clamped), lengthMS: 50)
+            document.setAudioVolume(Int32(volume))
             lastScrubAudioBurstAt = now
             audioScrubbed = true
         }
@@ -4417,6 +4481,9 @@ class SequencerViewModel {
     /// call site in this file goes through one of these so the grid
     /// stays in sync with the renderer.
     private func renderEffectAndTrack(rowIndex: Int, effectIndex: Int) {
+        if selectedEffect?.rowIndex == rowIndex, selectedEffect?.effectIndex == effectIndex {
+            followSelectedEffect()
+        }
         if renderSuspended {
             noteSuspendedDirty(rowIndex: rowIndex, startMS: 0, endMS: Int(sequenceDurationMS))
             return
@@ -4698,6 +4765,20 @@ class SequencerViewModel {
         }
     }
 
+    /// The inspector shows `selectedEffectSettings`, a copy. Every change that
+    /// is not made in the inspector itself ends in `reloadRows()` or
+    /// `renderEffectAndTrack()`, and both read the copy again here.
+    private func followSelectedEffect() {
+        guard let sel = selectedEffect else { return }
+        let row = Int32(sel.rowIndex), index = Int32(sel.effectIndex)
+        // Another effect can be in this place now.
+        guard document.effectName(forRow: row, at: index) == sel.name else { return }
+        var now: [String: String] = [:]
+        for (k, v) in document.effectSettings(forRow: row, at: index) { now[k] = v }
+        for (k, v) in document.effectPalette(forRow: row, at: index) { now[k] = v }
+        if now != selectedEffectSettings { selectedEffectSettings = now }
+    }
+
     /// Reset the selected effect's settings panel back to the effect's
     /// defaults — desktop parity for the per-panel right-click "Reset
     /// panel" action (each effect panel's reset clears its controls to
@@ -4916,6 +4997,9 @@ class SequencerViewModel {
     /// `propertyId` is only consulted for `source == "effect"`, where it
     /// becomes the setting id passed to `RenderableEffect::GetSettingOptions`.
     func dynamicOptions(source: String, propertyId: String) -> [String] {
+        // The document isn't observed: timing tracks, models and layers
+        // change with the rows.
+        _ = rowsRevision
         switch source {
         case "timingTracks":
             return document.timingTrackNames()
@@ -4932,9 +5016,7 @@ class SequencerViewModel {
             // without a selected effect. Index -1 (the main track) is
             // implicit in the effect's own default; the choice lists the
             // named alternates.
-            let n = document.altTrackCount()
-            guard n > 0 else { return [] }
-            return (0..<n).map { document.altTrackDisplayName(at: $0) }
+            return altAudioTrackNames
         default:
             break
         }
@@ -5765,6 +5847,8 @@ class SequencerViewModel {
                                _ description: String) {
         let before = effectDescription(rowIndex: rowIndex, effectIndex: effectIndex)
         if before == description { return }
+        // Nothing to render, and no row changes.
+        defer { followSelectedEffect() }
         _ = document.setEffectDescription(description,
                                             forRow: Int32(rowIndex),
                                             atIndex: Int32(effectIndex))
@@ -10270,6 +10354,7 @@ class SequencerViewModel {
                 guard let self = self else { return }
                 if ok {
                     self.stemsAvailable = true
+                    self.reloadAltTracks()  // the stems are saved as tracks
                     self.stemsPhase = .ready
                     self.applyPendingStemFilter()
                 } else {
@@ -10489,7 +10574,7 @@ class SequencerViewModel {
         guard waveformFilter == .custom else { return }
         customBandReloadTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 250_000_000)
-            guard let self, !Task.isCancelled, self.waveformFilter == .custom else { return }
+            guard let self, !Task.isCancelled, self.isSequenceLoaded, self.waveformFilter == .custom else { return }
             self.reloadWaveformCurrent()
         }
     }
@@ -10548,6 +10633,7 @@ class SequencerViewModel {
     /// debounced so a continuous pinch gesture only does a single reload
     /// at the end.
     func refreshWaveformForZoom(pixelsPerMS: CGFloat) {
+        waveformPixelsPerMS = pixelsPerMS
         guard hasAudio, isSequenceLoaded else { return }
         let target = targetWaveformSamples(pixelsPerMS: pixelsPerMS)
         // Skip if the current buffer is already within 1.5x of the target
@@ -10562,7 +10648,7 @@ class SequencerViewModel {
         let endMS = waveformEndMS > 0 ? waveformEndMS : sequenceDurationMS
         waveformReloadTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 120_000_000) // 120ms debounce
-            guard let self, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled, self.isSequenceLoaded else { return }
             self.loadWaveform(startMS: startMS, endMS: endMS, numSamples: target)
         }
     }
@@ -10741,6 +10827,7 @@ class SequencerViewModel {
         rows = newRows
         timingRows = newRows.filter { $0.timing != nil }
         modelRows = newRows.filter { $0.timing == nil }
+        rowsRevision &+= 1
     }
 
     func reloadRows() {
@@ -10853,6 +10940,7 @@ class SequencerViewModel {
         setRows(newRows)
         // Overlay positions are display-row indices.
         if collab.role != .none { refreshCollabOverlay() }
+        followSelectedEffect()
     }
 }
 

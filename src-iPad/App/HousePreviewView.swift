@@ -81,14 +81,6 @@ struct HousePreviewView: View {
     @State private var controlsVisible: Bool = false
     @State private var settings = PreviewSettings(is3DDefault: true,
                                                   showViewObjectsDefault: true)
-    // Layout-group list and active-group are cached in @State because
-    // the C++ render context is loaded in-place on the same document
-    // instance SwiftUI already holds. The document reference never
-    // changes, so reading `document.layoutGroups()` directly from
-    // `body` wouldn't trigger a re-render after load. We refresh
-    // explicitly via .onAppear + isShowFolderLoaded.
-    @State private var layoutGroups: [String] = ["Default"]
-    @State private var activeLayoutGroup: String = "Default"
 
     var onDetach: (() -> Void)? = nil
     /// When true, this instance is hosted in its own Window scene.
@@ -108,23 +100,18 @@ struct HousePreviewView: View {
                          selectedModelName: viewModel.previewModelName,
                          controlsVisible: $controlsVisible,
                          settings: settings,
-                         layoutGroups: layoutGroups,
-                         activeLayoutGroup: $activeLayoutGroup,
+                         layoutGroups: viewModel.layoutGroups,
+                         activeLayoutGroup: Binding(
+                            get: { viewModel.activeLayoutGroup },
+                            set: { viewModel.setActiveLayoutGroup($0) }),
                          onDetach: onDetach,
                          detachedMode: detachedMode)
-            .onAppear { refreshLayoutGroups() }
-            .onChange(of: viewModel.isShowFolderLoaded) { _, _ in refreshLayoutGroups() }
-            .onChange(of: activeLayoutGroup) { _, newValue in
-                // Route selection through the document so the
-                // render-context state updates and
-                // `XLLayoutGroupChanged` fires for texture invalidate.
-                viewModel.document.setActiveLayoutGroup(newValue)
-            }
+            .onAppear { refresh() }
+            .onChange(of: viewModel.isShowFolderLoaded) { _, _ in refresh() }
     }
 
-    private func refreshLayoutGroups() {
-        layoutGroups = viewModel.document.layoutGroups()
-        activeLayoutGroup = viewModel.document.activeLayoutGroup()
+    private func refresh() {
+        viewModel.refreshLayoutGroups()
         // Adopt desktop's last-used 3D/2D preference from
         // `<settings><LayoutMode3D>` on each show-folder load. Users
         // can still flip the toggle mid-session; we don't write back.
