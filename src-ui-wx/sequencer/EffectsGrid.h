@@ -175,6 +175,7 @@ public:
     // Fills a just created Faces effect with its face's outline state. Never
     // call this for copies of existing effects.
     void ApplyFaceStateOutline(Effect* effect);
+    void ApplyGroupBufferStyle(Effect* effect);
     // The settings for an effect being moved onto another row.
     std::string SettingsForMovedEffect(Effect* effect, EffectLayer* destination) const;
     Effect* OldPaste(const wxString &data, const wxString &pasteDataVer);

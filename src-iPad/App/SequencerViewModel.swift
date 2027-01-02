@@ -6705,7 +6705,7 @@ class SequencerViewModel {
                 let settings = Self.encodeSettingsString(
                     randomizedSettings(current: [], metadata: loadEffectMetadata(name)))
                 let idx = addEffectWithSettings(rowIndex: rowIndex, name: name,
-                                                 settings: document.applyFaceStateOutline(settings, forEffect: name,
+                                                 settings: document.applyNewEffectDefaults(settings, forEffect: name,
                                                                                           onRow: Int32(rowIndex)),
                                                  palette: Self.defaultPaletteString,
                                                  startMS: startMS, endMS: endMS)
@@ -9109,7 +9109,7 @@ class SequencerViewModel {
         // a real value for these keys.
         let defaults = document.seedSettings(forEffect: name, onRow: Int32(rowIndex))
         guard let sel = selectedEffect else {
-            return (document.applyFaceStateOutline(defaults, forEffect: name, onRow: Int32(rowIndex)),
+            return (document.applyNewEffectDefaults(defaults, forEffect: name, onRow: Int32(rowIndex)),
                     Self.defaultPaletteString)
         }
         let palette: String = {
@@ -9121,7 +9121,7 @@ class SequencerViewModel {
             ? (document.effectSettingsString(forRow: Int32(sel.rowIndex),
                                               at: Int32(sel.effectIndex)))
             : defaults
-        return (document.applyFaceStateOutline(settings, forEffect: name, onRow: Int32(rowIndex)),
+        return (document.applyNewEffectDefaults(settings, forEffect: name, onRow: Int32(rowIndex)),
                 palette)
     }
 

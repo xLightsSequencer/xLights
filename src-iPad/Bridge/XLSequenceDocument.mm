@@ -13722,10 +13722,15 @@ std::string buildXccDocument(const std::string& serialised) {
                                                         std::string(state.UTF8String ?: "")));
 }
 
-// The iPad side of desktop's EffectsGrid::ApplyFaceStateOutline, on the
-// settings a new effect is about to be created with.
-- (NSString*)applyFaceStateOutline:(NSString*)settings forEffect:(NSString*)effectName onRow:(int)rowIndex {
-    if (!_context || !_context->IsSequenceLoaded() || ![effectName isEqualToString:@"Faces"]) return settings;
+// The iPad side of desktop's EffectsGrid::ApplyFaceStateOutline and
+// ApplyGroupBufferStyle, on the settings a new effect is about to be created with.
+- (NSString*)applyNewEffectDefaults:(NSString*)settings forEffect:(NSString*)effectName onRow:(int)rowIndex {
+    if (!_context || !_context->IsSequenceLoaded()) return settings;
+    if ([effectName isEqualToString:@"State"]) {
+        return [self _applyGroupBufferStyle:settings onRow:rowIndex];
+    }
+    if (![effectName isEqualToString:@"Faces"]) return settings;
+    settings = [self _applyGroupBufferStyle:settings onRow:rowIndex];
     SettingsMap map;
     map.Parse(nullptr, std::string(settings.UTF8String), "Faces");
     const std::string state = FacesEffect::GetFaceStateOutline([self _targetModelForRow:rowIndex],
@@ -13734,6 +13739,20 @@ std::string buildXccDocument(const std::string& serialised) {
     if (state.empty()) return settings;
     map["E_CHECKBOX_Faces_Outline"] = "1";
     map["E_CHOICE_Faces_UseState"] = state;
+    return [NSString stringWithUTF8String:map.AsString().c_str()];
+}
+
+- (NSString*)_applyGroupBufferStyle:(NSString*)settings onRow:(int)rowIndex {
+    // not _targetModelForRow, which gives a group's first member
+    auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
+    if (!row || !row->element) return settings;
+    Model* model = _context->GetModelManager()[row->element->GetModelName()];
+    if (model == nullptr || model->GetDisplayAs() != DisplayAsType::ModelGroup) return settings;
+    SettingsMap map;
+    map.Parse(nullptr, std::string(settings.UTF8String), "");
+    const std::string style = std::as_const(map).Get("B_CHOICE_BufferStyle", "");
+    if (!style.empty() && style != "Default") return settings;
+    map["B_CHOICE_BufferStyle"] = "Per Model Default";
     return [NSString stringWithUTF8String:map.AsString().c_str()];
 }
 

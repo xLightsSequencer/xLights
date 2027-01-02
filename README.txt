@@ -11,6 +11,7 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2027.01  January ??, 2027
+    -enh (cybercop23)            A new Faces or State effect on a group uses Per Model Default
     -change (TheHodge)          ILightThat: replace the duplicate Baldrick 8 Port v1 listing with
                                  BaldrickPod. Existing shows move to Baldrick8 when opened
     -enh (cybercop23)            The backup at startup runs in the background, so a show opens sooner

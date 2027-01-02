@@ -955,6 +955,31 @@ TEST_CASE("Faces state-as-outline is offered to new effects only when the face's
     CHECK(faces["C"].count("StateOutline") == 0);
 }
 
+TEST_CASE("A new Faces or State effect on a group renders per model", "[effects][timingdriven]") {
+    EngineShow s(Line("M", 12, kFaceNR), "<modelGroup name=\"G\" models=\"M\"/>", 500,
+                 { { "G", { { "Faces", 0, 100, "" },
+                            { "State", 100, 200, "B_CHOICE_BufferStyle=Default" },
+                            { "Faces", 200, 300, "B_CHOICE_BufferStyle=Per Preview" },
+                            { "On", 300, 400, "" } } },
+                   { "M", { { "Faces", 0, 100, "" } } } },
+                 {});
+    REQUIRE(s.r.rendered);
+    auto& elements = s.ctx->GetSequenceElements();
+    auto styleAfter = [&](const std::string& row, int index) {
+        Element* element = elements.GetElement(row);
+        REQUIRE(element != nullptr);
+        Effect* effect = element->GetEffectLayer(0)->GetEffect(index);
+        REQUIRE(effect != nullptr);
+        RenderableEffect::ApplyGroupBufferStyle(elements.GetCommandExecutor(), effect, s.ctx->AllModels[row]);
+        return std::as_const(*effect).GetSettings().Get("B_CHOICE_BufferStyle", "");
+    };
+    CHECK(styleAfter("G", 0) == "Per Model Default");
+    CHECK(styleAfter("G", 1) == "Per Model Default");
+    CHECK(styleAfter("G", 2) == "Per Preview"); // a chosen style stays
+    CHECK(styleAfter("G", 3).empty());          // other effects
+    CHECK(styleAfter("M", 0).empty());          // not a group
+}
+
 TEST_CASE("Faces on a submodel maps the parent's face nodes into the submodel", "[effects][timingdriven]") {
     std::string children = kFaceNR + "<subModel name=\"Sub\" layout=\"horizontal\" type=\"ranges\" bufferstyle=\"Default\" line0=\"1-4\"/>";
     EngineShow s(Line("M", 12, children), "", 300,

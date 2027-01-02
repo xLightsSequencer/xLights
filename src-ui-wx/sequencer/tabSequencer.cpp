@@ -1900,6 +1900,7 @@ void xLightsFrame::EffectDroppedOnGrid(wxCommandEvent& event)
         }
 
         mainSequencer->PanelEffectGrid->ApplyFaceStateOutline(effect);
+        mainSequencer->PanelEffectGrid->ApplyGroupBufferStyle(effect);
 
         last_effect_created = effect;
 

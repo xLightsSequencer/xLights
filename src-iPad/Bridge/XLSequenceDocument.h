@@ -1463,10 +1463,11 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
                               toRow:(int)toRow
     NS_SWIFT_NAME(settings(forMovedEffect:named:fromRow:toRow:));
 
-// For a newly placed Faces effect only: adds the face's saved outline state to
-// `settings`. Returns `settings` unchanged otherwise.
-- (NSString*)applyFaceStateOutline:(NSString*)settings forEffect:(NSString*)effectName onRow:(int)rowIndex
-    NS_SWIFT_NAME(applyFaceStateOutline(_:forEffect:onRow:));
+// For a newly placed effect only: adds a Faces effect's saved outline state to
+// `settings`, and renders a Faces or State effect on a group per model. Returns
+// `settings` unchanged otherwise.
+- (NSString*)applyNewEffectDefaults:(NSString*)settings forEffect:(NSString*)effectName onRow:(int)rowIndex
+    NS_SWIFT_NAME(applyNewEffectDefaults(_:forEffect:onRow:));
 - (NSArray<NSString*>*)facesForRow:(int)rowIndex atIndex:(int)effectIndex;
 - (NSArray<NSString*>*)modelNodeNamesForRow:(int)rowIndex atIndex:(int)effectIndex;
 // The models, submodels and strands with effects, except the row's own: what
