@@ -11,6 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2027.01  January ??, 2027
+    -change (TheHodge)          ILightThat: replace the duplicate Baldrick 8 Port v1 listing with
+                                 BaldrickPod. Existing shows move to Baldrick8 when opened
     -enh (cybercop23)            The backup at startup runs in the background, so a show opens sooner
     -enh (cybercop23)            Faces: a node range face can now have a default outline state ("State as outline"),
                                  which new Faces effects turn on automatically
