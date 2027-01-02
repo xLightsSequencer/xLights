@@ -3321,14 +3321,16 @@ typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
 // (the file the core PhonemeDictionary loads with highest precedence)
 // as an array of @{"word": NSString, "phonemes": NSString} where
 // `phonemes` is the space-joined phoneme list. Returns an empty array
-// when no show folder / file exists.
-- (nonnull NSArray<NSDictionary<NSString*, NSString*>*>*)userLyricDictionaryEntries;
+// when no show folder / file exists, and nil when the file is there but
+// its text can't be read; saving would then lose its words.
+- (nullable NSArray<NSDictionary<NSString*, NSString*>*>*)userLyricDictionaryEntries;
 
 // Persist `entries` (same @{"word","phonemes"} shape) to the show
 // folder's `user_dictionary` in the desktop line format
-// (`WORD phoneme1 phoneme2 …`) and refresh the live PhonemeDictionary
+// (`WORD  phoneme1 phoneme2 …`), keeping the file's comments and
+// order, and refresh the live PhonemeDictionary
 // so the next lyric breakdown picks the edits up. Returns NO when
-// there's no show folder or the write fails.
+// there's no show folder, the existing file can't be read or the write fails.
 - (BOOL)saveUserLyricDictionaryEntries:(nonnull NSArray<NSDictionary<NSString*, NSString*>*>*)entries;
 
 // Ensure a preview-frame bundle exists for `path` at the requested

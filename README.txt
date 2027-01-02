@@ -65,6 +65,14 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  what Done makes, and the length of an animation or effect sequence
     -bug (ryanbuzzanca)          Sequence Settings: the frame rate was cut to a whole number. 33 ms
                                  showed 30 fps, now 30.3 fps
+    -bug (ryanbuzzanca)          User Lyric Dictionary: saving removed the comments from the file
+                                 and refused words with a tab before their phonemes
+    -bug (ryanbuzzanca)          Breaking down lyrics did not find the words of a user dictionary
+                                 saved as UTF-16, or words with accents in one saved in a Windows
+                                 code page
+    -bug (ryanbuzzanca)          iPad - User Lyric Dictionary: saving removed the comments from the
+                                 file, ;; lines were listed as words, and a file that is not UTF-8
+                                 crashed
     -bug (ryanbuzzanca)          New sequence wizard: with Master View as the Default View in
                                  Preferences, a new sequence had no models. Now it has all of them
     -enh (ryanbuzzanca)          Twinkle, and Candle with Per Node, render faster and need less

@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
+#include <string_view>
 
 #include "lyrics/PhonemeDictionary.h"
 #include "support/TempDir.h"
@@ -677,4 +678,171 @@ TEST_CASE("Capitals cover the alphabets the dictionary editors do", "[phoneme]")
     d.InsertPhoneme({ "STRAßE", "S" });
     CHECK(Break(d, "straße").size() == 1);
     CHECK(d.ContainsPhoneme("STRASSE"));
+}
+
+static std::string WordsOf(const std::string& text)
+{
+    std::string out;
+    for (const auto& w : ReadUserDictionary(text)) {
+        out += w.word + ":";
+        for (const auto& phoneme : w.phonemes) {
+            out += " " + phoneme;
+        }
+        out += "|";
+    }
+    return out;
+}
+
+TEST_CASE("The user dictionary is read as the lyric breakdown reads it", "[phoneme][userdict]") {
+    const std::string text = "## note\n# note\n;; note\n  # note\n\n \t\nWOWZA  W AW1 Z AH0\nSLEIGH\tS L\tEY1 \r\n  ELF  EH1 L F\nEMPTY\n";
+    CHECK(WordsOf(text) == "WOWZA: W AW1 Z AH0|SLEIGH: S L EY1|ELF: EH1 L F|EMPTY:|");
+    CHECK(WordsOf("") == "");
+    CHECK(WordsOf("\xEF\xBB\xBF## note\nELF EH1") == "ELF: EH1|");
+    CHECK(WordsOf("\xEF\xBB\xBF" "ELF EH1") == "ELF: EH1|");
+
+    TempDir dir;
+    WriteStandardFiles(dir);
+    dir.Write("extended_dictionary", "#HASH-MARK HH AE1\n");
+    dir.Write("user_dictionary", text);
+    PhonemeDictionary d;
+    d.LoadDictionaries({ dir.path.string() });
+    CHECK(d.GetPhoneme("SLEIGH") == std::vector<std::string>{ "SLEIGH", "S", "L", "EY1" });
+    CHECK_FALSE(d.ContainsPhoneme("#"));
+    CHECK_FALSE(d.ContainsPhoneme("##"));
+    // A word of the extended dictionary, not a comment.
+    CHECK(d.ContainsPhoneme("#HASH-MARK"));
+}
+
+TEST_CASE("Saving the user dictionary keeps its comments and order", "[phoneme][userdict]") {
+    const std::string text = "## my words\n\n# family\nZOE  Z OW1 IY0\nANN\tAE1 N\n;; places\nOSLO AA1 Z L OW0\n";
+    auto words = ReadUserDictionary(text);
+    REQUIRE(words.size() == 3);
+
+    SECTION("nothing changed") {
+        CHECK(UpdateUserDictionary(text, words) == text);
+    }
+    SECTION("one word changed") {
+        words[1].phonemes = { "AE2", "N" };
+        CHECK(UpdateUserDictionary(text, words) == "## my words\n\n# family\nZOE  Z OW1 IY0\nANN  AE2 N\n;; places\nOSLO AA1 Z L OW0\n");
+    }
+    SECTION("one removed, one added, listed in another order") {
+        const std::vector<UserDictionaryWord> now = { words[2], { "BOB", { "B", "AA1", "B" } }, words[0] };
+        CHECK(UpdateUserDictionary(text, now) == "## my words\n\n# family\nZOE  Z OW1 IY0\n;; places\nOSLO AA1 Z L OW0\nBOB  B AA1 B\n");
+    }
+    SECTION("all removed") {
+        CHECK(UpdateUserDictionary(text, {}) == "## my words\n\n# family\n;; places\n");
+    }
+    SECTION("a word in the capitals the editors use") {
+        CHECK(UpdateUserDictionary("zoe Z OW1\nann ae1\n", { { "ZOE", { "Z", "OW1" } }, { "ANN", { "AE1" } } }) == "zoe Z OW1\nANN  AE1\n");
+    }
+    SECTION("words in small letters, with the capitals of the lookup") {
+        const std::string small = "zoe Z OW1\nstra\xC3\x9F" "e S\n# Armenian and a ligature\n\xD5\xA1\xD5\xB6 AA1\n\xEF\xAC\x81r F\n";
+        auto upper = ReadUserDictionary(small);
+        for (auto& word : upper) {
+            word.word = UpperLyricWord(word.word);
+        }
+        CHECK(UpdateUserDictionary(small, upper) == small);
+    }
+    SECTION("a word that is there twice") {
+        const std::string twice = "ANN AE1\n# again\nANN AE2 N\n";
+        CHECK(UpdateUserDictionary(twice, ReadUserDictionary(twice)) == twice);
+        CHECK(UpdateUserDictionary(twice, { { "ANN", { "AE2", "N" } } }) == "ANN  AE2 N\n# again\n");
+    }
+    SECTION("a new word that would be a comment") {
+        const std::vector<UserDictionaryWord> typed = { { "#1", { "W", "AH1", "N" } }, { ";;# ELF", { "EH1" } }, { "#", { "N" } } };
+        const std::string saved = UpdateUserDictionary("# a\n", typed);
+        CHECK(saved == "# a\n1  W AH1 N\nELF  EH1\n");
+        CHECK(WordsOf(saved) == "1: W AH1 N|ELF: EH1|");
+        CHECK(UpdateUserDictionary(saved, typed) == saved);
+    }
+    SECTION("no line end at the end") {
+        const std::string open = "\xEF\xBB\xBF# a\nANN AE1 N";
+        CHECK(UpdateUserDictionary(open, ReadUserDictionary(open)) == open);
+        CHECK(UpdateUserDictionary(open, {}) == "\xEF\xBB\xBF# a\n");
+        CHECK(UpdateUserDictionary(open, { { "ANN", { "AE1", "N" } }, { "BOB", { "B" } } }) == open + "\nBOB  B\n");
+        CHECK(UpdateUserDictionary("# a\r\n# b", { { "BOB", { "B" } } }) == "# a\r\n# b\r\nBOB  B\r\n");
+    }
+    SECTION("line ends") {
+        CHECK(UpdateUserDictionary("# a\r\nANN AE1\r\n", { { "ANN", { "N" } }, { "BOB", { "B" } } }) == "# a\r\nANN  N\r\nBOB  B\r\n");
+        CHECK(UpdateUserDictionary("# a", { { "BOB", { "B" } } }) == "# a\nBOB  B\n");
+        CHECK(UpdateUserDictionary("", { { "BOB", { "B" } }, { "ANN", {} } }) == "BOB  B\nANN\n");
+    }
+}
+
+static std::string UTF16(std::u16string_view text, bool bigEndian = false)
+{
+    std::string out = bigEndian ? "\xFE\xFF" : "\xFF\xFE";
+    for (const char16_t c : text) {
+        const char high = static_cast<char>(c >> 8), low = static_cast<char>(c & 0xFF);
+        out += bigEndian ? high : low;
+        out += bigEndian ? low : high;
+    }
+    return out;
+}
+
+TEST_CASE("A user dictionary that can't be converted whole counts as unreadable", "[phoneme][userdict]") {
+    SECTION("a UTF-16 file with half a surrogate pair") {
+        for (const bool bigEndian : { false, true }) {
+            for (const char16_t half : { u'\xD800', u'\xDBFF', u'\xDC00', u'\xDFFF' }) {
+                const std::u16string h(1, half);
+                CHECK_FALSE(DecodeUserDictionary(UTF16(u"WOWZA  W AW1\r\n# star " + h + u" here\r\nREX  R\r\n", bigEndian)));
+                CHECK_FALSE(DecodeUserDictionary(UTF16(h + h, bigEndian)));
+                CHECK_FALSE(DecodeUserDictionary(UTF16(u"# a" + h, bigEndian)));
+            }
+        }
+    }
+    SECTION("a UTF-16 file cut off inside a character") {
+        const std::string whole = UTF16(u"# a\nANN  AE1\n");
+        CHECK_FALSE(DecodeUserDictionary(whole.substr(0, whole.size() - 1)));
+    }
+    SECTION("binary data, UTF-16 without a mark and UTF-32") {
+        using namespace std::string_literals;
+        CHECK_FALSE(DecodeUserDictionary("ANN  AE1\n\0\x01\x02 binary\xFF\xFE\0"s));
+        CHECK_FALSE(DecodeUserDictionary(UTF16(u"ANN  AE1\n").substr(2)));
+        CHECK_FALSE(DecodeUserDictionary("\xFF\xFE\0\0A\0\0\0"s));
+        CHECK_FALSE(DecodeUserDictionary("\0\0\xFE\xFF\0\0\0A"s));
+    }
+}
+
+TEST_CASE("A user dictionary is read in the encodings editors save", "[phoneme][userdict]") {
+    const std::string text = "# \xF0\x9F\x8E\x84 \xE2\x82\xAC\r\nNO\xC3\x8BL  N OW0\r\n";
+    CHECK(DecodeUserDictionary(UTF16(u"# \U0001F384 \u20AC\r\nNO\u00CBL  N OW0\r\n")) == text);
+    CHECK(DecodeUserDictionary(UTF16(u"# \U0001F384 \u20AC\r\nNO\u00CBL  N OW0\r\n", true)) == text);
+    CHECK(DecodeUserDictionary(text) == text);
+    CHECK(DecodeUserDictionary("\xEF\xBB\xBF" + text) == "\xEF\xBB\xBF" + text);
+    CHECK(DecodeUserDictionary("# Ann\x92s\nNO\xCBL  N OW0\n") == "# Ann\xE2\x80\x99s\nNO\xC3\x8BL  N OW0\n");
+    // One bad byte doesn't change the good UTF-8 around it.
+    CHECK(DecodeUserDictionary("NO\xC3\x8BL N\n# \xE9\n") == "NO\xC3\x8BL N\n# \xC3\xA9\n");
+    CHECK(DecodeUserDictionary("") == "");
+    CHECK(DecodeUserDictionary("\xFF\xFE") == "");
+}
+
+TEST_CASE("A user dictionary with the line ends of old Mac files keeps its lines", "[phoneme][userdict]") {
+    const auto text = DecodeUserDictionary("# a\rANN  AE1 N\r\rBOB  B\r");
+    REQUIRE(text == "# a\nANN  AE1 N\n\nBOB  B\n");
+    CHECK(WordsOf(*text) == "ANN: AE1 N|BOB: B|");
+    CHECK(DecodeUserDictionary(UTF16(u"ANN  AE1\rBOB  B")) == "ANN  AE1\nBOB  B");
+    CHECK(DecodeUserDictionary("ANN  AE1\r\nBOB  B\r\r\n\r\n") == "ANN  AE1\r\nBOB  B\r\r\n\r\n");
+}
+
+TEST_CASE("The lyric breakdown reads the user dictionary in the encodings its editors do", "[phoneme][userdict]") {
+    // U+011A has the byte 0x1A, where a Windows text stream ends.
+    const std::string files[] = { UTF16(u"# a\r\nNO\u00CBL  N OW0\r\n\u011A  E\r\nELF  EH1\r\n"), UTF16(u"NO\u00CBL  N OW0\nELF  EH1", true),
+                                  "NO\xCBL  N OW0\nELF  EH1\n", "# a\rNO\xC3\x8BL  N OW0\rELF  EH1\r" };
+    for (const auto& file : files) {
+        TempDir dir;
+        WriteStandardFiles(dir);
+        dir.Write("user_dictionary", file);
+        PhonemeDictionary d;
+        d.LoadDictionaries({ dir.path.string() });
+        CHECK(d.GetPhoneme("no\xC3\xABl") == std::vector<std::string>{ "NO\xC3\x8BL", "N", "OW0" });
+        CHECK(d.ContainsPhoneme("ELF"));
+    }
+    // The words in front of binary data are still used.
+    TempDir dir;
+    WriteStandardFiles(dir);
+    dir.Write("user_dictionary", std::string("ELF  EH1\n\0\x01", 11));
+    PhonemeDictionary d;
+    d.LoadDictionaries({ dir.path.string() });
+    CHECK(d.ContainsPhoneme("ELF"));
 }

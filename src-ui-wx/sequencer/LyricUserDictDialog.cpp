@@ -20,8 +20,7 @@
 #include <wx/string.h>
 
 #include "lyrics/PhonemeDictionary.h"
-#include <wx/txtstrm.h>
-#include <wx/wfstream.h>
+#include <wx/file.h>
 #include <wx/filename.h>
 #include <wx/stdpaths.h>
 #include <wx/msgdlg.h>
@@ -29,6 +28,7 @@
 #include "UtilFunctions.h"
 #include "shared/utils/wxUtilities.h"
 #include "utils/ExternalHooks.h"
+#include "utils/ShowFileGuard.h"
 
 namespace {
 wxArrayString ToWxArrayString(const std::vector<std::string>& v)
@@ -37,16 +37,6 @@ wxArrayString ToWxArrayString(const std::vector<std::string>& v)
     out.Alloc(v.size());
     for (const auto& s : v) {
         out.Add(wxString::FromUTF8(s));
-    }
-    return out;
-}
-
-std::vector<std::string> ToStdVector(const wxArrayString& a)
-{
-    std::vector<std::string> out;
-    out.reserve(a.size());
-    for (const auto& s : a) {
-        out.push_back(s.ToStdString());
     }
     return out;
 }
@@ -74,7 +64,7 @@ void LyricUserDictDialog::ValidateWindow()
     {
         ButtonDeleteRow->Enable();
     }
-    if (TextCtrlNewLyric->GetValue() == "")
+    if (UserDictionarySpelling(TextCtrlNewLyric->GetValue().utf8_string()).empty())
     {
         ButtonAddLyric->Disable();
     }
@@ -156,7 +146,7 @@ LyricUserDictDialog::LyricUserDictDialog(PhonemeDictionary* dictionary, const wx
     ButtonLyricOK->Bind(wxEVT_BUTTON, &LyricUserDictDialog::OnButtonLyricOKClick, this);
 
     TextCtrlOldLyric->AutoComplete(ToWxArrayString(m_dictionary->GetPhonemeList()));
-    ReadUserDictionary();
+    LoadUserDictionary();
     ShowNewPhonemes(wxEmptyString);
     ValidateWindow();
     TextCtrlNewLyric->SetFocus();
@@ -169,22 +159,23 @@ LyricUserDictDialog::~LyricUserDictDialog()
 
 void LyricUserDictDialog::OnButtonAddLyricClick(wxCommandEvent& event)
 {
-    if (TextCtrlNewLyric->GetValue().IsEmpty()) { 
-        return; 
-    }
-
-    //check if word is "marked" to be removed from main dictionary
-    const bool found = (std::find(m_removeList.begin(), m_removeList.end(), TextCtrlNewLyric->GetValue().Upper()) != m_removeList.end());
-
-    //only error if word is in main dictionary and not marked to be deleted on close
-    // or its already populated in the dialog
-    if (DoesGridContain(TextCtrlNewLyric->GetValue().Upper())) {
-        DisplayError(wxString::Format(_("\"%s\" is already in your words."), TextCtrlNewLyric->GetValue()), this);
+    const wxString word = wxString::FromUTF8(UserDictionarySpelling(UpperLyricWord(TextCtrlNewLyric->GetValue().utf8_string())));
+    if (word.IsEmpty()) {
         return;
     }
 
-    if (m_dictionary->ContainsPhoneme(TextCtrlNewLyric->GetValue().Upper().ToStdString()) && !found) {
-        if (wxMessageBox(wxString::Format(_("xLights already knows the word \"%s\". Use your own phonemes instead?"), TextCtrlNewLyric->GetValue()), _("Add Word"), wxYES_NO | wxICON_QUESTION, this) == wxNO) {
+    //check if word is "marked" to be removed from main dictionary
+    const bool found = (std::find(m_removeList.begin(), m_removeList.end(), word) != m_removeList.end());
+
+    //only error if word is in main dictionary and not marked to be deleted on close
+    // or its already populated in the dialog
+    if (DoesGridContain(word)) {
+        DisplayError(wxString::Format(_("\"%s\" is already in your words."), word), this);
+        return;
+    }
+
+    if (m_dictionary->ContainsPhoneme(word.ToStdString()) && !found) {
+        if (wxMessageBox(wxString::Format(_("xLights already knows the word \"%s\". Use your own phonemes instead?"), word), _("Add Word"), wxYES_NO | wxICON_QUESTION, this) == wxNO) {
             return;
         }
     }
@@ -195,7 +186,7 @@ void LyricUserDictDialog::OnButtonAddLyricClick(wxCommandEvent& event)
         phonemeList.push_back(m_dictionary->GetPhoneme(str.ToStdString()));
     }
 
-    InsertRow(TextCtrlNewLyric->GetValue().Upper(), phonemeList);
+    InsertRow(word, phonemeList);
     GridUserLyricDict->SelectRow(GridUserLyricDict->GetNumberRows() - 1);
     GridUserLyricDict->GoToCell(GridUserLyricDict->GetNumberRows() - 1, 1);
     TextCtrlNewLyric->Clear();
@@ -239,16 +230,13 @@ void LyricUserDictDialog::OnButtonLyricOKClick(wxCommandEvent& event)
             return;
         }
     }
-    //Remove Old Phoneme
-    for (const auto& str : m_removeList) {
-        m_dictionary->RemovePhoneme(str.ToStdString());
+    // Stays open when it could not be saved, so the words aren't lost.
+    if (WriteUserDictionary()) {
+        EndDialog(wxID_OK);
     }
-    //save and insert
-    WriteUserDictionary();
-    EndDialog(wxID_OK);
 }
 
-void LyricUserDictDialog::ReadUserDictionary() const
+void LyricUserDictDialog::LoadUserDictionary()
 {
     
     const wxString filename = "user_dictionary";
@@ -267,45 +255,71 @@ void LyricUserDictDialog::ReadUserDictionary() const
         return;
     }
 
-    wxFileInputStream input(phonemeFile.GetFullPath());
-    wxTextInputStream text(input);
+    wxFile f(phonemeFile.GetFullPath());
+    std::string bytes;
+    bool read = f.IsOpened() && f.Length() >= 0;
+    if (read) {
+        bytes.resize(f.Length());
+        read = static_cast<size_t>(f.Read(bytes.data(), bytes.size())) == bytes.size();
+    }
+    const auto text = read ? DecodeUserDictionary(bytes) : std::nullopt;
+    if (!text) {
+        spdlog::error("Could Not Read user_dictionary file");
+        m_unreadable = true;
+        return;
+    }
+    m_fileText = *text;
 
-    while (input.IsOk() && !input.Eof()) {
-        wxString line = text.ReadLine();
-        line = line.Trim();
-        if (line.Left(1) == "#" || line.Length() == 0) {
-            continue; // skip comments
-        }
-
-        wxArrayString strList = wxSplit(line, ' ');
-        InsertRow(strList[0], { ToStdVector(strList) });
+    for (const auto& word : ReadUserDictionary(m_fileText)) {
+        std::vector<std::string> entry = { word.word };
+        entry.insert(entry.end(), word.phonemes.begin(), word.phonemes.end());
+        InsertRow(wxString::FromUTF8(word.word), { entry });
     }
 }
 
-void LyricUserDictDialog::WriteUserDictionary() const
+bool LyricUserDictDialog::WriteUserDictionary()
 {
     
     const wxString filename = "user_dictionary";
     wxFileName phonemeFile = wxFileName::DirName(m_showDirectory);
     phonemeFile.SetFullName(filename);
 
-    wxFile f(phonemeFile.GetFullPath(), wxFile::write);
+    // Its words are not in the list, so they would be lost.
+    if (m_unreadable && FileExists(phonemeFile.GetFullPath())) {
+        DisplayError(wxString::Format(_("%s could not be read, so it was not changed."), phonemeFile.GetFullPath()), this);
+        return false;
+    }
 
-    if (f.IsOpened()) {
-        for (auto i = 0; i < GridUserLyricDict->GetNumberRows(); i++) {
-            wxArrayString str_list = wxSplit(GridUserLyricDict->GetCellValue(i, 1).Upper(), ' ');
-            str_list.Insert("", 0);
-            str_list.Insert(GridUserLyricDict->GetCellValue(i, 0).Upper(), 0);
-            f.Write(wxJoin(str_list, ' '));
-            f.Write('\n');
-            m_dictionary->InsertPhoneme(ToStdVector(str_list));
+    std::vector<UserDictionaryWord> words;
+    for (auto i = 0; i < GridUserLyricDict->GetNumberRows(); i++) {
+        UserDictionaryWord word;
+        word.word = UpperLyricWord(GridUserLyricDict->GetCellValue(i, 0).utf8_string());
+        for (const auto& phoneme : wxSplit(GridUserLyricDict->GetCellValue(i, 1).Upper(), ' ')) {
+            word.phonemes.push_back(phoneme.utf8_string());
         }
-        f.Close();
+        words.push_back(std::move(word));
     }
-    else {
-        spdlog::error("Could Not Save user_dictionary file");
-        DisplayError(wxString::Format(_("The dictionary could not be saved to %s."), phonemeFile.GetFullPath()));
+    const std::string text = UpdateUserDictionary(m_fileText, words);
+
+    // A failed save can still have emptied the file where no temporary copy can be made,
+    // so it is written again even with the old text.
+    if (m_saveFailed || text != m_fileText) {
+        if (!ShowFileGuard::WriteFileAtomically(phonemeFile.GetFullPath().utf8_string(), text)) {
+            spdlog::error("Could Not Save user_dictionary file");
+            m_saveFailed = true;
+            DisplayError(wxString::Format(_("The dictionary could not be saved to %s."), phonemeFile.GetFullPath()), this);
+            return false;
+        }
     }
+    for (const auto& str : m_removeList) {
+        m_dictionary->RemovePhoneme(str.ToStdString());
+    }
+    for (const auto& word : words) {
+        std::vector<std::string> entry = { word.word };
+        entry.insert(entry.end(), word.phonemes.begin(), word.phonemes.end());
+        m_dictionary->InsertPhoneme(entry);
+    }
+    return true;
 }
 
 void LyricUserDictDialog::InsertRow(const wxString & text, std::vector<std::vector<std::string>> phonemeList) const

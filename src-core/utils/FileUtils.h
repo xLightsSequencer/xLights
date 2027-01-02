@@ -71,6 +71,7 @@ namespace FileUtils
 	enum class LegacyEncoding { CP1252, CP437 };
 	bool IsValidUTF8(const std::string& s);
 	std::string ToValidUTF8(const std::string& s, LegacyEncoding enc = LegacyEncoding::CP1252);
+	void AppendUTF8(std::string& out, char32_t cp);
 
 	void ClearNonExistentFiles();
 

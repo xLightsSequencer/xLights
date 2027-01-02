@@ -13,6 +13,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,23 @@ std::string LyricSeparatorsToSpaces(const std::string& text);
 std::string CleanLyricWord(const std::string& text);
 // Capitals including accented Latin, Greek and Cyrillic; Upper() only handles ASCII.
 std::string UpperLyricWord(const std::string& word);
+
+struct UserDictionaryWord {
+    std::string word;
+    std::vector<std::string> phonemes;
+};
+// The bytes of a user_dictionary file as UTF-8 text. They can be UTF-8, UTF-16 with a byte
+// order mark or an old Windows code page. Nothing when a part can't be converted; saving
+// would then lose it.
+std::optional<std::string> DecodeUserDictionary(const std::string& bytes);
+// The words in the text of a user_dictionary file.
+std::vector<UserDictionaryWord> ReadUserDictionary(const std::string& text);
+// A typed word without the # or ;; in front that would make its line a comment.
+std::string UserDictionarySpelling(const std::string& typed);
+// The text with these words instead of the ones it has. Comments, blank lines and
+// the lines of words that stay as they are are kept; new words go at the end.
+// The same text when no word changed.
+std::string UpdateUserDictionary(const std::string& text, const std::vector<UserDictionaryWord>& words);
 
 class PhonemeDictionary
 {

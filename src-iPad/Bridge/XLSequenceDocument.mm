@@ -16727,32 +16727,37 @@ void appendLayerMatches(EffectLayer* layer,
     return out;
 }
 
-- (NSArray<NSDictionary<NSString*, NSString*>*>*)userLyricDictionaryEntries {
+// False when the file is there but its text can't be read; no file is an empty text.
+static bool ReadUserDictionaryFile(const std::string& path, std::string& text) {
+    text.clear();
+    if (!FileExists(path)) return true;
+    NSData* data = [NSData dataWithContentsOfFile:[NSString stringWithUTF8String:path.c_str()]];
+    if (data == nil) return false;
+    std::string bytes;
+    if (data.length > 0) bytes.assign(static_cast<const char*>(data.bytes), data.length);
+    const auto decoded = DecodeUserDictionary(bytes);
+    if (!decoded) return false;
+    text = *decoded;
+    return true;
+}
+
+- (nullable NSArray<NSDictionary<NSString*, NSString*>*>*)userLyricDictionaryEntries {
     NSMutableArray<NSDictionary<NSString*, NSString*>*>* out = [NSMutableArray array];
     if (!_context) return out;
     const std::string& showDir = _context->GetShowDirectory();
     if (showDir.empty()) return out;
     std::string path = showDir + "/user_dictionary";
     ObtainAccessToURL(path, /*enforceWritable=*/false);
-    std::ifstream in(path);
-    if (!in.is_open()) return out;
-    std::string line;
-    while (std::getline(in, line)) {
-        // Strip trailing CR (files authored on the desktop may be CRLF).
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.empty() || line[0] == '#') continue;
-        std::istringstream iss(line);
-        std::string word;
-        if (!(iss >> word)) continue;
-        std::string rest, tok;
-        bool first = true;
-        while (iss >> tok) {
-            if (!first) rest += " ";
-            rest += tok;
-            first = false;
+    std::string text;
+    if (!ReadUserDictionaryFile(path, text)) return nil;
+    for (const UserDictionaryWord& entry : ReadUserDictionary(text)) {
+        std::string rest;
+        for (const std::string& phoneme : entry.phonemes) {
+            if (!rest.empty()) rest += " ";
+            rest += phoneme;
         }
         [out addObject:@{
-            @"word": [NSString stringWithUTF8String:word.c_str()],
+            @"word": [NSString stringWithUTF8String:entry.word.c_str()],
             @"phonemes": [NSString stringWithUTF8String:rest.c_str()]
         }];
     }
@@ -16766,22 +16771,30 @@ void appendLayerMatches(EffectLayer* layer,
     std::string path = showDir + "/user_dictionary";
     ObtainAccessToURL(showDir, /*enforceWritable=*/true);
     ObtainAccessToURL(path, /*enforceWritable=*/true);
-    std::ofstream f(path, std::ios::trunc);
-    if (!f.is_open()) return NO;
+    // The comments and the order of the file are kept.
+    std::string old;
+    if (!ReadUserDictionaryFile(path, old)) return NO;
+    std::vector<UserDictionaryWord> words;
     for (NSDictionary<NSString*, NSString*>* e in entries) {
         NSString* w = e[@"word"];
         NSString* p = e[@"phonemes"];
         if (w.length == 0) continue;
         // Desktop LyricUserDictDialog uppercases both the word and the
-        // phoneme list before writing; the core lookup uppercases the
-        // query word, so the entries must be stored uppercase to match.
-        std::string word = std::string([[w uppercaseString] UTF8String]);
-        std::string phon = p ? std::string([[p uppercaseString] UTF8String]) : "";
-        f << word;
-        if (!phon.empty()) f << " " << phon;
-        f << "\n";
+        // phoneme list before writing. The word needs the capitals of the
+        // core lookup, or its line is not found again in the file.
+        UserDictionaryWord word;
+        word.word = UpperLyricWord([w UTF8String]);
+        std::istringstream phonemes(p ? std::string([[p uppercaseString] UTF8String]) : std::string());
+        std::string phoneme;
+        while (phonemes >> phoneme) word.phonemes.push_back(phoneme);
+        words.push_back(std::move(word));
     }
-    f.close();
+    // Atomic: a failed write leaves the old file, which the next try reads again.
+    const std::string text = UpdateUserDictionary(old, words);
+    if (text != old) {
+        NSData* data = [NSData dataWithBytes:text.data() length:text.size()];
+        if (![data writeToFile:[NSString stringWithUTF8String:path.c_str()] options:NSDataWritingAtomic error:nil]) return NO;
+    }
     // Force the live dictionary to re-read on next use so the edits
     // affect lyric breakdown immediately.
     _context->ReloadPhonemeDictionary();

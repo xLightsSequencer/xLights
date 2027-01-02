@@ -19,11 +19,18 @@ struct UserLyricDictionarySheet: View {
     @State private var entries: [Entry] = []
     @State private var editing: Entry?
     @State private var dirty = false
+    @State private var saveFailed = false
+    @State private var unreadable = false
 
     var body: some View {
         NavigationStack {
             Group {
-                if entries.isEmpty {
+                if unreadable {
+                    ContentUnavailableView(
+                        "The Dictionary Could Not Be Read",
+                        systemImage: "exclamationmark.triangle",
+                        description: Text("The user_dictionary file in the show folder is there but its text can't be read, so it can't be changed here."))
+                } else if entries.isEmpty {
                     ContentUnavailableView {
                         Label("No Dictionary Entries", systemImage: "character.book.closed")
                     } description: {
@@ -67,10 +74,11 @@ struct UserLyricDictionarySheet: View {
                     } label: {
                         Image(systemName: "plus")
                     }
+                    .disabled(unreadable)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
-                        .disabled(!dirty)
+                        .disabled(!dirty || unreadable)
                 }
             }
             .sheet(item: $editing) { e in
@@ -80,10 +88,17 @@ struct UserLyricDictionarySheet: View {
             }
         }
         .onAppear(perform: load)
+        .alert("The dictionary could not be saved.", isPresented: $saveFailed) {
+            Button("OK", role: .cancel) {}
+        }
     }
 
     private func load() {
-        entries = viewModel.document.userLyricDictionaryEntries().map {
+        guard let words = viewModel.document.userLyricDictionaryEntries() else {
+            unreadable = true
+            return
+        }
+        entries = words.map {
             Entry(word: $0["word"] ?? "", phonemes: $0["phonemes"] ?? "")
         }
     }
@@ -102,7 +117,10 @@ struct UserLyricDictionarySheet: View {
         let payload: [[String: String]] = entries
             .filter { !$0.word.trimmingCharacters(in: .whitespaces).isEmpty }
             .map { ["word": $0.word, "phonemes": $0.phonemes] }
-        _ = viewModel.document.saveUserLyricDictionaryEntries(payload)
+        guard viewModel.document.saveUserLyricDictionaryEntries(payload) else {
+            saveFailed = true
+            return
+        }
         dismiss()
     }
 }
