@@ -125,7 +125,7 @@ void RegisterAppCommands(std::vector<SeqAutomationCommand>& out) {
     out.push_back({ "getShowFolder", "Get the current show folder.", none, &CmdGetShowFolder, false, false, false });
     out.push_back({ "getOpenSequence", "Get the open sequence: name (seq), full path (fullseq), audio (media), length in ms (len) and frame time in ms (framems).",
                     none, &CmdGetOpenSequence, false, false, false });
-    out.push_back({ "getControllers", "Get the configured controllers (name, type, addresses, protocol and more). uploadStatus, when reported, is upToDate, needsUpload (the configuration changed since the last upload from this computer) or unknown (no upload recorded).", none, &CmdGetControllers, false, false, false });
+    out.push_back({ "getControllers", "Get the configured controllers (name, type, addresses, protocol and more). uploadStatus, when reported, is upToDate, changedOnController (an FPP, WLED or Falcon no longer has the settings it was uploaded with), needsUpload (the configuration changed since the last upload from this computer) or unknown (no upload recorded).", none, &CmdGetControllers, false, false, false });
 
     // These act for the user, so web pages and other computers need an
     // approved session, as for an edit; scripts and programs on this

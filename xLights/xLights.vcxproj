@@ -575,6 +575,7 @@ xcopy /Y /I "$(SolutionDir)..\resources\html\*.*" "$(TargetDir)html\"
     <ClCompile Include="..\src-core\controllers\BaseController.cpp" />
     <ClCompile Include="..\src-core\controllers\ControllerCaps.cpp" />
     <ClCompile Include="..\src-core\controllers\ControllerConfigHash.cpp" />
+    <ClCompile Include="..\src-core\controllers\ControllerReadback.cpp" />
     <ClCompile Include="..\src-core\controllers\ControllerUploadData.cpp" />
     <ClCompile Include="..\src-core\controllers\ESPixelStick.cpp" />
     <ClCompile Include="..\src-core\controllers\Experience.cpp" />
@@ -1430,6 +1431,7 @@ xcopy /Y /I "$(SolutionDir)..\resources\html\*.*" "$(TargetDir)html\"
     <ClInclude Include="..\src-core\controllers\BaseController.h" />
     <ClInclude Include="..\src-core\controllers\ControllerCaps.h" />
     <ClInclude Include="..\src-core\controllers\ControllerConfigHash.h" />
+    <ClInclude Include="..\src-core\controllers\ControllerReadback.h" />
     <ClInclude Include="..\src-core\controllers\ControllerUploadData.h" />
     <ClInclude Include="..\src-core\controllers\ExportSettings.h" />
     <ClInclude Include="..\src-core\controllers\ESPixelStick.h" />

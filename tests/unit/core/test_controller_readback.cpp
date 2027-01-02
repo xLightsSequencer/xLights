@@ -1,0 +1,346 @@
+// Needs a loopback server, POSIX only.
+#ifndef _WIN32
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <chrono>
+#include <map>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <spdlog/sinks/null_sink.h>
+#include <spdlog/spdlog.h>
+
+#include "controllers/ControllerReadback.h"
+#include "support/FakeHttpServer.h"
+#include "support/VendorShow.h"
+
+using Kind = ControllerReadbackTarget::Kind;
+
+namespace {
+
+// Serves files; posts to /api/configfile/ are kept, as an FPP does.
+struct FakeController {
+    std::mutex m;
+    std::map<std::string, std::string> files;
+    std::map<std::string, int> codes;
+    int requests = 0;
+    std::unique_ptr<FakeHttpServer> srv;
+
+    FakeController() {
+        if (!spdlog::get("curl")) {
+            spdlog::register_logger(std::make_shared<spdlog::logger>("curl", std::make_shared<spdlog::sinks::null_sink_mt>()));
+        }
+        srv = std::make_unique<FakeHttpServer>([this](const FakeRequest& r) {
+            std::lock_guard<std::mutex> l(m);
+            ++requests;
+            FakeResponse resp;
+            if (codes.count(r.path)) {
+                resp.status = codes[r.path];
+            } else if (r.method == "POST" && r.path.rfind("/api/configfile/", 0) == 0) {
+                files[r.path] = r.body;
+            } else {
+                // a Falcon V4 query is looked up by its body
+                const std::string key = r.method == "POST" ? r.body : r.path;
+                if (files.count(key)) {
+                    resp.body = files[key];
+                } else {
+                    resp.status = 404;
+                }
+            }
+            return resp;
+        });
+    }
+    void Set(const std::string& path, const std::string& body) {
+        std::lock_guard<std::mutex> l(m);
+        files[path] = body;
+    }
+    std::string Get(const std::string& path) {
+        std::lock_guard<std::mutex> l(m);
+        return files[path];
+    }
+    void Code(const std::string& path, int code) {
+        std::lock_guard<std::mutex> l(m);
+        if (code == 0) {
+            codes.erase(path);
+        } else {
+            codes[path] = code;
+        }
+    }
+    ControllerReadbackTarget Target(Kind kind) const {
+        ControllerReadbackTarget t;
+        t.kind = kind;
+        t.host = srv->Address();
+        t.stringOutputs = "co-pixelStrings";
+        return t;
+    }
+};
+
+const std::string STRINGS = "/api/channel/output/co-pixelStrings";
+const std::string RECORD = "/api/configfile/xlights-upload.json";
+
+std::string FPPStrings(int pixels, int brightness) {
+    return R"({"channelOutputs":[{"type":"DPIPixels","outputs":[{"virtualStrings":[{"pixelCount":)" + std::to_string(pixels) +
+           R"(,"brightness":)" + std::to_string(brightness) + R"(,"gamma":"1.0"}]}]}]})";
+}
+
+std::string Query(const std::string& what, int batch) {
+    return R"({"T":"Q","M":")" + what + R"(","B":)" + std::to_string(batch) + R"(,"E":0,"I":0,"P":{}})";
+}
+
+std::string Answer(const std::string& params, bool last = true) {
+    return R"({"R":200,"T":"Q","F":)" + std::string(last ? "1" : "0") + R"(,"B":0,"RB":0,"P":)" + params + R"(,"W":"","L":""})";
+}
+
+struct Results {
+    std::mutex m;
+    std::vector<ControllerReadbackWorker::Result> all;
+    void Add(const ControllerReadbackWorker::Result& r) {
+        std::lock_guard<std::mutex> l(m);
+        all.push_back(r);
+    }
+    bool Wait(size_t count) {
+        for (int i = 0; i < 500; i++) {
+            {
+                std::lock_guard<std::mutex> l(m);
+                if (all.size() >= count) return true;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return false;
+    }
+};
+
+const ControllerReadbackWorker::Timing FAST{ std::chrono::milliseconds(20), std::chrono::milliseconds(20), 5 };
+
+} // namespace
+
+TEST_CASE("Reading back an FPP sees its outputs, inputs and upload record", "[controllers][readback][http]") {
+    FakeController fpp;
+    auto target = fpp.Target(Kind::FPP);
+    fpp.Set(STRINGS, FPPStrings(50, 30));
+    const auto before = ReadController(target);
+    REQUIRE(before.ok);
+    CHECK(ReadController(target).reported == before.reported);
+    CHECK(before.record.output.empty());
+
+    SECTION("brightness set on the controller only counts under full control") {
+        fpp.Set(STRINGS, FPPStrings(50, 80));
+        CHECK(ReadController(target).reported == before.reported);
+        target.ownsBrightness = true;
+        const auto owned = ReadController(target);
+        fpp.Set(STRINGS, FPPStrings(50, 30));
+        CHECK_FALSE(ReadController(target).reported == owned.reported);
+    }
+    SECTION("outputs") {
+        fpp.Set(STRINGS, FPPStrings(51, 30));
+        const auto after = ReadController(target);
+        CHECK(after.reported.output != before.reported.output);
+        CHECK(after.reported.input == before.reported.input);
+    }
+    SECTION("inputs") {
+        fpp.Set("/api/configfile/ci-universes.json", R"({"channelInputs":[{"enabled":1}]})");
+        const auto after = ReadController(target);
+        CHECK(after.reported.output == before.reported.output);
+        CHECK(after.reported.input != before.reported.input);
+    }
+    SECTION("the record") {
+        ControllerUploadRecord record;
+        record.input = "1:in";
+        record.output = "1:out";
+        record.reported = before.reported;
+        REQUIRE(StoreUploadRecord(target, record));
+        const auto after = ReadController(target);
+        CHECK(after.reported == before.reported);
+        CHECK(after.record.input == "1:in");
+        CHECK(after.record.output == "1:out");
+        CHECK(after.record.reported == before.reported);
+    }
+    SECTION("an error is not taken for a missing file") {
+        for (int code : { 401, 503 }) {
+            fpp.Code("/api/configfile/co-pwm.json", code);
+            CHECK_FALSE(ReadController(target).ok);
+        }
+    }
+    SECTION("a damaged record") {
+        fpp.Set(RECORD, "[1,2");
+        const auto after = ReadController(target);
+        CHECK(after.ok);
+        CHECK(after.record.output.empty());
+    }
+}
+
+TEST_CASE("Reading back a WLED looks only at what an upload sets", "[controllers][readback][http]") {
+    FakeController wled;
+    auto target = wled.Target(Kind::WLED);
+    auto cfg = [](int len, int uni, int bri, const std::string& name) {
+        return R"({"id":{"name":")" + name + R"("},"hw":{"led":{"total":50,"ins":[{"start":0,"len":)" + std::to_string(len) +
+               R"(,"pin":[16],"type":22,"order":0,"rev":false,"skip":0,"ref":false}]}},"light":{"scale-bri":)" + std::to_string(bri) +
+               R"(},"if":{"live":{"en":true,"port":5568,"mc":false,"dmx":{"uni":)" + std::to_string(uni) + R"(,"addr":1}}}})";
+    };
+    wled.Set("/json/cfg", cfg(50, 1, 100, "a"));
+    const auto before = ReadController(target);
+    REQUIRE(before.ok);
+
+    wled.Set("/json/cfg", cfg(50, 2, 60, "b"));
+    CHECK(ReadController(target).reported == before.reported);
+    target.ownsLiveInput = true;
+    target.ownsBrightness = true;
+    const auto owned = ReadController(target);
+    wled.Set("/json/cfg", cfg(50, 3, 60, "b"));
+    CHECK_FALSE(ReadController(target).reported == owned.reported);
+    wled.Set("/json/cfg", cfg(50, 2, 61, "b"));
+    CHECK_FALSE(ReadController(target).reported == owned.reported);
+    wled.Set("/json/cfg", cfg(60, 2, 60, "b"));
+    CHECK_FALSE(ReadController(target).reported == owned.reported);
+
+    wled.Set("/json/cfg", R"({"error":1})");
+    CHECK_FALSE(ReadController(target).ok);
+    wled.Set("/json/cfg", "rebooting");
+    CHECK_FALSE(ReadController(target).ok);
+}
+
+TEST_CASE("Reading back a Falcon V4 gathers every batch", "[controllers][readback][http]") {
+    FakeController falcon;
+    const auto target = falcon.Target(Kind::Falcon);
+    auto str = [](int port, int pixels, int brightness) {
+        return R"({"p":)" + std::to_string(port) + R"(,"s":0,"r":0,"v":0,"u":1,"sc":0,"n":)" + std::to_string(pixels) +
+               R"(,"z":0,"ns":0,"ne":0,"g":10,"o":0,"b":)" + std::to_string(brightness) + R"(,"gp":1,"nm":"x","bl":0,"l":0})";
+    };
+    falcon.Set("/status.xml", "<response><fv>1</fv><p>128</p></response>");
+    falcon.Set(Query("ST", 0), Answer(R"({"T1":341,"B":0})", false));
+    falcon.Set(Query("ST", 1), Answer(R"({"O":0,"ps":0,"A":1,"TM":"04:12:48"})"));
+    falcon.Set(Query("IN", 0), Answer(R"({"A":[{"u":1,"c":510,"uc":4,"p":"e"}]})"));
+    falcon.Set(Query("SP", 0), Answer(R"({"A":[)" + str(0, 50, 40) + "]}", false));
+    falcon.Set(Query("SP", 1), Answer(R"({"A":[)" + str(1, 50, 40) + "]}"));
+    const auto before = ReadController(target);
+    REQUIRE(before.ok);
+
+    // the clock, temperature and a brightness xLights doesn't own
+    falcon.Set(Query("ST", 0), Answer(R"({"T1":399,"B":0})", false));
+    falcon.Set(Query("ST", 1), Answer(R"({"O":0,"ps":0,"A":1,"TM":"05:00:00"})"));
+    falcon.Set(Query("SP", 1), Answer(R"({"A":[)" + str(1, 50, 90) + "]}"));
+    CHECK(ReadController(target).reported == before.reported);
+
+    SECTION("second batch of strings") {
+        falcon.Set(Query("SP", 1), Answer(R"({"A":[)" + str(1, 51, 40) + "]}"));
+        CHECK(ReadController(target).reported.output != before.reported.output);
+    }
+    SECTION("inputs") {
+        falcon.Set(Query("IN", 0), Answer(R"({"A":[{"u":5,"c":510,"uc":4,"p":"e"}]})"));
+        CHECK(ReadController(target).reported.input != before.reported.input);
+    }
+    SECTION("mode") {
+        falcon.Set(Query("ST", 1), Answer(R"({"O":1,"ps":0,"A":1})"));
+        CHECK(ReadController(target).reported.shared != before.reported.shared);
+    }
+    SECTION("a batch that fails") {
+        falcon.Code("/api", 500);
+        CHECK_FALSE(ReadController(target).ok);
+    }
+}
+
+TEST_CASE("Reading back a Falcon V3 uses strings.xml", "[controllers][readback][http]") {
+    FakeController falcon;
+    const auto target = falcon.Target(Kind::Falcon);
+    falcon.Set("/status.xml", "<s><fv>2.60</fv><a>1</a><p>5</p><m>0</m><t>40</t></s>");
+    falcon.Set("/strings.xml", R"(<strings k0="340"><vs p="0" c="50" b="4" ga="2"/></strings>)");
+    const auto before = ReadController(target);
+    REQUIRE(before.ok);
+    CHECK(before.reported.input.empty());
+    falcon.Set("/status.xml", "<s><fv>2.60</fv><a>1</a><p>5</p><m>0</m><t>45</t></s>");
+    falcon.Set("/strings.xml", R"(<strings k0="340"><vs p="0" c="50" b="9" ga="2"/></strings>)");
+    CHECK(ReadController(target).reported == before.reported);
+    falcon.Set("/strings.xml", R"(<strings k0="340"><vs p="0" c="51" b="4" ga="2"/></strings>)");
+    CHECK(ReadController(target).reported.output != before.reported.output);
+}
+
+TEST_CASE("After an upload the record is saved once the controller has settled", "[controllers][readback][http]") {
+    FakeController fpp;
+    const auto target = fpp.Target(Kind::FPP);
+    fpp.Set(STRINGS, FPPStrings(50, 30));
+    fpp.Set(RECORD, R"({"version":1,"input":"1:theirs","output":"1:old","reportedInput":"1:x","reportedOutput":"1:y"})");
+    fpp.Code(STRINGS, 503); // restarting
+    Results results;
+    ControllerReadbackWorker worker([&](const ControllerReadbackWorker::Result& r) { results.Add(r); },
+                                    { std::chrono::milliseconds(20), std::chrono::milliseconds(20), 200 });
+    ControllerUploadRecord record;
+    record.output = "1:new";
+    worker.AfterUpload("Ctl", target, record, false, true);
+    worker.Check("Ctl", target); // must not report the old record
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    CHECK(results.all.empty());
+    fpp.Code(STRINGS, 0);
+    REQUIRE(results.Wait(1));
+
+    const auto& r = results.all[0];
+    CHECK(r.afterUpload);
+    CHECK(r.stored);
+    CHECK(worker.IsCurrent(r));
+    const auto now = ReadController(target);
+    CHECK(now.record.output == "1:new");
+    CHECK(now.record.reported.output == now.reported.output);
+    CHECK(now.record.input == "1:theirs");
+
+    worker.Check("Ctl", target);
+    REQUIRE(results.Wait(2));
+    CHECK_FALSE(results.all[1].afterUpload);
+    worker.Forget();
+    CHECK_FALSE(worker.IsCurrent(results.all[1]));
+}
+
+TEST_CASE("Uploading inputs then outputs records both", "[controllers][readback][http]") {
+    FakeController fpp;
+    const auto target = fpp.Target(Kind::FPP);
+    Results results;
+    ControllerReadbackWorker worker([&](const ControllerReadbackWorker::Result& r) { results.Add(r); },
+                                    { std::chrono::milliseconds(150), std::chrono::milliseconds(20), 5 });
+    ControllerUploadRecord record;
+    record.input = "1:in";
+    worker.AfterUpload("Ctl", target, record, true, false);
+    record = {};
+    record.output = "1:out";
+    worker.AfterUpload("Ctl", target, record, false, true);
+    REQUIRE(results.Wait(1));
+    CHECK(results.all[0].inputs);
+    CHECK(results.all[0].outputs);
+    const auto now = ReadController(target);
+    CHECK(now.record.input == "1:in");
+    CHECK(now.record.output == "1:out");
+}
+
+TEST_CASE("A controller that stays away after an upload is given up on", "[controllers][readback][http]") {
+    FakeController wled; // answers 404
+    Results results;
+    ControllerReadbackWorker worker([&](const ControllerReadbackWorker::Result& r) { results.Add(r); }, FAST);
+    worker.AfterUpload("Ctl", wled.Target(Kind::WLED), {}, true, true);
+    REQUIRE(results.Wait(1));
+    CHECK_FALSE(results.all[0].read.ok);
+    CHECK_FALSE(results.all[0].stored);
+}
+
+TEST_CASE("The read back target follows the controller", "[controllers][readback]") {
+    {
+        VendorShow s("Falcon", "F16V4", "16 Local Ports");
+        auto* caps = ControllerCaps::GetControllerConfig(s.ctl);
+        auto t = MakeControllerReadbackTarget(s.ctl, caps, "10.1.2.3");
+        CHECK(t.kind == Kind::Falcon);
+        CHECK(t.host == "10.1.2.3");
+        CHECK_FALSE(t.ownsBrightness);
+        CHECK_FALSE(t.KeepsRecord());
+        s.ctl->SetFullxLightsControl(true);
+        CHECK(MakeControllerReadbackTarget(s.ctl, caps, "10.1.2.3").ownsBrightness);
+        CHECK_FALSE(MakeControllerReadbackTarget(s.ctl, caps, "MULTICAST").IsValid());
+        CHECK_FALSE(MakeControllerReadbackTarget(s.ctl, nullptr, "10.1.2.3").IsValid());
+        s.ctl->SetFPPProxy("10.9.9.9");
+        t = MakeControllerReadbackTarget(s.ctl, caps, "10.1.2.3");
+        CHECK(t.host == "10.9.9.9");
+        CHECK(t.pathPrefix == "/proxy/10.1.2.3");
+    }
+    VendorShow s("Experience", "Genius Pixel 16", "");
+    CHECK_FALSE(MakeControllerReadbackTarget(s.ctl, ControllerCaps::GetControllerConfig(s.ctl), "10.1.2.3").IsValid());
+}
+
+#endif

@@ -2589,6 +2589,8 @@ xLightsFrame::~xLightsFrame()
     _postStartupTimer.Stop();
     _startupTipTimer.Stop();
     _controllerUploadStatusDelay.Stop();
+    _controllerReadbackDelay.Stop();
+    _controllerReadbackWorker.Stop();
     StopShowFileWatch();
     TextDrawingContext::CleanUp();
     EffectIconCache::Clear();

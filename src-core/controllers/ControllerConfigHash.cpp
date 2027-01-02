@@ -11,6 +11,7 @@
 #include "ControllerConfigHash.h"
 
 #include "ControllerCaps.h"
+#include "ControllerReadback.h"
 #include "ControllerUploadData.h"
 #include "../models/MatrixModel.h"
 #include "../models/Model.h"
@@ -34,15 +35,6 @@ namespace {
 constexpr const char* HASH_VERSION = "1:";
 
 constexpr int UNSET = -9999;
-
-std::string Hash(const std::string& text) {
-    uint64_t hash = 14695981039346656037ull;
-    for (char c : text) {
-        hash ^= static_cast<uint8_t>(c);
-        hash *= 1099511628211ull;
-    }
-    return fmt::format("{}{:016x}", HASH_VERSION, hash);
-}
 
 bool IsCurrentVersion(const std::string& hash) {
     return hash.rfind(HASH_VERSION, 0) == 0;
@@ -99,10 +91,20 @@ void DescribePort(std::string& text, const UDControllerPort* port) {
 
 } // namespace
 
+std::string HashConfigText(const std::string& text) {
+    uint64_t hash = 14695981039346656037ull;
+    for (char c : text) {
+        hash ^= static_cast<uint8_t>(c);
+        hash *= 1099511628211ull;
+    }
+    return fmt::format("{}{:016x}", HASH_VERSION, hash);
+}
+
 std::string ControllerUploadStatus::Label() const {
     switch (state) {
     case ControllerUploadState::Unknown: return "Unknown";
     case ControllerUploadState::UpToDate: return "Up to Date";
+    case ControllerUploadState::ChangedOnController: return "Changed on Controller";
     case ControllerUploadState::NeedsUpload:
         if (inputChanged && outputChanged) return "Needs Upload";
         return inputChanged ? "Needs Input Upload" : "Needs Output Upload";
@@ -114,6 +116,7 @@ std::string ControllerUploadStatus::Token() const {
     switch (state) {
     case ControllerUploadState::Unknown: return "unknown";
     case ControllerUploadState::UpToDate: return "upToDate";
+    case ControllerUploadState::ChangedOnController: return "changedOnController";
     case ControllerUploadState::NeedsUpload: return "needsUpload";
     default: return "";
     }
@@ -122,7 +125,7 @@ std::string ControllerUploadStatus::Token() const {
 ControllerConfigHashes HashControllerConfig(Controller* controller, OutputManager* outputManager, ModelManager* models) {
     ControllerConfigHashes res;
     const std::string input = DescribeInput(controller);
-    res.input = Hash(input);
+    res.input = HashConfigText(input);
 
     // Many uploaders set the inputs along with the outputs, and the universes decide the ports' addresses
     std::string text = input;
@@ -156,7 +159,7 @@ ControllerConfigHashes HashControllerConfig(Controller* controller, OutputManage
     for (int p = 1; p <= cud.GetMaxLEDPanelMatrixPort(); p++) {
         if (cud.HasLEDPanelMatrixPort(p)) DescribePort(text, cud.GetControllerLEDPanelMatrixPort(p));
     }
-    res.output = Hash(text);
+    res.output = HashConfigText(text);
     return res;
 }
 
@@ -168,21 +171,35 @@ bool HasSeparateInputUpload(const Controller* controller, const ControllerCaps* 
     return protocol != OUTPUT_ZCPP && (protocol != OUTPUT_DDP || caps->NeedsDDPInputUpload());
 }
 
+ControllerUploadRecord ChooseUploadRecord(const ControllerUploadRecord& local, bool notStored, const ControllerReadback* read) {
+    ControllerUploadRecord res = local;
+    if (read != nullptr && read->ok && !notStored) {
+        res.Update(read->record, !read->record.input.empty(), !read->record.output.empty());
+    }
+    return res;
+}
+
 ControllerUploadStatus GetControllerUploadStatus(const Controller* controller, const ControllerCaps* caps, const ControllerConfigHashes& current,
-                                                 const std::string& uploadedInput, const std::string& uploadedOutput) {
+                                                 const ControllerUploadRecord& uploaded, const ControllerReadback* read) {
     ControllerUploadStatus res;
     if (controller == nullptr || caps == nullptr || !caps->SupportsUpload() || controller->GetFirstOutput() == nullptr || controller->GetProtocol() == OUTPUT_ZCPP) {
         return res;
     }
     const bool separateInput = HasSeparateInputUpload(controller, caps);
-    const bool knowInput = !separateInput || IsCurrentVersion(uploadedInput);
-    const bool knowOutput = IsCurrentVersion(uploadedOutput);
-    res.inputChanged = separateInput && knowInput && uploadedInput != current.input;
-    res.outputChanged = knowOutput && uploadedOutput != current.output;
+    const bool knowInput = !separateInput || IsCurrentVersion(uploaded.input);
+    const bool knowOutput = IsCurrentVersion(uploaded.output);
+    res.inputChanged = separateInput && knowInput && uploaded.input != current.input;
+    res.outputChanged = knowOutput && uploaded.output != current.output;
     if (res.inputChanged || res.outputChanged) {
         res.state = ControllerUploadState::NeedsUpload;
     } else if (knowInput && knowOutput) {
-        res.state = ControllerUploadState::UpToDate;
+        auto differs = [](const std::string& then, const std::string& now) {
+            return IsCurrentVersion(then) && IsCurrentVersion(now) && then != now;
+        };
+        const bool changed = read != nullptr && read->ok &&
+                             (differs(uploaded.reported.input, read->reported.input) || differs(uploaded.reported.output, read->reported.output) ||
+                              differs(uploaded.reported.shared, read->reported.shared));
+        res.state = changed ? ControllerUploadState::ChangedOnController : ControllerUploadState::UpToDate;
     } else {
         res.state = ControllerUploadState::Unknown;
     }
