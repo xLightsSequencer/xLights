@@ -731,7 +731,10 @@ extension SequencerViewModel {
         }
         collab.clientDocument = collab.role == .client
         clearSelection()
-        isSequenceLoaded = true
+        // Also runs for a changed symbol or face, even inside an undo. The
+        // sequence stays, so its undo history must stay too. A real reload
+        // has set the flag to false before this.
+        if !isSequenceLoaded { isSequenceLoaded = true }
         isDirty = false
         isReadOnly = false
         sequenceName = document.sequenceName()

@@ -22,6 +22,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  again because the layout or its settings changed. Changes made on the controller itself
                                  are not seen. MCP/automation: getControllers reports it as uploadStatus
     -change (cybercop23)         Faces effect: a model with no face lights nothing, instead of some random pixels
+    -bug (ryanbuzzanca)          iPad - Undo and Redo kept the steps of a sequence after you closed
+                                 it, and could change effects in the next one you opened
     -change (cybercop23)         Opening a show saved by a different xLights version no longer marks the layout unsaved
 
     -bug (scott)                 Falcon and FPP controllers: an automatic upload, or one from FPP Connect, was reported as

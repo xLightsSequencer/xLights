@@ -75,7 +75,15 @@ class SequencerViewModel {
     var mediaFolderPaths: [String] = []
     var sequenceName: String?
     var isShowFolderLoaded = false
-    var isSequenceLoaded = false
+    /// Every assignment empties the undo history, also true over true: set it
+    /// only when a sequence was closed or opened.
+    var isSequenceLoaded = false {
+        didSet {
+            // Undo steps find their effect by row and index, so in another
+            // sequence they would change the wrong one.
+            undoManager.removeAllActions()
+        }
+    }
     /// True while `openPackagedSequence` is unzipping an `.xsqz`
     /// off the main queue. UI shells can show a progress overlay
     /// on this; extraction of a multi-MB package with embedded
