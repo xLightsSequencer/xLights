@@ -32,6 +32,19 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  models at once
     -bug (ryanbuzzanca)          The log could show a user name and password that were part of a web
                                  or controller address
+    -bug (ryanbuzzanca)          Circles effect: Bubbles drifted to the left, some of them downward,
+                                 and now rise. Existing effects look as before, with the new option
+                                 Pre v2027.01 Bubbles ticked
+    -bug (ryanbuzzanca)          Effect symbols of a sequence saved by an older version were not
+                                 brought up to date, so some linked effects (such as Fire) could
+                                 look different after saving and reopening it
+    -change (ryanbuzzanca)       iPad - Randomize Settings leaves the check boxes alone that the
+                                 desktop also leaves alone, such as Pre v2027.01 Bubbles
+    -bug (ryanbuzzanca)          iPad - Effect Presets saved with an older version were not brought
+                                 up to date when applied, so some looked different than on the
+                                 desktop
+    -bug (ryanbuzzanca)          Preview pictures of Effect Presets saved with an older version
+                                 could look different than the effect they give
     -enh (AGFazio)               Import Effects: moving heads sequenced with DMX effects can be converted to Moving Head
                                  effects aimed for your own heads, with their dimmer, shutter and color rows
     -bug (ryanbuzzanca)          Poly Line: with a drop pattern and evenly spread lights the drops
