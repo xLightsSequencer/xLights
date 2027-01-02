@@ -169,6 +169,9 @@ public:
     void CloseGap();
 
     int GetEffectRow(Effect* ef);
+    int GetLayerRow(const EffectLayer* layer) const; // -1 if it has no row now
+    // Keeps the row numbers this window holds on to valid
+    void TimingRowsChanged(const SequenceElements::TimingRowsChange& change);
     // Paste of a brand new effect (shortcut, command palette), not of a copy.
     // keepNamedState leaves alone settings that already name an outline state.
     Effect* PasteNewEffect(const wxString &data, const wxString &pasteDataVer, bool keepNamedState = false);
@@ -275,6 +278,8 @@ private:
                              xlVertexColorAccumulator *backgrounds) const;
 
     void DrawTimingEffects(int row);
+    void DrawHiddenTimingLines();
+    void DrawTimingDivider(xlGraphicsContext* ctx) const;
     void DrawEffects(xlGraphicsContext *ctx);
     void DrawSongStructureOverlays(xlGraphicsContext *ctx);
     void DrawCollabOverlay(xlGraphicsContext *ctx);

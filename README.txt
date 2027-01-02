@@ -79,6 +79,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  as long as its audio file
     -bug (ryanbuzzanca)          iPad - New sequence wizard: a huge duration closed the app. Now the
                                  longest is one hour
+    -enh (ryanbuzzanca)          Sequencer: many timing tracks no longer push the models out of
+                                 reach. They scroll on their own, and can be resized with the line
+                                 under them or folded away with the bar above them (#1552)
+    -bug (ryanbuzzanca)          Sequencer: the rows and their scroll bar follow a new window size
+                                 when the Effect panel is closed or floating
     -bug (ryanbuzzanca)          iPad - Sequence Settings: an audio file chosen from the show folder
                                  was only loaded when the sequence was opened again
 

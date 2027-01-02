@@ -2557,7 +2557,6 @@ private:
     void EnableToolbarButton(wxAuiToolBar* toolbar, int id, bool enable);
     void CheckForAndCreateDefaultPerpective();
     void ResizeAndMakeEffectsScroll();
-    void ResizeMainSequencer();
     void LoadSequencer(SequenceFile& xml_file, pugi::xml_document& doc);
     void DoLoadPerspective(Perspective* p);
     wxString SaveSequencerPerspective();
@@ -2627,6 +2626,7 @@ public:
     void StopOutputTimer();
     
     MainSequencer* GetMainSequencer() const { return mainSequencer; }
+    void ResizeMainSequencer();
     wxString GetSeqXmlFileName();
 
     std::string MoveToShowFolder(const std::string& file, const std::string& subdirectory, const bool reuse = false) override;
