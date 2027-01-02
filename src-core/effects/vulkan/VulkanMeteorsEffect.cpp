@@ -25,8 +25,8 @@
 // CPU-side meteor simulation (add/move/remove, swirl folded into the axis
 // coordinate, palette/range HSV precompute) stays entirely in MeteorsEffect
 // and is shared with the CPU/ISPC path; only the final per-pixel gather
-// dispatches to the kernel. No result read-back is needed, so (unlike
-// Candle/Garlands) this could in principle defer the commit -- but the
+// dispatches to the kernel. No result read-back is needed, so
+// this could in principle defer the commit -- but the
 // per-frame particle buffer is only alive for this call, so it is still
 // committed and waited on before being destroyed (see the aux-buffer
 // lifetime rule below).
@@ -110,7 +110,7 @@ static bool renderMeteorsGPU(VulkanMeteorsData& mdata, const std::vector<MeteorS
         // which submits later; destroyBuffer is immediate (no deferred-trash
         // list), so it would be a use-after-free to destroy them before the GPU
         // has actually consumed them. Commit + wait here, exactly like
-        // Candle/Garlands' per-frame aux buffers.
+        // Garlands' per-frame aux buffers.
         rbcd->commit();
         rbcd->waitForCompletion();
     }

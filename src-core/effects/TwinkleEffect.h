@@ -28,15 +28,11 @@ public:
     int32_t isByNode = 0;
 };
 
-// Immutable pre-frame draw state captured by AdvanceState and restored by the
-// draw pass (defined in TwinkleEffect.cpp).
-struct TwinkleFrameState;
-
 // Output of the shared per-frame setup (parameter read + renewal/compaction),
-// consumed by both the ISPC (CPU) and Metal (GPU) per-light dispatch paths.
+// consumed by both the ISPC (CPU) and Metal/Vulkan (GPU) per-light dispatch paths.
 struct TwinkleFrame {
-    std::vector<StrobeClass>* states = nullptr; // the persistent per-light state array
-    std::atomic_int* lightsToRenew = nullptr;   // points into the render cache
+    std::vector<StrobeClass>* states = nullptr; // the live per-light state array, or a draw's own copy of the lit lights
+    std::atomic_int* lightsToRenew = nullptr;   // points into the render cache; null when drawing from a snapshot
     int curNumStrobe = 0;
     int max_modulo = 2;
     int max_modulo2 = 1;
@@ -58,10 +54,9 @@ public:
     virtual bool needToAdjustSettings(const std::string& version) override;
     virtual void adjustSettings(const std::string& version, Effect* effect, bool removeDefaults = true) override;
     virtual void Render(Effect* effect, const SettingsMap& settings, RenderBuffer& buffer) override;
-    // Tier-2: advance the per-light strobe simulation and return this frame's
-    // immutable pre-frame draw snapshot; Render draws from it (see AdvanceState
-    // in the .cpp). Twinkle is unconditionally Snapshottable, so this never
-    // returns nullptr.
+    // Tier-2: advance the per-light strobe simulation and return the lights this
+    // frame draws; Render draws from them (see AdvanceState in the .cpp).
+    // Twinkle is unconditionally Snapshottable, so this never returns nullptr.
     virtual std::unique_ptr<EffectFrameState> AdvanceState(Effect* effect, const SettingsMap& settings, RenderBuffer& buffer) override;
     virtual FrameParallelism GetFrameParallelism(const SettingsMap& settings) const override;
     virtual int DrawEffectBackground(const Effect* e, int x1, int y1, int x2, int y2, xlVertexColorAccumulator& backgrounds, xlColor* colorMask, bool ramps) override;
@@ -93,18 +88,19 @@ public:
 protected:
     virtual void OnMetadataLoaded() override;
 
-    // Shared setup + dispatch helpers used by the CPU (ISPC) and Metal paths.
-    // prepareTwinkleFrame mutates the persistent state (renewal/compaction) and
-    // must run exactly once per Render/AdvanceState call. When captureInto is
-    // non-null (AdvanceState) it deep-copies the pre-frame cache into it before
-    // mutating; otherwise, when buffer.pendingSnapshot is set (the Render draw
-    // pass), it first restores the cache from that snapshot.
-    TwinkleFrame prepareTwinkleFrame(const SettingsMap& settings, RenderBuffer& buffer, TwinkleFrameState* captureInto = nullptr);
+    // Shared setup + dispatch helpers used by the CPU (ISPC), Metal and Vulkan paths.
+    // The frame a Render call draws: the pending snapshot's, bound to a copy of
+    // its lights in `lights`, or - without a snapshot - the live cache's, which
+    // the draw then also advances.
+    TwinkleFrame beginTwinkleFrame(const SettingsMap& settings, RenderBuffer& buffer, std::vector<StrobeClass>& lights);
+    // Mutates the persistent state (init, renewal/compaction), so it must run
+    // exactly once per frame.
+    TwinkleFrame prepareTwinkleFrame(const SettingsMap& settings, RenderBuffer& buffer);
     // Builds the per-(colorindex,duration) RGBA lookup table with the exact
     // scalar double-precision brightness/color math so the integer kernels are
     // byte-identical to the historical scalar renderer.
     void buildTwinkleLut(RenderBuffer& buffer, const TwinkleFrame& f, xlColorVector& lut);
     void dispatchTwinkleISPC(RenderBuffer& buffer, const TwinkleFrame& f, const xlColorVector& lut);
-    void renderTwinkleByNode(RenderBuffer& buffer, const TwinkleFrame& f);
+    void renderTwinkleByNode(RenderBuffer& buffer, const TwinkleFrame& f, bool draw);
     void applyTwinkleFinishCount(const TwinkleFrame& f);
 };

@@ -1509,9 +1509,6 @@
     <ClCompile Include="..\src-core\effects\vulkan\VulkanButterflyEffect.cpp">
       <Filter>Effects\vulkan</Filter>
     </ClCompile>
-    <ClCompile Include="..\src-core\effects\vulkan\VulkanCandleEffect.cpp">
-      <Filter>Effects\vulkan</Filter>
-    </ClCompile>
     <ClCompile Include="..\src-core\effects\vulkan\VulkanCirclesEffect.cpp">
       <Filter>Effects\vulkan</Filter>
     </ClCompile>

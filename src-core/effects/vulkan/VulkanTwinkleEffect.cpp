@@ -23,18 +23,18 @@
 // The kernel advances the per-light StrobeClass state array in place, so the
 // active entries are uploaded, the dispatch is committed and waited on
 // immediately (synchronous, unlike the other Vulkan effects which defer
-// commit to the blend pass), and the result is copied back into the CPU
-// cache before Render() returns -- the cache stays the single source of
-// truth and the CPU (ISPC) and Vulkan paths remain interchangeable
-// mid-sequence. Mirrors MetalTwinkleEffectData::Render in MetalTwinkleEffect.mm.
+// commit to the blend pass). The engine draws from a snapshot of the lights
+// that TwinkleEffect::AdvanceState has already advanced in the CPU cache, so
+// the advanced copy is dropped; only a direct Render() call (`live`), which
+// advances and draws in one go, copies it back into the cache. Mirrors
+// MetalTwinkleEffectData::Render in MetalTwinkleEffect.mm.
 //
 // StrobeClass (TwinkleEffect.h) is six packed int32 fields (24 bytes) with
-// natural 4-byte alignment throughout, so -- unlike CandleState's uint8
-// fields -- the state buffer uploads/downloads as a straight memcpy, no
-// per-field widening loop needed. The LUT is an xlColorVector (RGBA bytes in
+// natural 4-byte alignment throughout, so the state buffer uploads/downloads
+// as a straight memcpy. The LUT is an xlColorVector (RGBA bytes in
 // r,g,b,a memory order), which already matches packPx's r=low-byte packed-
 // uint layout byte-for-byte, so it too uploads with a straight memcpy.
-static bool renderTwinkleGPU(VulkanTwinkleData& td, std::vector<StrobeClass>& states, const xlColorVector& lut, RenderBuffer& buffer) {
+static bool renderTwinkleGPU(VulkanTwinkleData& td, std::vector<StrobeClass>& states, const xlColorVector& lut, RenderBuffer& buffer, bool live) {
     if (td.curNumStrobe == 0) {
         return true; // nothing lit this frame; buffer stays cleared
     }
@@ -83,7 +83,9 @@ static bool renderTwinkleGPU(VulkanTwinkleData& td, std::vector<StrobeClass>& st
     if (ok) {
         rbcd->commit();
         rbcd->waitForCompletion();
-        memcpy(states.data(), stateBuf.mapped, statesSize);
+        if (live) {
+            memcpy(states.data(), stateBuf.mapped, statesSize);
+        }
     }
     u.destroyBuffer(stateBuf);
     u.destroyBuffer(lutBuf);
@@ -97,29 +99,26 @@ VulkanTwinkleEffect::~VulkanTwinkleEffect() {
 
 void VulkanTwinkleEffect::Render(Effect* effect, const SettingsMap& SettingsMap, RenderBuffer& buffer) {
     // The engine drives the state advance through the base TwinkleEffect::AdvanceState
-    // (advance-only CPU dispatch); this override only handles the draw. When
-    // buffer.pendingSnapshot is set (the draw pass, serial or parallel), prepareTwinkleFrame
-    // restores the pre-frame cache and the GPU kernel re-advances+draws from it - the GPU
-    // acceleration must stay on this path in the serial draw too. Mirrors
+    // (advance-only CPU dispatch); this override only handles the draw, from the
+    // lights in buffer.pendingSnapshot, serial or parallel. Mirrors
     // MetalTwinkleEffect::Render.
     VulkanComputeUtilities& u = VulkanComputeUtilities::INSTANCE;
     VulkanRenderBufferComputeData* rbcd = VulkanRenderBufferComputeData::getVulkanRenderBufferComputeData(&buffer);
     if (rbcd == nullptr || buffer.IsDmxBuffer()
         || (buffer.BufferWi * buffer.BufferHt) < (int)u.bufferSizeThreshold) {
         // Small buffers, DMX (SetPixel channel translation) and the no-GPU
-        // case take the CPU path (ISPC / by-node scalar); the base Render
-        // restores the snapshot itself when buffer.pendingSnapshot is set.
+        // case take the CPU path (ISPC / by-node scalar).
         TwinkleEffect::Render(effect, SettingsMap, buffer);
         return;
     }
 
-    // Setup (renewal/compaction, plus snapshot restore for the draw pass) runs
-    // exactly once; a by-node buffer discovered here goes to the shared serial
-    // scalar tail rather than back through TwinkleEffect::Render (which would
-    // re-run the mutating setup).
-    TwinkleFrame f = prepareTwinkleFrame(SettingsMap, buffer);
+    // Without a snapshot this advances the live cache, so it must run exactly
+    // once; a by-node buffer discovered here goes to the shared serial scalar
+    // tail rather than back through TwinkleEffect::Render.
+    std::vector<StrobeClass> lights;
+    TwinkleFrame f = beginTwinkleFrame(SettingsMap, buffer, lights);
     if (f.isByNode) {
-        renderTwinkleByNode(buffer, f);
+        renderTwinkleByNode(buffer, f, true);
         return;
     }
 
@@ -141,7 +140,7 @@ void VulkanTwinkleEffect::Render(Effect* effect, const SettingsMap& SettingsMap,
     td.frameSeedLo = (uint32_t)(frameSeed & 0xFFFFFFFFu);
     td.frameSeedHi = (uint32_t)(frameSeed >> 32);
 
-    if (renderTwinkleGPU(td, *f.states, lut, buffer)) {
+    if (renderTwinkleGPU(td, *f.states, lut, buffer, f.lightsToRenew != nullptr)) {
         applyTwinkleFinishCount(f);
         return;
     }

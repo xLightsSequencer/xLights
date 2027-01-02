@@ -8,11 +8,11 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-// ISPC kernel for the Candle perNode flame simulation (mirrors CandleFunctions.metal —
-// keep the math in lockstep). Each lane owns one pixel/node: it runs both Update()
-// passes (red then green, sharing the wind byte) against the persistent 5-byte
-// CandleState and writes the pixel. The state array is read-modify-write in place so
-// the CPU-side cache stays the single source of truth.
+// ISPC kernel for the Candle perNode flame simulation, the only implementation of it.
+// Each lane owns one pixel/node: it runs both Update() passes (red then green, sharing
+// the wind byte) against the persistent 5-byte CandleState and writes the pixel. The
+// state array is the live cache, read-modify-write in place; `result` is the frame's
+// snapshot, never the layer (see CandleEffect::AdvanceState).
 
 struct CandleISPCData {
     unsigned int32 width;

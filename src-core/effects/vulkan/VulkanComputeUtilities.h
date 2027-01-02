@@ -356,7 +356,6 @@ public:
     VkPipeline warpEffectFunction = VK_NULL_HANDLE;
     VkPipeline treeEffectFunction = VK_NULL_HANDLE;
     VkPipeline shimmerEffectFunction = VK_NULL_HANDLE;
-    VkPipeline candleEffectFunction = VK_NULL_HANDLE;
     VkPipeline waveEffectFunction = VK_NULL_HANDLE;
     VkPipeline garlandsEffectFunction = VK_NULL_HANDLE;
     VkPipeline fillEffectFunction = VK_NULL_HANDLE;

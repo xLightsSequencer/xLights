@@ -18,8 +18,8 @@
 //
 // The state array is a flat int32 array with a stride of 6 (matching
 // StrobeClass): [x, y, duration, colorindex, strobing, isByNode]. It is
-// read-modify-written in place so the CPU-side cache stays the single source of
-// truth.
+// read-modify-written in place: the live cache when TwinkleEffect::AdvanceState
+// runs it, a copy of the lit lights when a frame is drawn.
 
 struct TwinkleISPCData {
     unsigned int width;      // BufferWi (pixel-index stride)

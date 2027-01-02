@@ -62,6 +62,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  showed 30 fps, now 30.3 fps
     -bug (ryanbuzzanca)          New sequence wizard: with Master View as the Default View in
                                  Preferences, a new sequence had no models. Now it has all of them
+    -enh (ryanbuzzanca)          Twinkle, and Candle with Per Node, render faster and need less
+                                 memory on large models and groups
     -bug (ryanbuzzanca)          New sequence wizard: without readable audio, or with less than one
                                  frame, it could make a sequence that can't be saved
     -bug (ryanbuzzanca)          New sequence wizard: Change... on the Info / Media tab tried to

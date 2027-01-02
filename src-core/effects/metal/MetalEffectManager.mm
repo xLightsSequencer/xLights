@@ -176,7 +176,6 @@ static bool metalEffectDisabled(EffectManager::RGB_EFFECTS_e eff) {
         { EffectManager::eff_TREE, "Tree" },
         { EffectManager::eff_TWINKLE, "Twinkle" },
         { EffectManager::eff_SHIMMER, "Shimmer" },
-        { EffectManager::eff_CANDLE, "Candle" },
         { EffectManager::eff_LIFE, "Life" },
         { EffectManager::eff_FIRE, "Fire" },
         { EffectManager::eff_WAVE, "Wave" },
@@ -218,8 +217,6 @@ RenderableEffect* CreateMetalEffect(EffectManager::RGB_EFFECTS_e eff) {
             return new MetalTwinkleEffect(eff);
         case EffectManager::eff_SHIMMER:
             return new MetalShimmerEffect(eff);
-        case EffectManager::eff_CANDLE:
-            return new MetalCandleEffect(eff);
         case EffectManager::eff_LIFE:
             return new MetalLifeEffect(eff);
         case EffectManager::eff_FIRE:

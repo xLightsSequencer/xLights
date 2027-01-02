@@ -15,7 +15,6 @@
 #include "../TreeEffect.h"
 #include "../TwinkleEffect.h"
 #include "../ShimmerEffect.h"
-#include "../CandleEffect.h"
 #include "../LifeEffect.h"
 #include "../FireEffect.h"
 #include "../WaveEffect.h"
@@ -220,19 +219,6 @@ protected:
 
 private:
     MetalMeteorsEffectData *data;
-};
-
-class MetalCandleEffectData;
-
-class MetalCandleEffect : public CandleEffect {
-public:
-    MetalCandleEffect(int i);
-    virtual ~MetalCandleEffect();
-
-    virtual void Render(Effect *effect, const SettingsMap &SettingsMap, RenderBuffer &buffer) override;
-
-private:
-    MetalCandleEffectData *data;
 };
 
 class MetalFireEffectData;

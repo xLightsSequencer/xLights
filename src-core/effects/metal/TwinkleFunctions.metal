@@ -23,7 +23,8 @@ using namespace metal;
 //
 // The state array is a flat int32 array with a stride of 6 (matching
 // StrobeClass): [x, y, duration, colorindex, strobing, isByNode]. It is
-// read-modify-written in place and copied back to the CPU cache after dispatch.
+// read-modify-written in place; it is copied back to the CPU cache only when
+// Render() was called without TwinkleEffect::AdvanceState (MetalTwinkleEffect.mm).
 
 // RenderBuffer::rngMix64 (splitmix64 finalizer), bit-identical.
 static inline ulong twinkleMix64(ulong z) {

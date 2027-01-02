@@ -197,7 +197,6 @@ static bool vulkanEffectDisabled(EffectManager::RGB_EFFECTS_e eff) {
         { EffectManager::eff_WARP, "Warp" },
         { EffectManager::eff_TREE, "Tree" },
         { EffectManager::eff_SHIMMER, "Shimmer" },
-        { EffectManager::eff_CANDLE, "Candle" },
         { EffectManager::eff_WAVE, "Wave" },
         { EffectManager::eff_GARLANDS, "Garlands" },
         { EffectManager::eff_FILL, "Fill" },
@@ -256,8 +255,6 @@ RenderableEffect* CreateVulkanEffect(EffectManager::RGB_EFFECTS_e eff) {
             return new VulkanTreeEffect(eff);
         case EffectManager::eff_SHIMMER:
             return new VulkanShimmerEffect(eff);
-        case EffectManager::eff_CANDLE:
-            return new VulkanCandleEffect(eff);
         case EffectManager::eff_WAVE:
             return new VulkanWaveEffect(eff);
         case EffectManager::eff_GARLANDS:

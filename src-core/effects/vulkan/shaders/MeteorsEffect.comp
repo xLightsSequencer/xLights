@@ -49,7 +49,7 @@ layout(std430, set = 0, binding = 5) readonly buffer Params {
     int  numMeteors;
     int  wantBkg;       // icicle: draw dim background icicles
     // 64-bit RNG frame seed split into two 32-bit halves -- see the u64
-    // emulation below (same technique as ShimmerEffect.comp / CandleEffect.comp).
+    // emulation below (same technique as ShimmerEffect.comp).
     uint frameSeedLo;
     uint frameSeedHi;
 } data;
@@ -65,7 +65,7 @@ float partVal(int n) { return uintBitsToFloat(partsRaw[n * 6 + 5]); }
 // (the splitmix64 finalizer, mirrored bit-for-bit as meteorMix64 in
 // MeteorsFunctions.metal) without relying on a native 64-bit GLSL integer
 // type, which is not guaranteed available on every Vulkan implementation.
-// Identical helper to ShimmerEffect.comp / CandleEffect.comp (local copy, per
+// Identical helper to ShimmerEffect.comp (local copy, per
 // this codebase's per-effect-kernel convention).
 struct u64 { uint lo; uint hi; };
 
