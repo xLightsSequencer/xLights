@@ -71,6 +71,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  memory on large models and groups
     -bug (ryanbuzzanca)          New sequence wizard: without readable audio, or with less than one
                                  frame, it could make a sequence that can't be saved
+    -enh (ryanbuzzanca)          Rows with many lights render faster when they have Canvas layers or
+                                 model blending
     -bug (ryanbuzzanca)          New sequence wizard: Change... on the Info / Media tab tried to
                                  save and reopen the sequence. Now it only sets the frame rate
     -enh (ryanbuzzanca)          iPad - New sequence wizard: the desktop's pictures, and any frame

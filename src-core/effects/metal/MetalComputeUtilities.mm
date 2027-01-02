@@ -186,6 +186,11 @@ bool MetalPixelBufferComputeData::doBlendLayers(PixelBufferClass *pixelBuffer, i
     // PutColors writes, so a private accumulator is not copied back for it.
     const bool readback = privateScratch && !(saveToPixels && saveLayer != 0);
     const bool zeroAccum = blendAccumNeedsZero;
+    if (!privateScratch) {
+        // Deferred node colours may point into the accumulator this blend
+        // writes; a private one never holds them, only blendReadback does.
+        pixelBuffer->FlushDeferredNodeColors();
+    }
 
     @autoreleasepool {
         if (zeroAccum) {

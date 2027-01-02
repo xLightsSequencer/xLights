@@ -446,7 +446,7 @@ and diff to name the first divergent model/layer/stage:
 
 | Tag | Stage |
 |---|---|
-| `SUM C` | canvas preload |
+| `SUM C` | canvas preload (the cleared layer where the preload is left out, see `OverwritesBufferUnread`) |
 | `SUM L` | per-layer effect render |
 | `SUM B` | blend input |
 | `SUM N` | per-node post-blend |

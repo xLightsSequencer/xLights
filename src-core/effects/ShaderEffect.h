@@ -184,6 +184,7 @@ class ShaderConfig
     bool _hasRendersize = false;
     bool _hasTime = false;
     bool _hasCoord = false;
+    bool _readsInput = true;
 
 public:
     ShaderConfig(const std::string& filename, const std::string& code, const std::string& json, SequenceElements* sequenceElements);
@@ -198,6 +199,9 @@ public:
     bool HasRendersize() const { return _hasRendersize; }
     bool HasTime() const { return _hasTime; }
     bool HasCoord() const { return _hasCoord; }
+    // False only when the shader's own code names no sampler at all, so it
+    // cannot sample the buffer it draws into.
+    bool ReadsInput() const { return _readsInput; }
     bool UsesEvents() const;
 
     // Emit a JSON array of property entries — one per visible shader uniform —
@@ -220,6 +224,7 @@ public:
     virtual bool CanBeRandom() override { return false; }
     virtual bool AppropriateOnNodes() const override { return false; }
     virtual void Render(Effect* effect, const SettingsMap& settings, RenderBuffer& buffer) override;
+    virtual bool OverwritesBufferUnread(const SettingsMap& settings, const RenderBuffer& buffer) const override;
     virtual bool SupportsLinearColorCurves(const SettingsMap& SettingsMap) const override { return false; }
     virtual bool SupportsRenderCache(const SettingsMap& settings) const override { return true; }
     virtual std::list<std::string> GetFileReferences(RenderContext* ctx, Model* model, const SettingsMap& SettingsMap) const override;

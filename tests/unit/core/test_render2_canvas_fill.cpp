@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "effects/EffectManager.h"
+#include "effects/OnEffect.h"
 #include "models/Model.h"
 #include "models/ModelGroup.h"
 #include "render/GPURenderUtils.h"
@@ -492,6 +494,261 @@ TEST_CASE("A canvas pre-load of a lower layer writes its pixels but not its node
         nodes[i]->GetColor(nc);
         CHECK(Rgb{ nc.red, nc.green, nc.blue } == Rgb{ 1, 2, 3 });
     }
+}
+
+namespace {
+
+// Another colour than Pattern in every pixel.
+xlColor OtherPattern(int x, int y) {
+    const xlColor c = Pattern(x, y);
+    return xlColor(c.red + 0x80, c.green + 0x80, c.blue + 0x80, 255);
+}
+
+void Paint(RenderBuffer& rb, xlColor (*pattern)(int, int)) {
+    for (int y = 0; y < rb.BufferHt; ++y) {
+        for (int x = 0; x < rb.BufferWi; ++x) {
+            rb.SetPixel(x, y, pattern(x, y));
+        }
+    }
+}
+
+// Layer-0 nodes whose colour, read the way the engine reads it, is not the pattern's.
+int WrongNodeColors(PixelBufferClass& pb, xlColor (*pattern)(int, int)) {
+    const auto& nodes = pb.BufferForLayer(0, -1).GetNodes();
+    int wrong = 0;
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        const xlColor got = pb.GetNodeColor(i);
+        const xlColor want = pattern(nodes[i]->Coords[0].bufX, nodes[i]->Coords[0].bufY);
+        wrong += !(Rgb{ got.red, got.green, got.blue } == Rgb{ want.red, want.green, want.blue });
+    }
+    return wrong;
+}
+
+// A final blend of layer 0 and then the next frame's canvas pre-load, from
+// layer 2 or, without `below`, with nothing to blend.
+Layered BlendThenPreload(Show& show, const std::string& model, int preloadLayer, bool below = true) {
+    Layered l = Make(show, model, Settings({ { "CHECKBOX_Canvas", "1" } }));
+    PixelBufferClass& pb = *l.pb;
+    Paint(pb.BufferForLayer(0, -1), Pattern);
+    Paint(pb.BufferForLayer(2, -1), OtherPattern);
+    std::vector<bool> top(4, false);
+    top[0] = true;
+    pb.CalcOutput(0, top);
+    std::vector<bool> lower(4, false);
+    lower[2] = below;
+    pb.CalcOutput(1, lower, preloadLayer, true);
+    return l;
+}
+
+// A backend that blends canvas pre-loads without touching the array the
+// deferred node colours are in, and leaves every other blend to the CPU.
+class PreloadOnlyGPU : public GPURenderUtils {
+public:
+    PreloadOnlyGPU() : PreloadOnlyGPU(INSTANCE) {}
+    static void Restore(GPURenderUtils* gpu) { INSTANCE = gpu; }
+    GPURenderUtils* const saved;
+    int preloads = 0;
+
+protected:
+    explicit PreloadOnlyGPU(GPURenderUtils* previous) : saved(previous) { INSTANCE = this; }
+    bool enabled() override { return true; }
+    void enable(bool) override {}
+    void doCleanUp(PixelBufferClass*) override {}
+    void doCleanUp(RenderBuffer*) override {}
+    void doSetupRenderBuffer(PixelBufferClass*, RenderBuffer*, int) override {}
+    void doCommitRenderBuffer(RenderBuffer*) override {}
+    void doWaitForRenderCompletion(RenderBuffer*) override {}
+    bool doBlur(RenderBuffer*, int) override { return false; }
+    bool doRotoZoom(RenderBuffer*, RotoZoomSettings&) override { return false; }
+    bool doTransitions(PixelBufferClass*, int, RenderBuffer*) override { return false; }
+    bool doBlendLayers(PixelBufferClass*, int, const std::vector<bool>&, int saveLayer, bool saveToPixels) override {
+        if (!saveToPixels || saveLayer == 0) {
+            return false;
+        }
+        ++preloads;
+        return true;
+    }
+    void setPrioritizeGraphics(bool) override {}
+};
+
+// Swaps PreloadOnlyGPU in for the scope. Declare the pixel buffers after it, so
+// that they go first.
+struct UsePreloadOnlyGPU {
+    PreloadOnlyGPU* gpu = new PreloadOnlyGPU();
+    ~UsePreloadOnlyGPU() {
+        GPURenderUtils* saved = gpu->saved;
+        delete gpu;
+        PreloadOnlyGPU::Restore(saved);
+    }
+};
+
+} // namespace
+
+TEST_CASE("A canvas pre-load keeps the last frame's node colours", "[render2][canvas][canvasfill]") {
+    // The CPU blend works in the array the deferred colours are in.
+    Show show(ModelsOnly());
+    REQUIRE(show.result.loaded);
+    for (const char* model : { "M", "C", "P" }) {
+        for (bool below : { true, false }) {
+            INFO(model << (below ? " with" : " without") << " a layer below");
+            Layered l = BlendThenPreload(show, model, 1, below);
+            CHECK(WrongNodeColors(*l.pb, Pattern) == 0);
+        }
+    }
+}
+
+TEST_CASE("A canvas pre-load after the output keeps the dimmed node colours", "[render2][canvas][canvasfill]") {
+    // Writing the output dims the node colours, deferred or not.
+    ShowSpec s;
+    s.models = R"(<model name="D" DisplayAs="Single Line" StartChannel="1" NumStrings="1" NodesPerString="20" StringType="RGB Nodes">)"
+               R"(<dimmingCurve><all gamma="2.2" brightness="-10"/></dimmingCurve></model>)";
+    s.modelElements = { "D" };
+    Show show(s);
+    REQUIRE(show.result.loaded);
+    const unsigned channels = 60;
+    const ChannelRestriction everywhere;
+    auto nodeColors = [&](bool preload) {
+        Layered l = Make(show, "D", Settings({ { "CHECKBOX_Canvas", "1" } }));
+        PixelBufferClass& pb = *l.pb;
+        Paint(pb.BufferForLayer(0, -1), Pattern);
+        Paint(pb.BufferForLayer(2, -1), OtherPattern);
+        pb.CalcOutput(0, { true, false, false, false });
+        std::vector<uint8_t> out(channels, 0);
+        pb.GetColors(out.data(), everywhere, channels);
+        if (preload) {
+            pb.CalcOutput(1, { false, false, true, false }, 1, true);
+        }
+        CHECK(WrongNodeColors(pb, Pattern) > 0); // dimmed
+        std::vector<Rgb> colors;
+        for (size_t i = 0; i < pb.GetNodeCount(); ++i) {
+            const xlColor c = pb.GetNodeColor(i);
+            colors.push_back(Rgb{ c.red, c.green, c.blue });
+        }
+        return colors;
+    };
+    const std::vector<Rgb> want = nodeColors(false);
+    REQUIRE(want.size() == 20);
+    const std::vector<Rgb> got = nodeColors(true);
+    CHECK(got == want);
+}
+
+TEST_CASE("A canvas pre-load of layer 0 replaces its node colours", "[render2][canvas][canvasfill]") {
+    Show show(ModelsOnly());
+    REQUIRE(show.result.loaded);
+    for (const char* model : { "M", "C", "P" }) {
+        INFO(model);
+        Layered l = BlendThenPreload(show, model, 0);
+        CHECK(WrongNodeColors(*l.pb, OtherPattern) == 0);
+    }
+}
+
+TEST_CASE("A canvas pre-load blended by a backend keeps the last frame's node colours", "[render2][canvas][canvasfill][gpu-fake]") {
+    Show show(ModelsOnly());
+    REQUIRE(show.result.loaded);
+    UsePreloadOnlyGPU backend;
+    Layered l = BlendThenPreload(show, "M", 1);
+    REQUIRE(backend.gpu->preloads == 1);
+    CHECK(WrongNodeColors(*l.pb, Pattern) == 0);
+}
+
+TEST_CASE("A canvas pre-load does not write out deferred node colours it leaves alone", "[render2][canvas][canvasfill][gpu-fake]") {
+    Show show(ModelsOnly());
+    REQUIRE(show.result.loaded);
+    UsePreloadOnlyGPU backend;
+    Layered l = BlendThenPreload(show, "M", 1);
+    REQUIRE(backend.gpu->preloads == 1);
+    size_t written = 0;
+    for (const auto& n : l.pb->BufferForLayer(0, -1).GetNodes()) {
+        xlColor c;
+        n->GetColor(c);
+        written += !(Rgb{ c.red, c.green, c.blue } == Rgb{ 0, 0, 0 });
+    }
+    CHECK(written == 0);
+}
+
+TEST_CASE("Only a canvas pre-load with no layer to blend touches nothing but its layer", "[render2][canvas][canvasfill]") {
+    Show show(ModelsOnly());
+    REQUIRE(show.result.loaded);
+    Layered l = Make(show, "M", Settings({ { "CHECKBOX_Canvas", "1" } }));
+    CHECK(l.pb->CanvasPreloadFillsOnlyLayer(1, { false, false, false, false }));
+    CHECK_FALSE(l.pb->CanvasPreloadFillsOnlyLayer(1, { false, false, true, false }));
+    CHECK_FALSE(l.pb->CanvasPreloadFillsOnlyLayer(1, { false, false, false, true }));
+
+    auto* group = dynamic_cast<ModelGroup*>(show.ctx->GetModel("G"));
+    REQUIRE(group != nullptr);
+    PixelBufferClass pb(show.ctx.get());
+    pb.InitBuffer(*group, 3, show.ctx->_seqData.FrameTime());
+    CHECK(pb.CanvasPreloadFillsOnlyLayer(1, { false, false, false, false }));
+    // Per Model buffers get a copy of the layer's pixels too.
+    pb.InitPerModelBuffers(*group, 1, show.ctx->_seqData.FrameTime());
+    pb.SetLayerSettings(1, Settings({ { "CHECKBOX_Canvas", "1" }, { "CHOICE_BufferStyle", "Per Model Default" } }), true);
+    REQUIRE(pb.BufferCountForLayer(1) == 2);
+    CHECK_FALSE(pb.CanvasPreloadFillsOnlyLayer(1, { false, false, false, false }));
+}
+
+namespace {
+
+// An On effect that says it covers its layer unread, but draws nothing in odd
+// frames, as when the GPU loses them.
+class LosesOddFrames : public OnEffect {
+public:
+    using OnEffect::OnEffect;
+    bool OverwritesBufferUnread(const SettingsMap&, const RenderBuffer&) const override { return true; }
+    void Render(Effect* effect, const SettingsMap& settings, RenderBuffer& buffer) override {
+        if (buffer.curPeriod % 2 == 0) {
+            OnEffect::Render(effect, settings, buffer);
+        }
+    }
+};
+
+// Puts another effect in the place of On for the scope.
+struct ReplaceOn {
+    RenderableEffect*& slot;
+    RenderableEffect* const saved;
+    LosesOddFrames effect;
+    explicit ReplaceOn(EffectManager& effects) :
+        slot(const_cast<RenderableEffect*&>(*(effects.begin() + EffectManager::eff_ON))), saved(slot), effect(EffectManager::eff_ON) {
+        slot = &effect;
+    }
+    ~ReplaceOn() { slot = saved; }
+};
+
+} // namespace
+
+TEST_CASE("A lost frame without its canvas pre-load is black, not the frame before", "[render2][canvas][canvasfill]") {
+    for (const std::string settings : { "T_CHECKBOX_Canvas=1", "T_CHECKBOX_Canvas=1,B_CHECKBOX_OverlayBkg=1" }) {
+        INFO(settings);
+        ShowSpec s = ModelsOnly();
+        s.durationMs = 500;
+        // Layer 1 is only lit in the last frame, so the others have nothing to blend.
+        s.effects = { Eff("M", 0, "On", 0, 500, Pal("#FF0000"), settings), Eff("M", 1, "Color Wash", 450, 500, Pal("#00FF00")) };
+        Show show(s);
+        REQUIRE(show.result.rendered);
+        REQUIRE(show.result.frames == 10);
+        REQUIRE(show.ctx->GetEffectManager().GetEffect(EffectManager::eff_ON)->Name() == "On");
+        const ReplaceOn lossy(show.ctx->GetEffectManager());
+        REQUIRE(show.ctx->RenderAndWait(60000));
+        show.Capture();
+        for (unsigned int f = 0; f < 9; ++f) {
+            INFO("frame " << f);
+            CHECK(show.result.rgb(f, 0) == (f % 2 == 0 ? Rgb{ 255, 0, 0 } : Rgb{ 0, 0, 0 }));
+        }
+    }
+}
+
+TEST_CASE("GPU canvas pre-load keeps the last frame's node colours", "[gpu][canvas]") {
+    if (!GPURenderUtils::IsEnabled()) SKIP("no GPU compute: " << GPURenderUtils::Status());
+    ShowSpec s;
+    s.models = Matrix("M", 1, 130, 130); // over both backends' node thresholds for a GPU blend
+    s.modelElements = { "M" };
+    Show show(s);
+    REQUIRE(show.result.loaded);
+    const uint64_t blends = GPURenderUtils::stats.blend.load();
+    Layered kept = BlendThenPreload(show, "M", 1);
+    CHECK(GPURenderUtils::stats.blend.load() == blends + 2);
+    CHECK(WrongNodeColors(*kept.pb, Pattern) == 0);
+    Layered replaced = BlendThenPreload(show, "M", 0);
+    CHECK(WrongNodeColors(*replaced.pb, OtherPattern) == 0);
 }
 
 TEST_CASE("GPU canvas pre-load writes every pixel of its layer", "[gpu][canvas]") {

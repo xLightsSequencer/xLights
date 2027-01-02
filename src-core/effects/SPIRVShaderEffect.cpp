@@ -193,6 +193,22 @@ void SPIRVShaderEffect::CacheBase::reset() {
     platformReset();
 }
 
+int SPIRVShaderEffect::CacheSlot() const {
+    return id + 2 * EffectManager::eff_LASTEFFECT; // distinct from the base ShaderRenderCache slot
+}
+
+// Render either fills the whole buffer with an error colour or copies back a
+// render target of the buffer's size, which never starts from the buffer: it is
+// cleared, or on Metal with Overlay Background keeps its own last frame.
+bool SPIRVShaderEffect::OverwritesBufferUnread(const SettingsMap& settings, const RenderBuffer& buffer) const {
+    const auto it = buffer.infoCache.find(CacheSlot());
+    if (it == buffer.infoCache.end() || it->second == nullptr) {
+        return ShaderEffect::OverwritesBufferUnread(settings, buffer); // OpenGL may be drawing it
+    }
+    const CacheBase* cache = static_cast<const CacheBase*>(it->second);
+    return cache->config != nullptr && cache->shaderFile == settings.Get("0FILEPICKERCTRL_IFS", "") && !cache->config->ReadsInput();
+}
+
 void SPIRVShaderEffect::Render(Effect* eff, const SettingsMap& SettingsMap, RenderBuffer& buffer) {
     // XL_NO_NATIVE_SHADER=1 falls back to the previous path (OpenGL where it
     // still exists) for diagnostics/comparison.
@@ -226,7 +242,7 @@ void SPIRVShaderEffect::Render(Effect* eff, const SettingsMap& SettingsMap, Rend
         return;
     }
 
-    const int slot = id + 2 * EffectManager::eff_LASTEFFECT; // distinct from the base ShaderRenderCache slot
+    const int slot = CacheSlot();
     auto* cache = static_cast<CacheBase*>(buffer.infoCache[slot]);
     if (cache == nullptr) {
         cache = newCache();

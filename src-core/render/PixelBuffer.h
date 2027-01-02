@@ -351,8 +351,9 @@ private:
         //             the render loop after it clears a layer that then gets no
         //             effect; lets an idle layer skip its per-frame clear.
         //  ZeroLoad - the last SetColors read all-zero channel data over
-        //             zeroLoadRanges, and the pixels and nodes still hold what
-        //             it left; lets SetColors skip reloading the same zeros.
+        //             zeroLoadRanges, and the pixels and the nodes it wrote still
+        //             hold what it left; lets SetColors skip reloading the
+        //             same zeros.
         // Only the render loop sets Clear and only SetColors sets ZeroLoad.
         // Every PixelBufferClass method that writes the layer's pixels calls
         // markWritten(); one that writes only its nodes calls
@@ -381,6 +382,8 @@ private:
         // sets ZeroLoad, never carried over from an older node set.
         std::vector<std::pair<uint32_t, uint32_t>> zeroLoadRanges;
         unsigned int zeroLoadNumChannels = 0;
+        // Whether that load wrote the plain RGB nodes too, not only their pixels.
+        bool zeroLoadPlainNodes = false;
         // On a buffer with dimming curves: each distinct (model, colour the
         // zero channels gave) of that load and what the model's curve turned it
         // into. A skip re-runs the curves on these colours and needs the same
@@ -539,6 +542,7 @@ private:
     void InvalidateOutputMap();
     void ApplyNodeDimmingCurve(NodeBaseClass& n) const;
     static void BuildInputMap(RenderBuffer& rb);
+    bool BlendMayReadPlainNodes(int layer) const;
     void WriteDrivenNodes(unsigned char* fdata, const std::vector<bool>& restrictRange, unsigned int numChannels);
     void WriteDeferredColors(unsigned char* fdata, const ChannelRestriction& restriction, unsigned int numChannels);
 
@@ -586,6 +590,12 @@ public:
     // first is wasted work. A DMX buffer's SetPixel only writes the fixture's
     // channels, and a Per Model layer's clear also clears its model buffers.
     bool CanvasPreloadWritesWholeLayer(int layer) const;
+    // Whether a canvas pre-load from these layers would leave nothing behind but
+    // the layer's pixels, so that it can be left out if those are not read. (On
+    // layer 0 it also writes the nodes, which the frame's final blend replaces.)
+    // One with a layer to blend also changes the accumulator, which the next
+    // blend with none publishes.
+    bool CanvasPreloadFillsOnlyLayer(int layer, const std::vector<bool>& validLayers) const;
     void GetNodeChannelValues(size_t nodenum, unsigned char* buf);
     void SetNodeChannelValues(size_t nodenum, const unsigned char* buf);
     xlColor GetNodeColor(size_t nodenum) const;
@@ -674,7 +684,8 @@ public:
     // GetColors writes seqData from it through a precomputed channel map, in
     // node order (so a channel two nodes share still gets the later one).  The
     // nodes are brought up to date on demand (FlushDeferredNodeColors) by any
-    // accessor that reads them.  `colors` must stay valid until GetColors.
+    // accessor that reads them.  `colors` must stay valid until then, so a
+    // blend that writes that array flushes first.
     bool DeferNodeColors(const xlColor* colors, size_t count);
     void FlushDeferredNodeColors() const;
     // For debug readers between the blend and GetColors (XL_EFFSUM,

@@ -688,9 +688,11 @@ private:
     const Model *model;
     friend class PixelBufferClass;
     // Node colours are only kept up to date on layer 0 (final blend, possibly
-    // deferred - see PixelBufferClass::DeferNodeColors) and on the model-blend
-    // data layer SetColors fills. A canvas pre-load on any other layer writes
-    // its pixels but not its nodes, so nothing may read node colours there.
+    // deferred - see PixelBufferClass::DeferNodeColors) and, for the nodes the
+    // blend can read them of, on the model-blend data layer SetColors fills: a
+    // plain RGB node gets only its pixels unless BlendMayReadPlainNodes. A
+    // canvas pre-load on any other layer writes its pixels but not its nodes,
+    // so nothing may read node colours there.
     std::vector<NodeBaseClassPtr> Nodes;
     TextDrawingContext *_textDrawingContext = nullptr;
 

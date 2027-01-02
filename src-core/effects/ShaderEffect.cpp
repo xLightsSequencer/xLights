@@ -1128,11 +1128,28 @@ unsigned ShaderEffect::programIdForShaderCode(ShaderConfig* cfg, ShaderRenderCac
     return programId;
 }
 
+// Render either fills the whole buffer with an error colour or reads back a
+// cleared framebuffer of the buffer's size.
+bool ShaderEffect::OverwritesBufferUnread(const SettingsMap& settings, const RenderBuffer& buffer) const
+{
+    const auto it = buffer.infoCache.find(id);
+    if (it == buffer.infoCache.end() || it->second == nullptr) {
+        return false;
+    }
+    const ShaderConfig* config = static_cast<const ShaderRenderCache*>(it->second)->_shaderConfig;
+    return config != nullptr && config->GetFilename() == settings.Get("0FILEPICKERCTRL_IFS", "") && !config->ReadsInput();
+}
+
 #else // TARGET_OS_IPHONE — no GL; MetalShaderEffect overrides Render, so this should never run
 
 void ShaderEffect::Render(Effect* eff, const SettingsMap& SettingsMap, RenderBuffer& buffer)
 {
     setRenderBufferAll(buffer, xlRED);
+}
+
+bool ShaderEffect::OverwritesBufferUnread(const SettingsMap& settings, const RenderBuffer& buffer) const
+{
+    return false;
 }
 
 void ShaderEffect::preparePixelTextures(RenderBuffer& buffer, bool shadersInit, unsigned fbId) {
@@ -1482,6 +1499,14 @@ ShaderConfig::ShaderConfig(const std::string& filename, const std::string& code,
     _hasRendersize = Contains(shaderCode, "RENDERSIZE");
     _hasTime = Contains(shaderCode, "TIME");
     _hasCoord = Contains(shaderCode, "xl_FragCoord");
+
+    // The input is texSampler, and the IMG_ functions take it as an argument:
+    // code that reads it names it or another sampler, unless a macro pastes the
+    // name together or a line ends inside it.
+    std::string joined = shaderCode;
+    Replace(joined, "\\\r\n", "");
+    Replace(joined, "\\\n", "");
+    _readsInput = Contains(joined, "ampler") || Contains(joined, "##");
 
     _code = "#version 330\n\n";
     // Hoist ALL #extension directives to immediately after #version, ahead of
