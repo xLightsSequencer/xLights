@@ -26,6 +26,7 @@
 #include "models/ViewObject.h"
 #include "utils/ExternalHooks.h"
 #include "utils/FileUtils.h"
+#include "utils/ShowAutosave.h"
 #include "utils/string_utils.h"
 
 #ifdef _WIN32
@@ -1163,11 +1164,16 @@ bool SequencePackage::Repack(const std::filesystem::path& targetXsqz)
          it != std::filesystem::recursive_directory_iterator();
          ++it) {
         const auto& entry = *it;
+        std::string filename = entry.path().filename().string();
+        // Presence and autosaves name the people and devices that had it open
+        if (entry.is_directory() && ShowAutosave::IsShowStateDirName(filename)) {
+            it.disable_recursion_pending();
+            continue;
+        }
         if (!entry.is_regular_file()) {
             continue;
         }
 
-        std::string filename = entry.path().filename().string();
         // Skip Finder cruft and autosave backups that don't belong in a package
         if (filename == ".DS_Store" || filename.rfind(".xbkp") != std::string::npos) {
             continue;

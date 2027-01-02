@@ -530,6 +530,9 @@ extension SequencerViewModel {
         if isSequenceLoaded {
             return "Close the open sequence before joining a session."
         }
+        if isBusyLoading {
+            return "xLights is still loading. Try again when it finishes."
+        }
         collab.joinReport = nil
         collab.endNotice = nil
         var err: NSString?

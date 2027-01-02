@@ -95,7 +95,12 @@ struct XLightsApp: App {
                 // larger forces content to overflow the screen edges
                 // in portrait, clipping row headings and list views.
                 .frame(minWidth: 700, minHeight: 700)
+                // A file from outside goes to the open main window; iPadOS
+                // makes a new one for each file otherwise. The windows below
+                // have no `onOpenURL`, so they must not get one.
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         }
+        .handlesExternalEvents(matching: ["*"])
         .windowResizability(.contentSize)
         .commands {
             XLSequencerCommands(viewModel: viewModel)
@@ -158,7 +163,9 @@ struct XLightsApp: App {
         WindowGroup("House Preview", id: "house-preview") {
             DetachedHousePreviewRoot()
                 .environment(viewModel)
+                .handlesExternalEvents(preferring: [], allowing: [])
         }
+        .handlesExternalEvents(matching: [])
         .defaultSize(width: 560, height: 360)
         .windowResizability(.contentSize)
 
@@ -166,7 +173,9 @@ struct XLightsApp: App {
         WindowGroup("Model Preview", id: "model-preview") {
             DetachedModelPreviewRoot()
                 .environment(viewModel)
+                .handlesExternalEvents(preferring: [], allowing: [])
         }
+        .handlesExternalEvents(matching: [])
         .defaultSize(width: 420, height: 320)
         .windowResizability(.contentSize)
 
@@ -180,7 +189,9 @@ struct XLightsApp: App {
         WindowGroup(id: "inspector-tab", for: InspectorTab.self) { $tab in
             DetachedInspectorRoot(tab: tab ?? .effect)
                 .environment(viewModel)
+                .handlesExternalEvents(preferring: [], allowing: [])
         }
+        .handlesExternalEvents(matching: [])
         .defaultSize(width: 380, height: 620)
         .windowResizability(.contentSize)
 
@@ -191,7 +202,9 @@ struct XLightsApp: App {
             LayoutEditorWindowRoot()
                 .environment(viewModel)
                 .modifier(AutomationPromptModifier(viewModel: viewModel))
+                .handlesExternalEvents(preferring: [], allowing: [])
         }
+        .handlesExternalEvents(matching: [])
         .defaultSize(width: 1100, height: 720)
         .windowResizability(.contentSize)
     }
@@ -206,14 +219,10 @@ struct ContentView: View {
 
     @State private var showMediaManager = false
 
-    /// Autosave recovery state. When a sequence opens with an
-    /// autosave `.xbkp` alongside its `.xsq` that this device wrote
-    /// (or an older version did) holding changes the `.xsq` lacks, we
-    /// ask the user to recover or keep it. Checked once per open; the
-    /// `lastCheckedSequencePath` guard prevents re-offering on
-    /// every re-render of the shell.
-    @State private var autosaveRecovery: XLAutosaveOffer? = nil
-    @State private var lastCheckedSequencePath: String = ""
+    /// This window among `viewModel.mainWindows`.
+    @State private var windowID = UUID()
+
+    private var isInFront: Bool { viewModel.mainWindows.front == windowID }
 
     // F-5 detach-state persistence. iPadOS's native scene restoration
     // is disabled (sessions destroyed at launch to avoid geometry
@@ -227,24 +236,8 @@ struct ContentView: View {
     @AppStorage("f5.inspectorTabsDetachedOnClose")
     private var inspectorTabsDetachedCSV: String = ""
 
-    /// Guards the post-launch auto-open so it only fires once per
-    /// ContentView instance (the view reappears during sheet
-    /// presentations etc.).
-    @State private var didRestoreDetachedScenes: Bool = false
-
-    /// Guards the deferred show-folder restore so it runs once even
-    /// across `.task` re-invocations (sheet present/dismiss cycles).
-    @State private var didKickoffShowFolderRestore: Bool = false
-
-    /// G-3 — sequence URL handed to us by the system (Files /
-    /// AirDrop / share sheet) before the show folder finished
-    /// loading, or while another load or open was in progress.
-    /// Replayed via the `viewModel.isShowFolderLoaded` and
-    /// `viewModel.isBusyLoading` onChanges below.
-    @State private var pendingOpenURL: URL? = nil
-
     private var isReadyForStartupTip: Bool {
-        viewModel.isShowFolderLoaded && !viewModel.isBusyLoading && pendingOpenURL == nil && scenePhase == .active
+        viewModel.isShowFolderLoaded && !viewModel.isBusyLoading && viewModel.mainWindows.waitingURL == nil && scenePhase == .active
     }
 
     private var isUserBusy: Bool {
@@ -252,22 +245,13 @@ struct ContentView: View {
             viewModel.layoutEditorOpen || viewModel.showFolderBackupInProgress || viewModel.showFolderBackupResult != nil
     }
 
-    private static var isPresentingAnything: Bool {
+    fileprivate static var isPresentingAnything: Bool {
         UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .filter { $0.activationState != .background }
             .flatMap(\.windows)
             .contains { $0.rootViewController?.presentedViewController != nil }
     }
-
-    /// User-facing error when an incoming package (`.xsqz` tapped
-    /// in Files) can't be copied into the app sandbox. Non-nil
-    /// values surface an alert; the caller sets this from the
-    /// URL-handling path.
-    @State private var openURLErrorMessage: String? = nil
-    // Set when a `.xbkp` backup is opened directly so we can sheet a
-    // "this is a backup" notice offering Save As.
-    @State private var backupOpenNoticeName: String? = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -329,6 +313,7 @@ struct ContentView: View {
                     SequencePickerView(showFolderConfig: $showFolderConfig)
                 } else {
                     SequencerView()
+                        .id(viewModel.closedSequences)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -557,7 +542,9 @@ struct ContentView: View {
                 onCommit: { viewModel.applyMissingModelDecisions($0) },
                 onCancel: { viewModel.cancelMissingModelPrompt() })
         }
+        .modifier(MainWindowModifier(windows: viewModel.mainWindows, windowID: windowID))
         .onAppear {
+            guard viewModel.mainWindows.claimFirstWindowWork() else { return }
             // Auto-open the dialog on first launch when nothing is configured.
             if !viewModel.isShowFolderLoaded && FolderConfig.showFolder == nil {
                 showFolderConfig = true
@@ -565,7 +552,7 @@ struct ContentView: View {
             // F-5: re-open detached scenes that were open at the
             // last main-close, honouring the user's working layout
             // without relying on iPadOS's broken auto-restoration.
-            restoreDetachedScenesIfNeeded()
+            restoreDetachedScenes()
         }
         // Show-folder restore is deferred to here (instead of running
         // synchronously in `XLightsApp.init`) so the first frame draws
@@ -577,8 +564,7 @@ struct ContentView: View {
         // responsive and `isShowFolderLoaded` flips when the background
         // load completes.
         .task {
-            guard !didKickoffShowFolderRestore else { return }
-            didKickoffShowFolderRestore = true
+            guard !viewModel.didTryRestore else { return }
             // First `.task` after the initial render: this is the closest we
             // get to "first frame drawn" from inside the app, and it is the
             // boundary MXAppLaunchDiagnostic measures to.
@@ -622,6 +608,7 @@ struct ContentView: View {
         // support is intentionally deferred — SequencePackage
         // extraction isn't plumbed into the iPad bridge yet.
         .onOpenURL { url in
+            viewModel.mainWindows.shown(windowID, inFront: true)
             handleIncomingSequenceURL(url)
         }
         .onChange(of: viewModel.isSequenceLoaded) { _, loaded in
@@ -640,8 +627,8 @@ struct ContentView: View {
                     showFolderConfig = false
                 }
             } else {
-                autosaveRecovery = nil
-                lastCheckedSequencePath = ""
+                viewModel.mainWindows.autosaveOffer = nil
+                viewModel.mainWindows.autosaveCheckedPath = ""
             }
         }
         // G-3 — replay any deferred Open-in-xLights once the show
@@ -650,13 +637,13 @@ struct ContentView: View {
         // `.xsqz` taps only defer while a load or open is in progress,
         // since the package brings its own show folder.
         .onChange(of: viewModel.isShowFolderLoaded) { _, loaded in
-            guard loaded, let url = pendingOpenURL else { return }
-            pendingOpenURL = nil
+            guard loaded, let url = viewModel.mainWindows.waitingURL else { return }
+            viewModel.mainWindows.waitingURL = nil
             handleIncomingSequenceURL(url)
         }
         .onChange(of: viewModel.isBusyLoading) { _, busy in
-            guard !busy, let url = pendingOpenURL else { return }
-            pendingOpenURL = nil
+            guard !busy, let url = viewModel.mainWindows.waitingURL else { return }
+            viewModel.mainWindows.waitingURL = nil
             handleIncomingSequenceURL(url)
         }
         // F-1 runtime coupling — when the main window is about to
@@ -692,6 +679,9 @@ struct ContentView: View {
                 scene.activationState == .foregroundActive
             }
             guard siblingsActive else { return }
+            // Another main window still shows the sequence and its panes, and
+            // would be one of the scenes destroyed below.
+            guard !viewModel.mainWindows.hasOtherOnScreen(than: windowID) else { return }
 
             if viewModel.isDirty {
                 _ = viewModel.saveSequence(interactive: false)
@@ -735,29 +725,29 @@ struct ContentView: View {
             guard newPhase == .background else { return }
             snapshotDetachState()
         }
-        .alert("Couldn't open package",
-               isPresented: Binding(
-                get: { openURLErrorMessage != nil },
-                set: { if !$0 { openURLErrorMessage = nil } }
-               )) {
-            Button("OK", role: .cancel) { openURLErrorMessage = nil }
-        } message: {
-            Text(openURLErrorMessage ?? "")
-        }
+        .modifier(OpenFromOutsideModifier(
+            viewModel: viewModel, windowID: windowID,
+            onOpen: { handleIncomingSequenceURL($0.url, answered: $0.answered) },
+            onFailure: {
+                // That backup is not open.
+                viewModel.mainWindows.backupNoticeName = nil
+                // The setup prompt would keep the message waiting.
+                if !viewModel.isShowFolderLoaded { showFolderConfig = false }
+            }))
         .alert("Opened a Backup File",
                isPresented: Binding(
-                get: { backupOpenNoticeName != nil },
-                set: { if !$0 { backupOpenNoticeName = nil } }
+                get: { isInFront && viewModel.mainWindows.backupNoticeName != nil },
+                set: { if !$0 && isInFront { viewModel.mainWindows.backupNoticeName = nil } }
                )) {
             Button("Save As…") {
-                backupOpenNoticeName = nil
+                viewModel.mainWindows.backupNoticeName = nil
                 viewModel.saveAsRequestToken &+= 1
             }
             Button("Keep Editing Backup", role: .cancel) {
-                backupOpenNoticeName = nil
+                viewModel.mainWindows.backupNoticeName = nil
             }
         } message: {
-            Text("\(backupOpenNoticeName ?? "This file") is an xLights autosave backup (.xbkp), not a normal sequence. Use Save As to write your changes to a regular .xsq file.")
+            Text("\(viewModel.mainWindows.backupNoticeName ?? "This file") is an xLights autosave backup (.xbkp), not a normal sequence. Use Save As to write your changes to a regular .xsq file.")
         }
         .showFileConflictAlert(
             Binding(get: { viewModel.saveConflict },
@@ -776,8 +766,7 @@ struct ContentView: View {
                                         viewModel.reloadPresets()
                                         viewModel.finishIncomingShowChangesReview()
                                     }))
-        .modifier(SequenceAutosaveRecoveryModifier(viewModel: viewModel,
-                                                   offer: $autosaveRecovery))
+        .modifier(SequenceAutosaveRecoveryModifier(viewModel: viewModel, windowID: windowID))
         .modifier(ShowFolderNoticesModifier(viewModel: viewModel))
         // F-1 scene title — propagates to the iPadOS 26 Window menu's
         // "Open Windows" listing. Without this, the nested
@@ -819,7 +808,7 @@ struct ContentView: View {
     /// reads/writes work after the app relaunches, then routes
     /// into the standard `openSequence` flow. If the show folder
     /// isn't loaded yet, or a load or open is in progress, we wait —
-    /// the open is queued in `pendingOpenURL` and re-tried when that
+    /// the open is queued in `waitingURL` and re-tried when that
     /// ends.
     ///
     /// `.xsqz` (sequence package) taps route to the packaged-open
@@ -828,17 +817,62 @@ struct ContentView: View {
     /// even on first launch before any show folder is configured —
     /// this is the primary review/self-service flow (reviewer
     /// downloads an `.xsqz`, taps it, the app opens it end-to-end).
-    private func handleIncomingSequenceURL(_ url: URL) {
+    ///
+    /// Opening it closes the open sequence, so unsaved changes are asked
+    /// about first. `answered` says which of them were, and `closed` that
+    /// the open sequence or session was closed for this file.
+    private func handleIncomingSequenceURL(_ url: URL,
+                                           answered: Set<IncomingFile.Question> = [],
+                                           closed: Bool = false) {
         let path = url.path
         guard !path.isEmpty else { return }
+        let file = IncomingFile(url: url, answered: answered)
+        let windows = viewModel.mainWindows
+        // The newest file replaces one that is still waiting. When it needs a
+        // question too, the one on the screen is then about this file.
+        windows.waitingURL = nil
+        windows.held = nil
+        viewModel.dropWaitingOpens()
+        defer { if windows.held == nil { windows.withdrawQuestion() } }
         // A load or open in progress would drop this one (after a package
         // was already copied into the sandbox for it). Replayed when it ends.
         if viewModel.isBusyLoading {
-            pendingOpenURL = url
+            windows.waitingURL = url
+            return
+        }
+        let overPackage = viewModel.isSequenceLoaded && viewModel.document.isPackagedSequence()
+        if !file.isPackage && overPackage && !viewModel.hasShowFolderAfterPackage {
+            // Closing the package would leave no show folder to open it with.
+            viewModel.openErrorMessage =
+                "Couldn't open \(url.lastPathComponent). It needs a show folder, and none is set up. "
+                + "Close the open sequence and choose a show folder first."
+            return
+        }
+        if file.question(viewModel) != nil {
+            windows.held = file
+            return
+        }
+        // A session ends with its sequence, and a session or package can have
+        // its own show folder. Close puts ours back; the file is opened once
+        // that has loaded. A package closes the open sequence itself, after
+        // checking the file, so here only when our folder must come back.
+        let collab = viewModel.collab
+        let closeFirst = file.isPackage
+            ? collab.restoreShowFolderOnClose || (collab.inSession && !viewModel.isSequenceLoaded)
+            : collab.inSession || collab.clientDocument || overPackage
+        if closeFirst && !closed {
+            Task {
+                await viewModel.closeSequence()
+                if let newer = windows.waitingURL {
+                    handleIncomingSequenceURL(newer)
+                } else {
+                    handleIncomingSequenceURL(url, answered: answered, closed: true)
+                }
+            }
             return
         }
 
-        if isPackageURL(url) {
+        if file.isPackage {
             // `.xsqz` on iOS: the URL typically points at
             // `~/Library/Mobile Documents/...` (iCloud Drive) or
             // another Files-provider location outside our sandbox.
@@ -862,14 +896,23 @@ struct ContentView: View {
                     copyPackageToSandbox(originalURL: url)
                 }.value
                 guard let sandboxURL else {
-                    openURLErrorMessage =
+                    viewModel.openErrorMessage =
                         "Couldn't open \(url.lastPathComponent). "
                         + "xLights was unable to read the file from its source — if it lives in iCloud Drive, "
                         + "make sure the item is downloaded and try again."
                     return
                 }
+                // A show folder chosen during the copy loads first. The package
+                // loads its own, and the two must not overlap.
+                if viewModel.isLoadingFirstShowFolder {
+                    try? FileManager.default.removeItem(at: sandboxURL.deletingLastPathComponent())
+                    windows.waitingURL = windows.waitingURL ?? url
+                    return
+                }
                 viewModel.openPackagedSequence(sandboxPath: sandboxURL.path,
-                                                originalURL: url)
+                                                originalURL: url,
+                                                discardingChanges: answered.contains(.sequence),
+                                                discardingLayout: answered.contains(.layout))
             }
             return
         }
@@ -891,55 +934,44 @@ struct ContentView: View {
         // a "this is a backup" notice offering Save As so the user lands on a
         // real `.xsq` rather than editing the backup in place.
         if url.pathExtension.lowercased() == "xbkp" {
-            backupOpenNoticeName = url.lastPathComponent
+            windows.backupNoticeName = url.lastPathComponent
         }
 
         if viewModel.isShowFolderLoaded {
             viewModel.openSequence(path: path)
         } else {
-            pendingOpenURL = url
+            windows.waitingURL = url
         }
     }
 
-    /// True iff the URL's pathExtension marks it as a sequence
-    /// package the iPad bridge can unpack. Matches
-    /// `SequencePackage`'s constructor detection on the core side.
-    private func isPackageURL(_ url: URL) -> Bool {
-        let ext = url.pathExtension.lowercased()
-        return ext == "xsqz" || ext == "zip" || ext == "piz"
-    }
-
-    /// Run once per open: surface the recovery alert when the
-    /// `.xbkp` beside the `.xsq` should be offered back.
+    /// Run once per open, whatever the number of windows: surface the
+    /// recovery alert when the `.xbkp` beside the `.xsq` should be
+    /// offered back.
     private func checkAutosaveRecovery() {
         let path = viewModel.document.currentSequencePath()
-        guard !path.isEmpty, path != lastCheckedSequencePath else { return }
+        let windows = viewModel.mainWindows
+        guard !path.isEmpty, path != windows.autosaveCheckedPath else { return }
         // Reopened after a failed restore, and that alert is still up.
         // The next open asks again.
         guard viewModel.autosaveRecoveryError == nil else { return }
-        lastCheckedSequencePath = path
-        autosaveRecovery = viewModel.recoverableBackup()
+        windows.autosaveCheckedPath = path
+        windows.autosaveOffer = viewModel.recoverableBackup()
     }
 
     /// F-5 — re-opens any detached scenes that the user had open
-    /// at the last main-close. Idempotent (guarded by
-    /// `didRestoreDetachedScenes`), so repeated `onAppear` calls
-    /// triggered by sheet presentations don't respawn scenes.
+    /// at the last main-close, except those still on the screen.
     ///
     /// Deferred to the next run loop so SwiftUI has finished
     /// constructing the main scene before we try to open siblings
     /// — opening during the main's own `onAppear` is racy with
     /// the scene session hand-off.
-    private func restoreDetachedScenesIfNeeded() {
-        guard !didRestoreDetachedScenes else { return }
-        didRestoreDetachedScenes = true
-
+    private func restoreDetachedScenes() {
         DispatchQueue.main.async {
-            if houseDetachedOnClose {
+            if houseDetachedOnClose && !viewModel.housePreviewDetached {
                 viewModel.pendingDetachTokens.insert("house-preview")
                 openWindow(id: "house-preview")
             }
-            if modelDetachedOnClose {
+            if modelDetachedOnClose && !viewModel.modelPreviewDetached {
                 viewModel.pendingDetachTokens.insert("model-preview")
                 openWindow(id: "model-preview")
             }
@@ -947,7 +979,7 @@ struct ContentView: View {
                 .split(separator: ",")
                 .map(String.init)
                 .compactMap(InspectorTab.init(rawValue:))
-            for tab in tabs {
+            for tab in tabs where !viewModel.detachedInspectorTabs.contains(tab.rawValue) {
                 viewModel.pendingDetachTokens.insert("inspector-tab:\(tab.rawValue)")
                 openWindow(id: "inspector-tab", value: tab)
             }
@@ -1643,6 +1675,241 @@ private struct ShowFolderBackupAlertsModifier: ViewModifier {
     }
 }
 
+/// A file from outside the app (Files, AirDrop).
+struct IncomingFile {
+    /// Unsaved changes that opening it can drop.
+    enum Question { case sequence, layout }
+
+    let id = UUID()
+    let url: URL
+    var answered: Set<Question> = []
+
+    /// True iff the URL's pathExtension marks it as a sequence
+    /// package the iPad bridge can unpack. Matches
+    /// `SequencePackage`'s constructor detection on the core side.
+    var isPackage: Bool {
+        let ext = url.pathExtension.lowercased()
+        return ext == "xsqz" || ext == "zip" || ext == "piz"
+    }
+
+    /// What to ask before opening it, or nil when it can be opened.
+    @MainActor func question(_ viewModel: SequencerViewModel) -> Question? {
+        if !answered.contains(.sequence) && viewModel.checkDirtyNow() { return .sequence }
+        // A package loads its own show folder over ours.
+        if isPackage && !answered.contains(.layout) && viewModel.hasUnsavedLayoutOfOwnShow { return .layout }
+        return nil
+    }
+}
+
+/// The main windows and what they share. They show one document, so a file
+/// from outside is asked about once, in the window in front, and the answer
+/// counts for all of them.
+@Observable @MainActor
+final class MainWindows {
+    /// The window that shows what is below.
+    private(set) var front: UUID?
+    /// The open windows, and whether each is on the screen.
+    @ObservationIgnored private var open: [UUID: Bool] = [:]
+    @ObservationIgnored private var didFirstWindowWork = false
+
+    /// A file to open when the running load or open ends.
+    var waitingURL: URL?
+    /// A file to ask about, until the question is on the screen.
+    var held: IncomingFile?
+    private(set) var asked: IncomingFile?
+    private(set) var question: IncomingFile.Question = .sequence
+    var asking = false
+
+    /// The `.xbkp` that was opened as a sequence.
+    var backupNoticeName: String?
+    /// The autosave to offer back for the open sequence.
+    var autosaveOffer: XLAutosaveOffer?
+    @ObservationIgnored var autosaveCheckedPath = ""
+
+    func shown(_ id: UUID, inFront: Bool) {
+        open[id] = true
+        if inFront || front.map({ open[$0] != true }) ?? true { bringToFront(id) }
+    }
+
+    func hidden(_ id: UUID) {
+        if open[id] != nil { open[id] = false }
+        passFrontOn(from: id)
+    }
+
+    func closed(_ id: UUID) {
+        open[id] = nil
+        passFrontOn(from: id)
+        guard open.isEmpty else { return }
+        didFirstWindowWork = false
+        waitingURL = nil
+        held = nil
+        withdrawQuestion()
+        backupNoticeName = nil
+    }
+
+    func hasOtherOnScreen(than id: UUID) -> Bool {
+        open.contains { $0.key != id && $0.value }
+    }
+
+    /// True for the first window: a window opened beside it must not show the
+    /// setup prompt or bring back the detached panes again.
+    func claimFirstWindowWork() -> Bool {
+        defer { didFirstWindowWork = true }
+        return !didFirstWindowWork
+    }
+
+    func ask(_ question: IncomingFile.Question, about file: IncomingFile) {
+        asked = file
+        self.question = question
+        asking = true
+    }
+
+    func withdrawQuestion() {
+        asking = false
+        asked = nil
+    }
+
+    private func passFrontOn(from id: UUID) {
+        if front == id, let other = open.first(where: { $0.value })?.key { bringToFront(other) }
+    }
+
+    private func bringToFront(_ id: UUID) {
+        guard front != id else { return }
+        front = id
+        // The question moves along, once nothing else is in its way there.
+        if asking {
+            held = held ?? asked
+            withdrawQuestion()
+        }
+    }
+}
+
+/// Keeps `MainWindows` up to date about one window.
+private struct MainWindowModifier: ViewModifier {
+    let windows: MainWindows
+    let windowID: UUID
+    @Environment(\.scenePhase) private var scenePhase
+    // False for a window that is on the screen beside the one in use.
+    @Environment(\.appearsActive) private var appearsActive
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { windows.shown(windowID, inFront: false) }
+            .onDisappear { windows.closed(windowID) }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background {
+                    windows.hidden(windowID)
+                } else {
+                    windows.shown(windowID, inFront: false)
+                }
+            }
+            .onChange(of: scenePhase == .active && appearsActive, initial: true) { _, inFront in
+                if inFront { windows.shown(windowID, inFront: true) }
+            }
+    }
+}
+
+/// What a file from outside the app can need: the question Close asks
+/// (`SequencerView`) when the open sequence has unsaved changes, and the
+/// alert saying that a file was not opened. Both wait until no sheet or
+/// other question is on the screen, which could keep them from appearing.
+private struct OpenFromOutsideModifier: ViewModifier {
+    let viewModel: SequencerViewModel
+    let windowID: UUID
+    let onOpen: (IncomingFile) -> Void
+    let onFailure: () -> Void
+
+    @State private var showingError = false
+
+    private var windows: MainWindows { viewModel.mainWindows }
+    private var isInFront: Bool { windows.front == windowID }
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: isInFront ? windows.held?.id : nil) {
+                guard isInFront, windows.held != nil,
+                      await screenIsFree(afterError: true), let file = windows.held else { return }
+                windows.held = nil
+                // The sequence may be saved or closed by now, or closing.
+                guard !viewModel.isBusyLoading, let needed = file.question(viewModel) else {
+                    onOpen(file)
+                    return
+                }
+                windows.ask(needed, about: file)
+            }
+            .onChange(of: viewModel.openErrorMessage, initial: true) { _, message in
+                if message != nil { onFailure() }
+            }
+            .task(id: isInFront ? viewModel.openErrorMessage : nil) {
+                guard isInFront, viewModel.openErrorMessage != nil else {
+                    showingError = false
+                    return
+                }
+                guard await screenIsFree(afterError: false), viewModel.openErrorMessage != nil else { return }
+                showingError = true
+            }
+            .confirmationDialog(windows.question == .layout ? "Unsaved Layout Changes" : "Unsaved Changes",
+                                isPresented: Binding(
+                                    get: { windows.asking && isInFront },
+                                    set: { if isInFront { windows.asking = $0 } }),
+                                titleVisibility: .visible) {
+                if windows.question == .sequence {
+                    Button("Save and Close") { saveThenOpen() }
+                }
+                Button("Discard Changes", role: .destructive) { discardThenOpen() }
+                Button("Cancel", role: .cancel) { if isInFront { windows.held = nil } }
+            } message: {
+                Text(windows.question == .layout
+                     ? "Opening this package drops the unsaved changes to the layout and controllers. To keep them, cancel and save them in the Edit Layout window."
+                     : "This sequence has unsaved changes.")
+            }
+            .alert("Cannot Open Sequence",
+                   isPresented: Binding(
+                    get: { showingError },
+                    set: {
+                        guard !$0 else { return }
+                        showingError = false
+                        if isInFront { viewModel.openErrorMessage = nil }
+                    })) {
+                Button("OK", role: .cancel) { }
+            } message: {
+                Text(viewModel.openErrorMessage ?? "")
+            }
+    }
+
+    /// False when a newer file or message took over.
+    private func screenIsFree(afterError: Bool) async -> Bool {
+        while windows.asking || ContentView.isPresentingAnything || (afterError && viewModel.openErrorMessage != nil) {
+            try? await Task.sleep(for: .milliseconds(300))
+            if Task.isCancelled { return false }
+        }
+        return !Task.isCancelled
+    }
+
+    /// The newest file: one that came while the question was up is in `held`.
+    private func takeFile() -> IncomingFile? {
+        defer { windows.held = nil }
+        return windows.held ?? windows.asked
+    }
+
+    private func discardThenOpen() {
+        guard var file = takeFile() else { return }
+        file.answered.formUnion(windows.asked?.answered ?? [])
+        file.answered.insert(windows.question)
+        onOpen(file)
+    }
+
+    private func saveThenOpen() {
+        guard let file = takeFile() else { return }
+        if !viewModel.checkDirtyNow() || viewModel.saveSequence() {
+            onOpen(file)
+        } else if viewModel.saveConflict == nil && !viewModel.collab.blocksPlainSave {
+            // For those two, saveSequence already shows something.
+            viewModel.openErrorMessage = "The open sequence could not be saved, so \(file.url.lastPathComponent) was not opened."
+        }
+    }
+}
+
 /// Wording shared by the layout and sequence autosave recovery prompts.
 private enum AutosaveRecoveryText {
     static func when(_ offer: XLAutosaveOffer) -> String {
@@ -1709,13 +1976,19 @@ private struct LayoutAutosaveRecoveryModifier: ViewModifier {
 /// `.xbkp` beside the `.xsq` should be offered back.
 private struct SequenceAutosaveRecoveryModifier: ViewModifier {
     let viewModel: SequencerViewModel
-    @Binding var offer: XLAutosaveOffer?
+    let windowID: UUID
+
+    private var isInFront: Bool { viewModel.mainWindows.front == windowID }
+    private var offer: XLAutosaveOffer? {
+        get { viewModel.mainWindows.autosaveOffer }
+        nonmutating set { viewModel.mainWindows.autosaveOffer = newValue }
+    }
 
     func body(content: Content) -> some View {
         content.alert(offer.map { AutosaveRecoveryText.title($0) } ?? "",
                       isPresented: Binding(
-                        get: { offer != nil },
-                        set: { if !$0 { offer = nil } }),
+                        get: { isInFront && offer != nil },
+                        set: { if !$0 && isInFront { offer = nil } }),
                       presenting: offer) { o in
             switch o.kind {
             case .conflict:
@@ -1755,8 +2028,8 @@ private struct SequenceAutosaveRecoveryModifier: ViewModifier {
         }
         .alert("Autosave Not Recovered",
                isPresented: Binding(
-                get: { viewModel.autosaveRecoveryError != nil },
-                set: { if !$0 { viewModel.autosaveRecoveryError = nil } })) {
+                get: { isInFront && viewModel.autosaveRecoveryError != nil },
+                set: { if !$0 && isInFront { viewModel.autosaveRecoveryError = nil } })) {
             Button("OK", role: .cancel) { viewModel.autosaveRecoveryError = nil }
         } message: {
             Text(viewModel.autosaveRecoveryError ?? "")

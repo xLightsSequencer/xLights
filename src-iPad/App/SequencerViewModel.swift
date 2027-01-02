@@ -50,6 +50,7 @@ class SequencerViewModel {
     var document = XLSequenceDocument()
     /// Live collaboration (Collaboration.swift).
     var collab = CollabState()
+    let mainWindows = MainWindows()
     var automation = AutomationState()
     @ObservationIgnored var collabVisibleRange: (Int, Int) = (-1, -1)
     @ObservationIgnored var collabPresencePending = false
@@ -95,6 +96,28 @@ class SequencerViewModel {
     /// `.xsqz`. Wiped in closeSequence so repeated opens don't leak
     /// tmp dirs.
     @ObservationIgnored var packageSandboxDir: URL?
+
+    /// The unpacked package that took the place of the show folder, and what
+    /// closing it puts back, as the bridge does.
+    private struct PackageShow {
+        let folder: String
+        let replacedFolder: String?
+        let replacedWasLoaded: Bool
+    }
+    @ObservationIgnored private var packageShow: PackageShow?
+    /// The loaded show folder is an unpacked package, which nobody shares.
+    private var showFolderIsPackage: Bool {
+        packageShow != nil && showFolderPath == packageShow?.folder
+    }
+    /// Whether a show folder is loaded once the open package is closed.
+    var hasShowFolderAfterPackage: Bool {
+        showFolderIsPackage ? packageShow?.replacedWasLoaded == true : isShowFolderLoaded
+    }
+
+    /// The last save reached the sandbox copy, which the bridge counts as
+    /// saved, but not `packageOriginalURL`: there are still changes to save.
+    @ObservationIgnored private var packageCopyBackFailed = false
+
     /// Dirty marker mirrored from `XLSequenceDocument.isSequenceDirty`.
     /// Updated by the dirty-poll timer (500ms) while a sequence is
     /// loaded — toolbar Save / close-with-prompt key off it. Poll
@@ -169,6 +192,8 @@ class SequencerViewModel {
     var accessReprompt: AccessRepromptRequest?
     @ObservationIgnored private var accessRepromptQueue: [AccessRepromptRequest] = []
     @ObservationIgnored private var afterAccessQueueEmpty: (() -> Void)?
+    /// The sequence to open once access to its folder is granted again.
+    @ObservationIgnored private var sequenceAwaitingAccess: String?
 
     /// True while a `loadShowFolder` call is between its initial entry
     /// and its terminal `applyLoadResult` / `queueStaleRepromptsThenReload`
@@ -182,7 +207,7 @@ class SequencerViewModel {
     /// (latest wins) and fired when the current load terminates.
     private(set) var loadInFlight = false
     /// Until the launch restore has started, a configured folder counts as loading.
-    private var didTryRestore = false
+    private(set) var didTryRestore = false
     /// A load stopped to ask the user to re-grant access to its folders; it
     /// resumes once the re-prompt queue drains.
     private var awaitingShowFolderAccess = false
@@ -222,9 +247,11 @@ class SequencerViewModel {
         didSet { if oldValue && !openInFlight { runPendingLoadIfIdle() } }
     }
 
-    /// A load, open, create, close or package extract is using the document.
+    /// A load, open, create, close or package extract is using the document,
+    /// or a show folder load is about to: the one at launch, or one that waits
+    /// for access to its folders.
     var isBusyLoading: Bool {
-        loadInFlight || openInFlight || isExtractingPackage || loadingMessage != nil
+        isLoadingFirstShowFolder || openInFlight || isExtractingPackage || loadingMessage != nil
     }
 
     /// What `LoadingOverlay` shows over the main screen. Loads and opens run
@@ -249,6 +276,19 @@ class SequencerViewModel {
     func prepareToOpen(_ path: String) { preparingPath = path }
     func endPreparing(_ path: String) {
         if preparingPath == path { preparingPath = nil }
+    }
+
+    /// The identity of the sequencer view: goes up with each close, so that a
+    /// window in the background can't keep the Close question for the next
+    /// sequence.
+    private(set) var closedSequences = 0
+
+    /// Why a sequence or package was not opened; the app shell shows it.
+    var openErrorMessage: String?
+
+    private static func openFailedMessage(_ path: String) -> String {
+        "Couldn't open \((path as NSString).lastPathComponent). "
+            + "Try again. If it still fails, the file may be damaged or have no xLights sequence in it."
     }
 
     /// Post-load "missing model" reconciliation prompt. Populated by
@@ -1598,7 +1638,9 @@ class SequencerViewModel {
         finishLoad()
     }
 
-    /// Attempt to load the persisted show folder at app startup.
+    /// Attempt to load the persisted show folder at app startup, once per
+    /// launch: a second main window must not load it again over the changes
+    /// made since.
     /// Returns true if a show folder is configured (and a load is being
     /// kicked off). Since the load itself runs on a detached task,
     /// `isShowFolderLoaded` is generally still false at the moment this
@@ -1606,7 +1648,8 @@ class SequencerViewModel {
     /// with `.onChange` to react to completion.
     @discardableResult
     func restorePersistedShowFolder() -> Bool {
-        defer { didTryRestore = true }
+        guard !didTryRestore else { return false }
+        didTryRestore = true
         guard let path = FolderConfig.showFolder else { return false }
         let mediaFolders = FolderConfig.mediaFolders
         loadShowFolder(path: path, mediaFolders: mediaFolders)
@@ -1753,15 +1796,21 @@ class SequencerViewModel {
                 self.enqueueAccessReprompt(label: "sequence file",
                                             originalPath: path,
                                             pickPath: parent)
+                self.sequenceAwaitingAccess = path
                 self.afterAccessQueueEmpty = { [weak self] in
-                    guard let self else { return }
+                    guard let self, self.sequenceAwaitingAccess == path else { return }
+                    self.sequenceAwaitingAccess = nil
                     self.prepareToOpen(path)
                     Task {
                         defer { self.endPreparing(path) }
                         let ok = await Task.detached {
                             XLSequenceDocument.obtainAccess(toPath: path, enforceWritable: false)
                         }.value
-                        guard ok else { return }
+                        guard ok else {
+                            self.openErrorMessage = "Couldn't open \((path as NSString).lastPathComponent). "
+                                + "xLights has no access to its folder."
+                            return
+                        }
                         self.performOpenSequence(path: path, forceRender: forceRender)
                     }
                 }
@@ -1783,6 +1832,12 @@ class SequencerViewModel {
         }
     }
 
+    /// A newer file takes the place of a sequence that waits for an answer.
+    func dropWaitingOpens() {
+        pendingPresenceOpen = nil
+        sequenceAwaitingAccess = nil
+    }
+
     /// The user chose to open a sequence someone else has open.
     func openDespitePresence(_ warning: PresenceOpenWarning, readOnly: Bool) {
         pendingPresenceOpen = nil
@@ -1790,12 +1845,13 @@ class SequencerViewModel {
     }
 
     private func performOpenSequence(path: String, forceRender: Bool, forceReadOnly: Bool = false) {
-        if openInFlight {
+        if openInFlight || isExtractingPackage {
             print("performOpenSequence: ignoring concurrent open of \(path)")
             return
         }
         openInFlight = true
         openingPath = path
+        closedSequences += 1
 
         // The bridge's openSequence closes the current sequence first, on the
         // detached thread below — which destroys the Elements and reallocates
@@ -1874,7 +1930,14 @@ class SequencerViewModel {
             openInFlight = false
             openingPath = nil
         }
-        guard opened else { return }
+        guard opened else {
+            // performOpenSequence has already closed the one before it.
+            isDirty = false
+            sequenceName = nil
+            hasAudio = false
+            openErrorMessage = Self.openFailedMessage(path)
+            return
+        }
 
         isSequenceLoaded = true
         isDirty = false
@@ -1984,40 +2047,62 @@ class SequencerViewModel {
     /// unzip, and the main queue is the SwiftUI update thread.
     /// `isExtractingPackage` flips to true for the duration so UI
     /// shells can show a progress affordance.
-    /// Primary entry point for opening an `.xsqz` already located
-    /// inside the app sandbox (no iCloud / Files-provider plumbing
-    /// needed). Used by the internal Repack + Extract paths where
-    /// the sandbox constraint doesn't apply. iOS callers coming in
-    /// from a Files tap should use `openPackagedSequence(sandboxPath:
-    /// originalURL:)` below, which handles the copy-in + copy-out
-    /// book-ending.
-    func openPackagedSequence(path: String) {
-        openPackagedSequence(sandboxPath: path, originalURL: nil)
-    }
-
-    /// Open an `.xsqz` that was copied into the app sandbox from a
-    /// Files-provider URL. `originalURL` is the user-tapped URL we
+    ///
+    /// `sandboxPath` is a copy in a scratch folder made for this open;
+    /// closing the sequence, or failing to open it, removes that folder.
+    /// `originalURL` is the user-tapped URL we
     /// should copy back to on save — iCloud Drive / external items
     /// need this round-trip because their path-based filesystem
-    /// access is denied without special entitlements. Pass nil when
-    /// the package already lives inside the sandbox.
-    func openPackagedSequence(sandboxPath: String, originalURL: URL?) {
+    /// access is denied without special entitlements.
+    /// `discardingChanges`: the user chose to drop those of the open sequence,
+    /// and `discardingLayout` those of the layout and controllers.
+    func openPackagedSequence(sandboxPath: String, originalURL: URL?,
+                              discardingChanges: Bool = false, discardingLayout: Bool = false) {
+        let incomingDir = URL(fileURLWithPath: sandboxPath).deletingLastPathComponent()
         guard !isExtractingPackage, !openInFlight else {
             print("openPackagedSequence: ignoring \(sandboxPath) while the document is busy")
-            // An incoming copy made for this open is ours to remove; a
-            // package already in the sandbox (originalURL nil) is not.
-            if originalURL != nil {
-                try? FileManager.default.removeItem(
-                    at: URL(fileURLWithPath: sandboxPath).deletingLastPathComponent())
-            }
+            try? FileManager.default.removeItem(at: incomingDir)
             return
         }
         isExtractingPackage = true
 
+        Task {
+            // Before the open sequence is closed, so that a package that
+            // can't be read leaves it as it is.
+            let extracted = await Task.detached(priority: .userInitiated) { [document] in
+                document.extractPackage(atPath: sandboxPath)
+            }.value
+            // Another window or someone in the session can have changed the
+            // open sequence or the layout meanwhile.
+            var changed: String?
+            if extracted && !discardingChanges && checkDirtyNow() {
+                changed = "the open sequence was changed"
+            } else if extracted && !discardingLayout && hasUnsavedLayoutOfOwnShow {
+                changed = "the layout or controllers were changed"
+            }
+            guard extracted, changed == nil else {
+                document.dropExtractedPackage()
+                try? FileManager.default.removeItem(at: incomingDir)
+                isExtractingPackage = false
+                openErrorMessage = changed.map {
+                    "\((sandboxPath as NSString).lastPathComponent) was not opened, because \($0) in the meantime. "
+                        + "Open it again to choose what to do with the changes."
+                } ?? Self.openFailedMessage(sandboxPath)
+                return
+            }
+            // Playback, the timers and the grid read the open sequence, which
+            // the bridge would close on another thread.
+            if isSequenceLoaded { await closeSequence() }
+            openExtractedPackage(sandboxPath: sandboxPath, originalURL: originalURL)
+        }
+    }
+
+    private func openExtractedPackage(sandboxPath: String, originalURL: URL?) {
         // Remember the book-ending info so `saveSequence` can copy
         // the freshly-repacked sandbox file back to the original URL
         // and `closeSequence` can wipe the sandbox scratch dir.
         packageOriginalURL = originalURL
+        packageCopyBackFailed = false
         packageSandboxDir = URL(fileURLWithPath: sandboxPath).deletingLastPathComponent()
 
         let doc = document
@@ -2029,9 +2114,16 @@ class SequencerViewModel {
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                self.isExtractingPackage = false
+                if !ok {
+                    Task {
+                        // Nothing is open now; this removes the incoming copy.
+                        await self.closeSequence()
+                        self.isExtractingPackage = false
+                        self.openErrorMessage = Self.openFailedMessage(path)
+                    }
+                    return
+                }
                 self.isRenderDone = false
-                if !ok { return }
                 self.dropPendingFseq(Self.fseqClosedMessage)
                 self.resetRenderInterruption()
 
@@ -2053,7 +2145,11 @@ class SequencerViewModel {
                 // showFolderPath so any UI that displays the
                 // current show folder shows something sensible
                 // during the package session.
-                self.showFolderPath = self.document.showFolderPath()
+                let folder = self.document.showFolderPath()
+                self.packageShow = PackageShow(folder: folder,
+                                               replacedFolder: self.showFolderPath,
+                                               replacedWasLoaded: self.isShowFolderLoaded)
+                self.showFolderPath = folder
                 self.isShowFolderLoaded = true
                 self.isSequenceLoaded = true
                 self.isDirty = false
@@ -2082,6 +2178,9 @@ class SequencerViewModel {
                 // making the user re-tap from Files.
                 self.startAutosaveTimer()
                 self.checkMissingModelsAfterOpen()
+                // Last: this starts a show folder load that was waiting, which
+                // changes the folders read above.
+                self.isExtractingPackage = false
             }
         }
     }
@@ -2229,9 +2328,11 @@ class SequencerViewModel {
                 let sandboxURL = URL(fileURLWithPath: sandboxPkgPath)
                 if !copySandboxBackToOriginal(sandboxURL: sandboxURL,
                                                originalURL: originalURL) {
+                    packageCopyBackFailed = true
                     return false
                 }
             }
+            packageCopyBackFailed = false
             isDirty = false
             XLSequenceDocument.removeSequenceAutosaveIfMine(forPath: path)
             // Lightweight Backup-On-Save: snapshot the just-saved .xsq
@@ -2409,6 +2510,7 @@ class SequencerViewModel {
         XLSequenceDocument.obtainAccess(toPath: path, enforceWritable: true)
         let ok = document.saveSequence(as: path)
         if ok {
+            packageCopyBackFailed = false
             isDirty = false
             // Save-As writes to a freshly-picked, writable location —
             // the new working file is no longer read-only.
@@ -2435,11 +2537,22 @@ class SequencerViewModel {
     /// mutation for a few hundred milliseconds otherwise.
     func checkDirtyNow() -> Bool {
         guard isSequenceLoaded else { return false }
-        let dirty = document.isSequenceDirty()
+        let dirty = hasUnsavedSequenceChanges
         if dirty != isDirty {
             isDirty = dirty
         }
         return dirty
+    }
+
+    private var hasUnsavedSequenceChanges: Bool {
+        document.isSequenceDirty() || packageCopyBackFailed
+    }
+
+    /// Opening a package would drop these: it loads its own show folder
+    /// over the user's.
+    var hasUnsavedLayoutOfOwnShow: Bool {
+        isShowFolderLoaded && !showFolderIsPackage && !collab.restoreShowFolderOnClose
+            && document.hasUnsavedLayoutChanges()
     }
 
     private func startDirtyPolling() {
@@ -2451,7 +2564,7 @@ class SequencerViewModel {
             // is the type-system bridge to that runtime contract.
             MainActor.assumeIsolated {
                 guard let self else { return }
-                let dirty = self.document.isSequenceDirty()
+                let dirty = self.hasUnsavedSequenceChanges
                 if dirty != self.isDirty {
                     self.isDirty = dirty
                 }
@@ -2534,7 +2647,14 @@ class SequencerViewModel {
     /// be in iCloud.
     func tickPresence() {
         // Mid-load or mid-open the document is being rebuilt on another thread.
-        guard isShowFolderLoaded, let show = showFolderPath, !show.isEmpty, !loadInFlight, !openInFlight else { return }
+        guard isShowFolderLoaded, let show = showFolderPath, !show.isEmpty,
+              !loadInFlight, !openInFlight, !isExtractingPackage else { return }
+        if showFolderIsPackage {
+            // A file written there would be packed with the sequence.
+            applyPresenceHint(nil)
+            Task.detached { XLSequenceDocument.clearPresence() }
+            return
+        }
         let sequence = isSequenceLoaded ? document.currentSequencePath() : ""
         let layout = layoutEditorOpen || document.hasUnsavedLayoutChanges()
         let controllers = document.hasUnsavedControllerChanges()
@@ -2803,6 +2923,10 @@ class SequencerViewModel {
         guard isShowFolderLoaded, let show = showFolderPath, !show.isEmpty else {
             return ["No show folder is loaded."]
         }
+        guard !showFolderIsPackage else {
+            // Closing the package deletes the folder this would restore into.
+            return ["Close the open package first, then restore the backup."]
+        }
         guard !files.isEmpty else { return [] }
         _ = XLSequenceDocument.obtainAccess(toPath: show, enforceWritable: true)
         if isSequenceLoaded {
@@ -2922,6 +3046,7 @@ class SequencerViewModel {
         }
         openInFlight = true
         isClosingSequence = true
+        closedSequences += 1
         defer {
             openInFlight = false
             isClosingSequence = false
@@ -2940,23 +3065,18 @@ class SequencerViewModel {
         cancelBackgroundRender()
 
         let sandbox = packageSandboxDir
-        let wasPackaged = sandbox != nil
         packageSandboxDir = nil
         packageOriginalURL = nil
+        packageCopyBackFailed = false
 
-        // Post-package cleanup: if we opened an `.xsqz` on a fresh
-        // install with no pre-existing show folder, the bridge's
-        // show dir was pointed at the (now-wiped) temp dir. There's
-        // nothing sensible to route the user to, so drop back to
-        // the show-folder setup screen. FolderConfig.showFolder
-        // (the persisted config) tells us whether a "real" show
-        // folder was ever configured — if so, the bridge's
-        // closeSequence re-loads it and we leave
-        // isShowFolderLoaded true.
-        if wasPackaged && FolderConfig.showFolder == nil {
-            isShowFolderLoaded = false
-            showFolderPath = ""
+        // The bridge's closeSequence wipes the unpacked package and loads
+        // the show folder it replaced again. With none loaded before, such
+        // as on a fresh install, this goes back to the setup screen.
+        if showFolderIsPackage, let replaced = packageShow {
+            showFolderPath = replaced.replacedFolder
+            isShowFolderLoaded = replaced.replacedWasLoaded
         }
+        packageShow = nil
 
         // Drop the UI's view of the sequence BEFORE the teardown starts, not
         // after. The main actor keeps servicing SwiftUI across the await below,
