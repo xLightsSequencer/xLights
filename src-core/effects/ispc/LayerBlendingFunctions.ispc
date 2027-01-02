@@ -1,3 +1,7 @@
+// ISPC 1.31 builds wrong AVX-512 code and gives no error. One kernel file is enough to stop the build.
+#if defined(ISPC_TARGET_AVX512ICL) && ISPC_MAJOR_VERSION == 1 && ISPC_MINOR_VERSION < 32
+#error "The AVX-512 target needs ISPC 1.32.0 or newer"
+#endif
 
 const float M_PI_F = 3.14159265358979;
 const float M_PI_2_F = M_PI_F / 2.0f;

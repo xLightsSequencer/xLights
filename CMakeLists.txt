@@ -324,6 +324,10 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|ARM64")
     set(_ispc_arch    "aarch64")
 else()
     set(_ispc_targets "avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8")
+    # Not on macOS: ISPC's dispatcher does not check the OS for AVX-512 there.
+    if(NOT APPLE)
+        string(PREPEND _ispc_targets "avx512icl-x8,")
+    endif()
     set(_ispc_arch    "x86_64")
 endif()
 
@@ -348,9 +352,9 @@ else()
         PATH_SUFFIXES bin)
     if(ISPC_EXECUTABLE)
         message(STATUS "ISPC: using add_custom_command — ${ISPC_EXECUTABLE}")
-        # Multi-target produces: Name.obj (dispatcher) + Name_avx2/_avx/_sse4/_sse2.obj
+        # Multi-target produces: Name.obj (dispatcher) + Name_avx512icl/_avx2/_avx/_sse4/_sse2.obj
         # Note: ISPC uses "_avx" (not "_avx1") as the suffix for the avx1-i32x8 target.
-        set(_ispc_suffixes "_avx2" "_avx" "_sse4" "_sse2")
+        set(_ispc_suffixes "_avx512icl" "_avx2" "_avx" "_sse4" "_sse2")
         set(_ispc_obj_dir "${CMAKE_CURRENT_BINARY_DIR}/ispc_objs")
         file(GLOB _ispc_sources "${CMAKE_SOURCE_DIR}/src-core/effects/ispc/*.ispc")
         set(ISPC_OBJECTS "")

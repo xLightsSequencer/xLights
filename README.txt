@@ -30,6 +30,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  so a .py file failed
     -bug (getjboards)            Value Curve: Flip gave the wrong levels on a slider that does not start at 0, such as
                                  X-axis Center, and changed the hold length of Ramp Up/Down Hold
+    -enh (ryanbuzzanca)          Windows and Linux: rendering on the processor uses AVX-512 on AMD
+                                 Zen 4, Intel Ice Lake and similar processors
     -bug (ryanbuzzanca)          VU Meter effect: the Timing Event types listed lyric tracks, which
                                  they cannot use, so the effect did not react. An effect that
                                  already has one keeps it until you choose another track (#6809)
