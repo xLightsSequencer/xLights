@@ -24,6 +24,11 @@
 // created with CREATE_WAITABLE_TIMER_HIGH_RESOLUTION does hit the requested
 // interval, so Windows waits on one of those and hands the tick to the main
 // thread. The wait runs on a thread pool thread rather than one of ours.
+//
+// The tick travels as a window message and not with CallAfter(). Menus, message
+// boxes, file pickers and moving or resizing a window run a message loop of
+// Windows' own, which delivers messages but only gets to CallAfter() when some
+// other message happens to arrive, such as a mouse move.
 
 #ifdef __WXMSW__
 
@@ -34,6 +39,8 @@
 #include <log.h>
 
 #include <mutex>
+
+#include "utils/TimerTicks.h"
 
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
 #define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
@@ -58,30 +65,73 @@ long long QpcNow() {
     ::QueryPerformanceCounter(&c);
     return (long long)c.QuadPart;
 }
+
+constexpr UINT WM_TIMER_TICK = WM_APP + 1;
+
+// Never destroyed, so that a static timer can still be deleted at exit.
+TimerTicks& Ticks() {
+    static TimerTicks& ticks = *new TimerTicks();
+    return ticks;
+}
+
+LRESULT CALLBACK TickWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
+    if (message == WM_TIMER_TICK) {
+        Ticks().Deliver((uintptr_t)wParam, (uintptr_t)lParam);
+        return 0;
+    }
+    return ::DefWindowProcW(hwnd, message, wParam, lParam);
+}
+
+// Belongs to the thread that first asks for it, which must be the main thread.
+HWND TickWindow() {
+    static const HWND window = [] {
+        // The exe or DLL this code is in. None does today, but a DLL with its own copy
+        // of this file must not end up with the window procedure of the program.
+        HMODULE module = nullptr;
+        ::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                             reinterpret_cast<LPCWSTR>(&TickWindowProc), &module);
+        WNDCLASSW wc{};
+        wc.lpfnWndProc = &TickWindowProc;
+        wc.hInstance = module;
+        wc.lpszClassName = L"xLightsTimerTicks";
+        ::RegisterClassW(&wc);
+        return ::CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, nullptr);
+    }();
+    return window;
+}
 }
 
 class xLightsTimerDataImpl
 {
 public:
     explicit xLightsTimerDataImpl(xLightsTimer* timer) :
-        _timer(timer) {
+        _timer(timer),
+        _ticksId(Ticks().Add([timer] { timer->DoSendTimer(); })) {
     }
 
     ~xLightsTimerDataImpl() {
         Stop();
+        Ticks().Remove(_ticksId);
         if (_handle != nullptr) {
             ::CloseHandle(_handle);
             _handle = nullptr;
         }
     }
 
+    // The timer must be stopped, and this must be the main thread: see TickWindow().
     bool Start(int interval) {
-        Stop();
+        wxASSERT(wxThread::IsMain());
 
         if (interval <= 0) {
             return false;
         }
         _interval = interval;
+
+        _window = TickWindow();
+        if (_window == nullptr) {
+            spdlog::error("Could not create the window for timer ticks: {}", (unsigned long)::GetLastError());
+            return false;
+        }
 
         if (_handle == nullptr) {
             _handle = ::CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
@@ -134,6 +184,14 @@ public:
         if (_handle != nullptr) {
             ::CancelWaitableTimer(_handle);
         }
+        Ticks().Cancel(_ticksId);
+    }
+
+    // Called on a thread pool thread.
+    void PostTick() {
+        Ticks().Tick(_ticksId, [this](uintptr_t id, uintptr_t run) {
+            return ::PostMessageW(_window, WM_TIMER_TICK, (WPARAM)id, (LPARAM)run) != FALSE;
+        });
     }
 
     int GetInterval() const {
@@ -176,6 +234,8 @@ private:
     }
 
     xLightsTimer* _timer;
+    const uintptr_t _ticksId;
+    HWND _window = nullptr;
     HANDLE _handle = nullptr;
     PTP_WAIT _wait = nullptr;
     int _interval = 0;
@@ -208,6 +268,9 @@ bool xLightsTimer::Start(int time, bool oneShot, const std::string& name) {
         time = data->GetInterval();
     }
 
+    data->Stop();
+    wxTimer::Stop();
+
     // One shot timers are rare here and do not need the accuracy, so let wx have them.
     if (oneShot == wxTIMER_ONE_SHOT || !data->Start(time)) {
         bool started = wxTimer::Start(time, oneShot);
@@ -226,34 +289,14 @@ int xLightsTimer::GetInterval() const {
 
 void xLightsTimer::Notify() {
     if (!wxThread::IsMain()) {
-        // No tick is queued while one is still being delivered, which is what lets
-        // the main loop drain - see DoSendTimer. A tick that lands mid frame is
-        // dropped, so an overrunning frame costs the interval it overran into.
-        if (_pending.exchange(true)) {
-            return;
-        }
-        wxTimer::CallAfter(&xLightsTimer::DoSendTimer);
+        data->PostTick();
         return;
     }
     wxTimer::Notify();
 }
 
 void xLightsTimer::DoSendTimer() {
-    // Cleared only once the frame has been delivered, never before. Clearing first
-    // lets a tick landing mid frame queue another CallAfter, which re-adds this
-    // handler to the app's pending-handler list. wxAppConsoleBase::ProcessPendingEvents
-    // loops until that list is empty, so once a frame is slower than the interval it
-    // never empties: the main loop stops servicing paint and input and the app hangs.
-    //
-    // The scope guard matters - SafelyProcessEvent catches outside this frame, so a
-    // throw escaping Notify() would leave the flag stuck true and silently end
-    // playback rather than hang.
-    struct ClearOnExit {
-        std::atomic<bool>& flag;
-        ~ClearOnExit() {
-            flag = false;
-        }
-    } clearOnExit{ _pending };
+    // The handler may delete the timer, so nothing may follow this.
     wxTimer::Notify();
 }
 

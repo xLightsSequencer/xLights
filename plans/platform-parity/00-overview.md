@@ -26,7 +26,7 @@ fine-grained — a menu entry, a dialog field, a gesture):
 | 06 Layout, models, 3D | 182 | 54 | 64 | 5 | 9 | Deep grid dialogs (custom-model transforms, Faces/States forms), CAD/print export, cross-show import |
 | 07 Controllers, outputs, upload | 73 | 32 | 29 | 12 | 0 | Closed-firmware uploads deliberately out of scope (policy); real bugs: Visualize wrongly policy-gated, ESPixelStick missing its open-firmware caps node (known, deferred) |
 | 08 Import & export | 55 | 12 | 48 | 2 | 3 | 11/13 effect-import formats work; exporters (.lcb/.vir/LSP/HLS) still trapped in desktop `TabConvert.cpp` |
-| 09 Render & playback | 65 | 11 | 19 | 9 | 12 | No render dependency tracking (stale effects); no per-model render progress; no FSEQ version selector |
+| 09 Render & playback | 64 | 12 | 19 | 9 | 12 | No render dependency tracking (stale effects); no per-model render progress; no FSEQ version selector |
 | 10 Presets, views, jukebox | 56 | 14 | 15 | 6 | 3 | Preset formats don't interchange; jukebox ported 2026-08-10; no workspace layouts |
 | 11 Preferences & shortcuts | 36 | 20 | 51 | 1 | 2 | No unified settings surface — 36 parity settings scattered across six unrelated places (redo approved 2026-08-01; see Decisions) |
 | 12 AI, automation, scripting | 57 | 11 | 3 | 97 | 4 | AI at near-parity; the automation listener serves the core live-editing and layout commands while in the foreground (rows 50-56, 103f-103l); the old-style desktop commands and scripting are absent (no interpreter on iOS — App Intents is the sanctioned path) |

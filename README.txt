@@ -63,6 +63,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  face, not a picture face (#7359, #7630, #7716)
     -enh (ryanbuzzanca)          New sequence wizard: new pictures, the default frame rate marked,
                                  what Done makes, and the length of an animation or effect sequence
+    -bug (ryanbuzzanca)          Windows: lights and previews nearly stopped while a menu, message
+                                 box or file picker was open, or while a window was being moved or
+                                 resized with the mouse still (#7815)
     -bug (ryanbuzzanca)          Sequence Settings: the frame rate was cut to a whole number. 33 ms
                                  showed 30 fps, now 30.3 fps
     -bug (ryanbuzzanca)          New sequence wizard: with Master View as the Default View in

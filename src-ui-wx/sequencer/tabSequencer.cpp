@@ -3333,7 +3333,7 @@ bool xLightsFrame::TimerRgbSeq(long msec)
     // itself - the jobs go to the pool with a completion callback - but the
     // setup before the dispatch is real work on the calling thread, and doing it
     // here put it inside the frame budget, where overrunning costs the whole
-    // next tick (see xLightsTimer::DoSendTimer). The preview is what this app is
+    // next tick (see TimerTicks::Tick). The preview is what this app is
     // for, so nothing on the drawing path waits for a render.
     //
     // GetElementsToRender clears the dirty set under its lock, so posting cannot
