@@ -17,6 +17,8 @@
 #include <spdlog/fmt/fmt.h>
 #include <nlohmann/json.hpp>
 
+#include "../models/Model.h"
+#include "../render/CommandExecutor.h"
 #include "../render/Effect.h"
 #include "../render/RenderBuffer.h"
 #include "../render/SequenceElements.h"
@@ -766,4 +768,12 @@ std::string RenderableEffect::UpgradeValueCurve(EffectManager* effectManager, co
     }
 
     return value;
+}
+
+void RenderableEffect::ApplyGroupBufferStyle(CommandExecutor& exec, Effect* effect, const Model* model) {
+    if (effect == nullptr || model == nullptr || model->GetDisplayAs() != DisplayAsType::ModelGroup) return;
+    if (effect->GetEffectName() != "Faces" && effect->GetEffectName() != "State") return;
+    const std::string style = std::as_const(*effect).GetSettings().Get("B_CHOICE_BufferStyle", "");
+    if (!style.empty() && style != "Default") return;
+    exec.SetEffectSetting(effect, "B_CHOICE_BufferStyle", std::string("Per Model Default"), false);
 }

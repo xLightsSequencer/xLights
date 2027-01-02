@@ -23,6 +23,7 @@ class Model;
 class SequenceElements;
 class Effect;
 class SettingsMap;
+class CommandExecutor;
 class RenderBuffer;
 class AudioManager;
 class EffectManager;
@@ -198,6 +199,11 @@ public:
     virtual bool BackgroundNeedsPalette() const { return true; }
     virtual void loadFiles(Effect* effect) {}
     virtual void AdjustSettingsAfterSplit(Effect *first, Effect *second) {}
+
+    // Faces and State draw from definitions a model group doesn't have, so one
+    // just placed on a group renders per model unless a buffer style was chosen.
+    // No undo of its own (undoing the add removes it). Never call this for copies.
+    static void ApplyGroupBufferStyle(CommandExecutor& exec, Effect* effect, const Model* model);
 
     static std::string UpgradeValueCurve(EffectManager* effectManager, const std::string& name, const std::string& value, const std::string& effectName);
 

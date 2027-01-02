@@ -1639,6 +1639,7 @@ Effect* EffectsGrid::FillRandomEffects() {
                                                                                                    EFFECT_SELECTED,
                                                                                                    false);
                                     ApplyFaceStateOutline(ef);
+                                    ApplyGroupBufferStyle(ef);
                                     if (res == nullptr)
                                         res = ef;
                                     if (ef != nullptr) {
@@ -1682,6 +1683,7 @@ Effect* EffectsGrid::FillRandomEffects() {
                                                                                EFFECT_SELECTED,
                                                                                false);
                 ApplyFaceStateOutline(ef);
+                ApplyGroupBufferStyle(ef);
 
                 if (res == nullptr)
                     res = ef;
@@ -2162,6 +2164,7 @@ void EffectsGrid::DropEffectAt(int row, const std::string& effectName, const std
         if (std::as_const(*effect).GetSettings()["E_CHOICE_Faces_UseState"].empty()) {
             ApplyFaceStateOutline(effect);
         }
+        ApplyGroupBufferStyle(effect);
 
         mDropRow = row;
         xlights->ResetPanelDefaultSettings(effectName, nullptr, true);
@@ -6447,6 +6450,13 @@ void EffectsGrid::ApplyFaceStateOutline(Effect* effect) {
     // submodel and strand rows take the parent model's faces
     Model* model = xlights->AllModels[element->GetModelName()];
     FacesEffect::ApplyStateOutline(mSequenceElements->GetCommandExecutor(), effect, model);
+}
+
+void EffectsGrid::ApplyGroupBufferStyle(Effect* effect) {
+    if (effect == nullptr) return;
+    Element* element = effect->GetParentEffectLayer()->GetParentElement();
+    RenderableEffect::ApplyGroupBufferStyle(mSequenceElements->GetCommandExecutor(), effect,
+                                            xlights->AllModels[element->GetModelName()]);
 }
 
 std::string EffectsGrid::SettingsForMovedEffect(Effect* effect, EffectLayer* destination) const {
