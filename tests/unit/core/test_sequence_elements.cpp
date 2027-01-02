@@ -1033,3 +1033,97 @@ TEST_CASE("UndoManager undo of steps for a vanished element is harmless", "[sequ
     SUCCEED();
 }
 
+namespace {
+// The place of an effect as a UI notes it when the effect is selected.
+SequenceElements::EffectPlace PlaceOf(SequenceElements& se, const Effect* e, int row) {
+    EffectLayer* layer = se.GetEffectLayer(row);
+    for (int i = 0; i < layer->GetEffectCount(); ++i) {
+        if (layer->GetEffect(i) == e) return { e->GetUid(), row, i, se.GetRowInformation(row)->nestDepth };
+    }
+    FAIL("the effect is not on that row");
+    return {};
+}
+
+SequenceElements::EffectPlace FindAgain(SequenceElements& se, const SequenceElements::EffectPlace& was) {
+    auto now = se.FindEffectPlaces({ was }, [&se](int row) { return se.GetEffectLayer(row); });
+    REQUIRE(now.size() == 1);
+    return now[0];
+}
+} // namespace
+
+TEST_CASE("FindEffectPlaces follows an effect when timing tracks come and go", "[sequence][elements][selection]") {
+    SeqFixture f;
+    Add(f.Model("A")->AddEffectLayer(), "On", 0, 1000);
+    Effect* selected = Add(f.Model("B")->AddEffectLayer(), "Bars", 0, 1000);
+    Add(f.Model("C")->AddEffectLayer(), "Fire", 0, 1000);
+    f.se.PopulateRowInformation();
+    const auto was = PlaceOf(f.se, selected, 1);
+    CHECK(FindAgain(f.se, was).row == 1);
+
+    f.Timing("Beats")->AddEffectLayer();
+    f.se.PopulateRowInformation();
+    const auto added = FindAgain(f.se, was);
+    CHECK(added.row == 2);
+    CHECK(added.index == 0);
+    CHECK(f.se.GetEffectLayer(added.row)->GetEffect(added.index) == selected);
+
+    f.se.DeleteElement("Beats");
+    f.se.PopulateRowInformation();
+    CHECK(FindAgain(f.se, added).row == 1);
+}
+
+TEST_CASE("FindEffectPlaces follows an effect to another index and drops deleted ones", "[sequence][elements][selection]") {
+    SeqFixture f;
+    EffectLayer* layer = f.Model("A")->AddEffectLayer();
+    Effect* first = Add(layer, "On", 2000, 3000);
+    Effect* second = Add(layer, "Bars", 4000, 5000);
+    f.se.PopulateRowInformation();
+    const std::vector<SequenceElements::EffectPlace> was = { PlaceOf(f.se, first, 0), PlaceOf(f.se, second, 0), {} };
+    Add(layer, "Fire", 0, 1000);
+    CHECK(FindAgain(f.se, was[0]).index == 1);
+    CHECK(FindAgain(f.se, was[1]).index == 2);
+    layer->RemoveEffect(1);
+    const auto now = f.se.FindEffectPlaces(was, [&f](int row) { return f.se.GetEffectLayer(row); });
+    REQUIRE(now.size() == 3);
+    CHECK(now[0].row == -1);
+    CHECK(now[0].index == -1);
+    CHECK(now[1].row == 0);
+    CHECK(now[1].index == 1);
+    CHECK(now[1].uid == second->GetUid());
+    CHECK(now[2].row == -1);
+}
+
+TEST_CASE("FindEffectPlaces drops an effect on a collapsed layer", "[sequence][elements][selection]") {
+    SeqFixture f;
+    auto* a = f.Model("A");
+    Effect* top = Add(a->AddEffectLayer(), "On", 0, 1000);
+    Effect* lower = Add(a->AddEffectLayer(), "Bars", 0, 1000);
+    Add(f.Model("B")->AddEffectLayer(), "Fire", 0, 1000);
+    f.se.PopulateRowInformation();
+    const auto topWas = PlaceOf(f.se, top, 0);
+    const auto lowerWas = PlaceOf(f.se, lower, 1);
+    a->SetCollapsed(true);
+    f.se.PopulateRowInformation();
+    CHECK(FindAgain(f.se, topWas).row == 0);
+    CHECK(FindAgain(f.se, lowerWas).row == -1);
+}
+
+TEST_CASE("FindEffectPlaces prefers the row of the same depth, then the nearest", "[sequence][elements][selection]") {
+    SeqFixture f;
+    Effect* e = Add(f.Model("A")->AddEffectLayer(), "On", 0, 1000);
+    f.Model("B")->AddEffectLayer();
+    f.Model("C")->AddEffectLayer();
+    f.Model("D")->AddEffectLayer();
+    f.se.PopulateRowInformation();
+    EffectLayer* shown = f.se.GetEffectLayer(0);
+    f.se.GetRowInformation(1)->nestDepth = 1;
+    const auto onRows = [&](std::vector<int> rows, int wasRow, int depth) {
+        return f.se.FindEffectPlaces({ { e->GetUid(), wasRow, 0, depth } }, [&, rows](int row) {
+            return std::find(rows.begin(), rows.end(), row) != rows.end() ? shown : nullptr;
+        })[0].row;
+    };
+    CHECK(onRows({ 1, 3 }, 1, 0) == 3);
+    CHECK(onRows({ 1, 3 }, 3, 1) == 1);
+    CHECK(onRows({ 0, 3 }, 2, 0) == 3);
+    CHECK(onRows({ 0, 3 }, 1, 0) == 0);
+}

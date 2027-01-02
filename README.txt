@@ -30,6 +30,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  so a .py file failed
     -bug (getjboards)            Value Curve: Flip gave the wrong levels on a slider that does not start at 0, such as
                                  X-axis Center, and changed the hold length of Ramp Up/Down Hold
+    -bug (ryanbuzzanca)          iPad - The selection jumped to an effect of another model when rows
+                                 above it came or went (a timing track, a layer, a collapsed model,
+                                 another view), so Trash and edits hit the wrong effect
+    -bug (ryanbuzzanca)          iPad - The sequencer did not follow elements shown or hidden in
+                                 Display Elements
     -bug (ryanbuzzanca)          VU Meter effect: the Timing Event types listed lyric tracks, which
                                  they cannot use, so the effect did not react. An effect that
                                  already has one keeps it until you choose another track (#6809)

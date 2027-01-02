@@ -1241,6 +1241,8 @@ class SequencerViewModel {
     private var memoryWarningObserver: NSObjectProtocol?
 
     struct EffectSelection: Hashable {
+        /// The effect's id. The row and index only say where it is now.
+        let uid: UInt64
         let rowIndex: Int
         let effectIndex: Int
         let name: String
@@ -1817,6 +1819,7 @@ class SequencerViewModel {
         dropAudioNotReadBanner()
         dropPendingFseq(Self.fseqClosedMessage)
         resetRenderInterruption()
+        clearSelection()
         setRows([])
 
         // Heavy: full .xsq XML parse + audio decode in the bridge.
@@ -2975,6 +2978,7 @@ class SequencerViewModel {
         isRendering = false
         sequenceName = nil
         hasAudio = false
+        clearSelection()
         setRows([])
         waveformPeaks = []
         onsetTimesMS = []
@@ -4604,15 +4608,8 @@ class SequencerViewModel {
     // MARK: - Effect Selection & Editing
 
     func selectEffect(rowIndex: Int, effectIndex: Int) {
-        let row = rows[rowIndex]
-        let effect = row.effects[effectIndex]
-        let sel = EffectSelection(
-            rowIndex: rowIndex,
-            effectIndex: effectIndex,
-            name: effect.name,
-            startTimeMS: effect.startTimeMS,
-            endTimeMS: effect.endTimeMS
-        )
+        guard let sel = effectSelection(rowIndex: rowIndex, effectIndex: effectIndex) else { return }
+        let effect = rows[rowIndex].effects[effectIndex]
         selectedEffect = sel
         selectedEffects = [sel]
         showInspector = true
@@ -4680,11 +4677,49 @@ class SequencerViewModel {
         renderEffectAndTrack(rowIndex: sel.rowIndex, effectIndex: sel.effectIndex)
     }
 
+    /// The rows were rebuilt: find the selected effects again by their ids. One
+    /// that is gone or no longer shown leaves the selection. Quiet, as opposed
+    /// to selecting: no inspector, preview or scrub change.
+    private func followSelection(from oldRows: [RowInfo]) {
+        let was = Array(selectedEffects.union(selectedEffect.map { [$0] } ?? []))
+        guard !was.isEmpty else { return }
+        let places = was.map { s in
+            [NSNumber(value: s.uid), NSNumber(value: s.rowIndex), NSNumber(value: s.effectIndex),
+             NSNumber(value: oldRows.indices.contains(s.rowIndex) ? oldRows[s.rowIndex].nestDepth : -1)]
+        }
+        var now: [EffectSelection: EffectSelection] = [:]
+        for (s, at) in zip(was, document.locations(ofEffects: places)) where at.count == 2 {
+            now[s] = effectSelection(rowIndex: at[0].intValue, effectIndex: at[1].intValue)
+        }
+        let all = Set(now.values)
+        guard !all.isEmpty else {
+            clearSelection()
+            return
+        }
+        if all != selectedEffects { selectedEffects = all }
+        guard let old = selectedEffect else { return }
+        if let anchor = now[old] {
+            if anchor.name != old.name { selectedEffectMetadata = loadEffectMetadata(anchor.name) }
+            if anchor != old { selectedEffect = anchor }
+            return
+        }
+        // The effect in the inspector is gone, others are left: show the first.
+        guard let next = all.min(by: { ($0.rowIndex, $0.effectIndex) < ($1.rowIndex, $1.effectIndex) }) else { return }
+        stopScrub()
+        selectedEffect = next
+        let row = Int32(next.rowIndex), index = Int32(next.effectIndex)
+        var merged: [String: String] = [:]
+        for (k, v) in document.effectSettings(forRow: row, at: index) { merged[k] = v }
+        for (k, v) in document.effectPalette(forRow: row, at: index) { merged[k] = v }
+        selectedEffectSettings = merged
+        selectedEffectMetadata = loadEffectMetadata(next.name)
+    }
+
     private func refreshSelectedEffectTypes() {
         func current(_ s: EffectSelection) -> EffectSelection {
             let name = document.effectName(forRow: Int32(s.rowIndex), at: Int32(s.effectIndex))
             guard !name.isEmpty, name != s.name else { return s }
-            return EffectSelection(rowIndex: s.rowIndex, effectIndex: s.effectIndex,
+            return EffectSelection(uid: s.uid, rowIndex: s.rowIndex, effectIndex: s.effectIndex,
                                    name: name, startTimeMS: s.startTimeMS, endTimeMS: s.endTimeMS)
         }
         let all = Set(selectedEffects.map(current))
@@ -4812,11 +4847,12 @@ class SequencerViewModel {
         selectedEffects.count > 1
     }
 
-    private func effectSelection(rowIndex: Int, effectIndex: Int) -> EffectSelection? {
+    func effectSelection(rowIndex: Int, effectIndex: Int) -> EffectSelection? {
         guard rowIndex >= 0, rowIndex < rows.count,
               effectIndex >= 0, effectIndex < rows[rowIndex].effects.count else { return nil }
         let e = rows[rowIndex].effects[effectIndex]
-        return EffectSelection(rowIndex: rowIndex, effectIndex: effectIndex,
+        return EffectSelection(uid: document.effectUid(forRow: Int32(rowIndex), at: Int32(effectIndex)),
+                               rowIndex: rowIndex, effectIndex: effectIndex,
                                name: e.name, startTimeMS: e.startTimeMS, endTimeMS: e.endTimeMS)
     }
 
@@ -4853,11 +4889,9 @@ class SequencerViewModel {
         for r in rowLo...rowHi {
             guard r >= 0, r < rows.count, rows[r].timing == nil else { continue }
             for (eIdx, e) in rows[r].effects.enumerated() {
-                if e.endTimeMS >= timeLo && e.startTimeMS <= timeHi {
-                    set.insert(EffectSelection(rowIndex: r, effectIndex: eIdx,
-                                                name: e.name,
-                                                startTimeMS: e.startTimeMS,
-                                                endTimeMS: e.endTimeMS))
+                if e.endTimeMS >= timeLo && e.startTimeMS <= timeHi,
+                   let sel = effectSelection(rowIndex: r, effectIndex: eIdx) {
+                    set.insert(sel)
                 }
             }
         }
@@ -7827,14 +7861,7 @@ class SequencerViewModel {
         guard rowIndex >= 0, rowIndex < rows.count else { return }
         let row = rows[rowIndex]
         if row.timing != nil { return }
-        let hits: Set<EffectSelection> = Set(
-            row.effects.enumerated().map { (i, e) in
-                EffectSelection(rowIndex: rowIndex, effectIndex: i,
-                                 name: e.name,
-                                 startTimeMS: e.startTimeMS,
-                                 endTimeMS: e.endTimeMS)
-            }
-        )
+        let hits = Set(row.effects.indices.compactMap { effectSelection(rowIndex: rowIndex, effectIndex: $0) })
         setMultiSelection(hits)
     }
 
@@ -7875,11 +7902,8 @@ class SequencerViewModel {
                 break
             }
             if r.timing != nil { i += 1; continue }
-            for (eIdx, e) in r.effects.enumerated() {
-                hits.insert(.init(rowIndex: i, effectIndex: eIdx,
-                                   name: e.name,
-                                   startTimeMS: e.startTimeMS,
-                                   endTimeMS: e.endTimeMS))
+            for eIdx in r.effects.indices {
+                if let sel = effectSelection(rowIndex: i, effectIndex: eIdx) { hits.insert(sel) }
             }
             i += 1
         }
@@ -7897,10 +7921,7 @@ class SequencerViewModel {
             for (eIdx, e) in row.effects.enumerated() {
                 if e.endTimeMS < spanStartMS { continue }
                 if e.startTimeMS > spanEndMS { break }
-                hits.insert(.init(rowIndex: rIdx, effectIndex: eIdx,
-                                   name: e.name,
-                                   startTimeMS: e.startTimeMS,
-                                   endTimeMS: e.endTimeMS))
+                if let sel = effectSelection(rowIndex: rIdx, effectIndex: eIdx) { hits.insert(sel) }
             }
         }
         setMultiSelection(hits)
@@ -7914,11 +7935,8 @@ class SequencerViewModel {
         var hits: Set<EffectSelection> = []
         for (rIdx, row) in rows.enumerated() {
             if row.timing != nil { continue }
-            for (eIdx, e) in row.effects.enumerated() {
-                hits.insert(.init(rowIndex: rIdx, effectIndex: eIdx,
-                                   name: e.name,
-                                   startTimeMS: e.startTimeMS,
-                                   endTimeMS: e.endTimeMS))
+            for eIdx in row.effects.indices {
+                if let sel = effectSelection(rowIndex: rIdx, effectIndex: eIdx) { hits.insert(sel) }
             }
         }
         setMultiSelection(hits)
@@ -9368,9 +9386,10 @@ class SequencerViewModel {
         if document.moveEffect(inRow: Int32(rowIndex), at: Int32(effectIndex),
                                toStartMS: Int32(newStartMS), toEndMS: Int32(newEndMS)) {
             renderEffectAndTrack(rowIndex: rowIndex, effectIndex: effectIndex)
+            let wasSelected = selectedEffect?.rowIndex == rowIndex && selectedEffect?.effectIndex == effectIndex
             reloadRows()
-            if selectedEffect?.rowIndex == rowIndex && selectedEffect?.effectIndex == effectIndex {
-                selectEffect(rowIndex: rowIndex, effectIndex: effectIndex)
+            if wasSelected, let sel = selectedEffect {
+                selectEffect(rowIndex: sel.rowIndex, effectIndex: sel.effectIndex)
             }
             undoManager.registerUndo(withTarget: self) { vm in
                 vm.moveEffect(rowIndex: rowIndex, effectIndex: effectIndex,
@@ -9458,6 +9477,15 @@ class SequencerViewModel {
                                     endMS: Int32(oldEnd))
             renderEffectAndTrack(rowIndex: srcRowIndex,
                                   effectIndex: effectIndex)
+            // It is back with a new id, which the selection has to know.
+            let uid = document.effectUid(forRow: Int32(srcRowIndex), at: Int32(effectIndex))
+            let rebound: (EffectSelection) -> EffectSelection = { s in
+                guard s.rowIndex == srcRowIndex, s.effectIndex == effectIndex else { return s }
+                return EffectSelection(uid: uid, rowIndex: s.rowIndex, effectIndex: s.effectIndex,
+                                       name: s.name, startTimeMS: s.startTimeMS, endTimeMS: s.endTimeMS)
+            }
+            selectedEffects = Set(selectedEffects.map(rebound))
+            selectedEffect = selectedEffect.map(rebound)
             reloadRows()
             return
         }
@@ -10850,7 +10878,9 @@ class SequencerViewModel {
             ))
         }
 
+        let oldRows = rows
         setRows(newRows)
+        followSelection(from: oldRows)
         // Overlay positions are display-row indices.
         if collab.role != .none { refreshCollabOverlay() }
     }

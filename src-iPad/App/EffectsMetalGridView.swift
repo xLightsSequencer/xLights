@@ -1749,7 +1749,8 @@ final class EffectsMetalGridMTKView: MTKView, MTKViewDelegate, UIPencilInteracti
             for (eIdx, effect) in row.effects.enumerated() {
                 if effect.endTimeMS < leftMS { continue }
                 if effect.startTimeMS > rightMS { break }
-                result.insert(.init(rowIndex: row.id,
+                result.insert(.init(uid: c.document.effectUid(forRow: Int32(row.id), at: Int32(eIdx)),
+                                     rowIndex: row.id,
                                      effectIndex: eIdx,
                                      name: effect.name,
                                      startTimeMS: effect.startTimeMS,

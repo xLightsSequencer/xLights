@@ -13882,6 +13882,30 @@ std::string buildXccDocument(const std::string& serialised) {
     return nil;
 }
 
+- (NSArray<NSArray<NSNumber*>*>*)locationsOfEffects:(NSArray<NSArray<NSNumber*>*>*)places {
+    std::vector<SequenceElements::EffectPlace> was;
+    was.reserve(places.count);
+    for (NSArray<NSNumber*>* p in places) {
+        SequenceElements::EffectPlace e;
+        if (p.count == 4) {
+            e.uid = p[0].unsignedLongLongValue;
+            e.row = p[1].intValue;
+            e.index = p[2].intValue;
+            e.nestDepth = p[3].intValue;
+        }
+        was.push_back(e);
+    }
+    NSMutableArray<NSArray<NSNumber*>*>* out = [NSMutableArray arrayWithCapacity:places.count];
+    if (!_context->IsSequenceLoaded()) {
+        for (size_t i = 0; i < was.size(); ++i) [out addObject:@[ @(-1), @(-1) ]];
+        return out;
+    }
+    const auto now = _context->GetSequenceElements().FindEffectPlaces(
+        was, [self](int row) { return [self effectLayerForRow:row]; });
+    for (const auto& e : now) [out addObject:@[ @(e.row), @(e.index) ]];
+    return out;
+}
+
 - (NSDictionary<NSString*, NSString*>*)effectSettingsForRow:(int)rowIndex atIndex:(int)effectIndex {
     auto* layer = [self effectLayerForRow:rowIndex];
     if (!layer || effectIndex < 0 || effectIndex >= layer->GetEffectCount()) return @{};
