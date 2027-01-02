@@ -28,6 +28,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  complete even when it failed
     -bug (derwin12)              Automation: runScript runs Python scripts. It treated every file as Lua,
                                  so a .py file failed
+    -enh (ryanbuzzanca)          Automation: openSequence and saveSequence with fseq=false don't
+                                 read or write the FSEQ file, which takes minutes for a big show.
+                                 For scripts that save many drafts
     -bug (getjboards)            Value Curve: Flip gave the wrong levels on a slider that does not start at 0, such as
                                  X-axis Center, and changed the hold length of Ramp Up/Down Hold
     -bug (ryanbuzzanca)          VU Meter effect: the Timing Event types listed lyric tracks, which

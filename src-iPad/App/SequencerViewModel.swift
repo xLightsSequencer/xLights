@@ -2174,7 +2174,8 @@ class SequencerViewModel {
     /// closing). Those never overwrite a sequence someone else changed:
     /// the edits go to the autosave backup and the next explicit save
     /// asks. An interactive save raises `saveConflict` instead.
-    func saveSequence(interactive: Bool = true) -> Bool {
+    /// `writeFseq: false` leaves the fseq companion as it is, whatever the settings say.
+    func saveSequence(interactive: Bool = true, writeFseq: Bool = true) -> Bool {
         guard isSequenceLoaded else { return false }
         // Read-only sequences can't be written back; the user must
         // Save As to a writable location. Mirrors desktop's
@@ -2195,10 +2196,10 @@ class SequencerViewModel {
             }
             return false
         }
-        return writeSequence(overwritingExternalChanges: false)
+        return writeSequence(overwritingExternalChanges: false, writeFseq: writeFseq)
     }
 
-    private func writeSequence(overwritingExternalChanges: Bool) -> Bool {
+    private func writeSequence(overwritingExternalChanges: Bool, writeFseq: Bool = true) -> Bool {
         guard isSequenceLoaded else { return false }
         // Playback + scrub mutate state the writer reads; pause
         // before writing so the XML snapshot is stable.
@@ -2249,7 +2250,7 @@ class SequencerViewModel {
             // ON (absent key) preserves the prior always-write behavior.
             let renderOnSave = UserDefaults.standard.object(forKey: "renderOnSave") == nil
                 || UserDefaults.standard.bool(forKey: "renderOnSave")
-            if renderOnSave, let fseqPath = FolderConfig.fseqPath(forXsq: path) {
+            if writeFseq, renderOnSave, let fseqPath = FolderConfig.fseqPath(forXsq: path) {
                 if isRendering || renderInterrupted || !document.isRenderDone() {
                     // The frames are still being filled in. An fseq written now
                     // would be newer than the .xsq and load dark next time.

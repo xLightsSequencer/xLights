@@ -19,10 +19,11 @@ GET /openSequence/My%20Sequence.xsq - opens the "My Sequence.xsq" sequence
     force=true to open it even if the open sequence has unsaved changes (they are discarded);
         without it, that case is refused with 409
     reload=true to reload the sequence from disk when it is already the open one
+    fseq=false to not read the saved frames (see "Load a sequence")
     promptIssues=true to prompt for any issues during opening
 
 POST /openSequence - opens a sequence, the payload needs to be application/json:
-    {"seq":"My Sequence.xsq", "promptIssues":true|false, "force":true|false, "reload":true|false}
+    {"seq":"My Sequence.xsq", "promptIssues":true|false, "force":true|false, "reload":true|false, "fseq":true|false}
 
 getOpenSequence only reports the open sequence; it never opens one.
 
@@ -45,6 +46,7 @@ GET /newSequence
 
 GET /saveSequence
     seq=  Sequence name to save as, don't specify to use current name
+    fseq=false to save only the sequence and leave its FSEQ file as it is (see "Save Sequence")
     
 GET /batchRender
     seq_#=  # starts at 0 and increases, each sequence to render
@@ -206,7 +208,14 @@ Response
     for lack of memory), so parts of the show are dark or out of date: render again
 
 Load a sequence
-    {"cmd":"loadSequence", "seq":"filename", "promptIssues":"true|false"}
+    {"cmd":"loadSequence", "seq":"filename", "promptIssues":"true|false", "fseq":"true|false"}
+
+    fseq false does not read the frames saved in the FSEQ file, which can take minutes for a big show. Use it
+    when renderAll comes next anyway, as after changing the sequence file. The reply has "framesRead": false
+    and the lights are dark until the render. Until a renderAll is done, exportVideoPreview and exportModel are
+    refused, and a save leaves the FSEQ file as it is (with Render on Save on, it renders and writes it).
+    It changes nothing for a canvas mode sequence, which draws on its saved frames, and for an FSEQ file with
+    no sequence beside it, which has nothing to render
 Response
     {"res":200, "seq": "SequenceName.xsq", "fullseq": "C:\FullPath\SequenceName.xsq", "media": "C:\FullPath\media.mp3", "len": "120000", "framems": "25"}
 
@@ -241,10 +250,15 @@ Response
     {"res":200, "msg": "Sequence created.", "media": "Path of the audio file, if any"}
 
 Save Sequence
-    {"cmd":"saveSequence", "seq":"filename"}
+    {"cmd":"saveSequence", "seq":"filename", "fseq":"true|false"}
 
     If seq is blank then it will save the sequence using the name it was opened with
     An existing file named seq is replaced without asking, and a new name ends the edit session
+    fseq false saves only the sequence: it is not rendered and its FSEQ file is not written, which can take
+    minutes for a big show. The reply has "fseqWritten": false. An FSEQ file from an earlier save stays and is
+    out of date, so save without fseq false before the show is played or uploaded. Until then uploadSequence
+    refuses to send it, and opening the sequence shows its frames but does not save or export them as current.
+    Under a new name, a canvas mode sequence is saved without the frames it draws on
     With Render on Save on, the answer comes once the render is done and the FSEQ file is written
 Response
     {"res":200, "msg": "Sequence Saved."}

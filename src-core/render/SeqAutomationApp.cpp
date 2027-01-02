@@ -63,6 +63,9 @@ SeqAutomationResult CmdGetControllers(ISeqAutomationHost& host, const nlohmann::
 SeqAutomationResult CmdSaveSequence(ISeqAutomationHost& host, const nlohmann::json& args) {
     std::string err;
     std::string seq = StringOr(args, "seq", "", err);
+    // Empty or null is the default, as for seq and for openSequence.
+    const bool fseqUnset = args.contains("fseq") && (args["fseq"] == "" || args["fseq"] == "null");
+    const bool writeFseq = fseqUnset || BoolOr(args, "fseq", true, err);
     if (!err.empty()) return BadArgs(err);
     if (seq == "null") seq.clear();
     if (!seq.empty()) {
@@ -75,11 +78,12 @@ SeqAutomationResult CmdSaveSequence(ISeqAutomationHost& host, const nlohmann::js
         }
     }
     std::string why;
-    if (!host.SaveSequence(seq, why)) {
+    if (!host.SaveSequence(seq, writeFseq, why)) {
         return Error(503, why.empty() ? "Sequence not saved, see the log." : why);
     }
     nlohmann::json b = nlohmann::json::object();
     b["msg"] = why.empty() ? "Sequence Saved." : "Sequence Saved. " + why;
+    if (!writeFseq) b["fseqWritten"] = false;
     b["fullseq"] = host.SequenceFile();
     return Ok(b);
 }
@@ -133,9 +137,12 @@ void RegisterAppCommands(std::vector<SeqAutomationCommand>& out) {
     SeqAutomationCommand save{ "saveSequence",
                                "Save the open sequence, the way the app's own Save does. Pass seq to save under a new name (a bare "
                                "name lands in the show folder); an existing file of that name is replaced without asking. "
-                               "A new name ends the edit session: request another before the next edit.",
+                               "A new name ends the edit session: request another before the next edit. "
+                               "The FSEQ file, the rendered show that players use, can take minutes to write for a big show: "
+                               "pass fseq false while you try things out, and save without it once the result is final.",
                                nlohmann::json::parse(R"({"type":"object","properties":{
-                        "seq":{"type":"string","description":"Save under this file name or path instead (Save As)."}}})"),
+                        "seq":{"type":"string","description":"Save under this file name or path instead (Save As)."},
+                        "fseq":{"type":"boolean","description":"false: save only the sequence. It is not rendered and its FSEQ file is not written (fseqWritten: false); one from an earlier save stays and is out of date. Default true: as the app's settings say."}}})"),
                                &CmdSaveSequence, true, false, true };
     save.trustLocal = true;
     out.push_back(std::move(save));

@@ -12,6 +12,7 @@
 #include "ExternalHooks.h"
 
 #include <fstream>
+#include <sstream>
 
 // Decode the five XML predefined entities in a short string.
 static std::string DecodeXmlEntities(const std::string& s) {
@@ -53,17 +54,26 @@ XsqFileInfo ScanXsqFile(const std::string& filename) {
         info.isSequence = true;
     }
 
-    // Look for <mediaFile>...</mediaFile>
-    const std::string openTag = "<mediaFile>";
-    const std::string closeTag = "</mediaFile>";
-    auto start = buf.find(openTag);
-    if (start != std::string::npos) {
-        start += openTag.size();
-        auto end = buf.find(closeTag, start);
-        if (end != std::string::npos) {
-            info.mediaFile = DecodeXmlEntities(buf.substr(start, end - start));
+    const auto content = [&buf](const std::string& tag) {
+        auto start = buf.find("<" + tag + ">");
+        if (start == std::string::npos) {
+            return std::string();
         }
-    }
+        start += tag.size() + 2;
+        const auto end = buf.find("</" + tag + ">", start);
+        return end == std::string::npos ? std::string() : buf.substr(start, end - start);
+    };
+    info.mediaFile = DecodeXmlEntities(content("mediaFile"));
+    info.outdatedFseqs = ParseFseqIds(content("outdatedFseqs"));
 
     return info;
+}
+
+std::set<uint64_t> ParseFseqIds(const std::string& text) {
+    std::set<uint64_t> ids;
+    std::istringstream in(text);
+    for (uint64_t id = 0; in >> id;) {
+        ids.insert(id);
+    }
+    return ids;
 }

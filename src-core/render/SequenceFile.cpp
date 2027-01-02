@@ -26,6 +26,7 @@
 #include <unordered_map>
 
 #include "SequenceFile.h"
+#include "FSEQFileIO.h"
 #include "SequenceElements.h"
 #include "EffectSymbol.h"
 #include "SequenceElementCommands.h"
@@ -632,6 +633,8 @@ std::optional<pugi::xml_document> SequenceFile::LoadSequence(const std::string& 
                     SetSequenceDuration(content);
                 } else if (name == "imageDir") {
                     image_dir = FileUtils::FixFile(showDir, content);
+                } else if (name == "outdatedFseqs") {
+                    _outdatedFseqs = ParseFseqIds(content);
                 }
             }
         } else if (ename == "ElementEffects") {
@@ -1561,6 +1564,13 @@ bool SequenceFile::BuildDocument(pugi::xml_document& doc, SequenceElements& seq_
     }
     head.append_child("sequenceDuration").text().set(GetSequenceDurationString());
     head.append_child("imageDir").text().set(image_dir);
+    if (!_outdatedFseqs.empty()) {
+        std::string ids;
+        for (const uint64_t id : _outdatedFseqs) {
+            ids += (ids.empty() ? "" : " ") + std::to_string(id);
+        }
+        head.append_child("outdatedFseqs").text().set(ids);
+    }
 
     // ColorPalettes and EffectDB (populated during element iteration)
     std::unordered_map<std::string, int> colorPalettes;
@@ -2063,6 +2073,21 @@ void SequenceFile::SetMetaMP3Tags()
         SetHeaderInfo(HEADER_INFO_TYPES::ARTIST, audio->Artist());
         SetHeaderInfo(HEADER_INFO_TYPES::ALBUM, audio->Album());
     }
+}
+
+void SequenceFile::SetOutdatedFseqs(const std::vector<std::string>& fseqs)
+{
+    _outdatedFseqs.clear();
+    for (const auto& fseq : fseqs) {
+        if (const uint64_t id = FSEQFileIO::ReadUniqueId(fseq); id != 0) {
+            _outdatedFseqs.insert(id);
+        }
+    }
+}
+
+bool SequenceFile::IsFseqOutdated(const std::string& fseq) const
+{
+    return !_outdatedFseqs.empty() && _outdatedFseqs.count(FSEQFileIO::ReadUniqueId(fseq)) != 0;
 }
 
 std::string SequenceFile::GetFSEQForXSQ(const std::string& xsq, const std::string& fseqDirectory)

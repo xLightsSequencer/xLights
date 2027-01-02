@@ -109,6 +109,10 @@ public:
     // Set while the xsq is a cloud-only placeholder whose media we have not
     // read yet; it is read (downloaded) only when it is uploaded.
     wxString cloudXsq;
+    // The sequence was saved since without rendering it again.
+    bool outdated = false;
+    // It was selected before, and is again once it is up to date.
+    bool keepSelected = false;
 };
 
 static SequencePathData* GetSequencePathData(wxTreeListCtrl* ctrl, const wxTreeListItem& item) {
@@ -1059,7 +1063,7 @@ FPPConnectDialog::~FPPConnectDialog()
     }
 }
 
-void FPPConnectDialog::LoadSequencesFromFolder(wxString const& dir) const
+void FPPConnectDialog::LoadSequencesFromFolder(wxString const& dir)
 {
     std::set<wxString> knownPaths;
     for (auto item = CheckListBox_Sequences->GetFirstItem(); item.IsOk(); item = CheckListBox_Sequences->GetNextItem(item)) {
@@ -1183,6 +1187,10 @@ void FPPConnectDialog::AddSequenceListItem(const wxString& fseqPath, const std::
         try {
             std::unique_ptr<FSEQFile> sf(FSEQFile::openFSEQFile(ToUTF8(fseqPath)));
             if (sf != nullptr) {
+                if (auto it = _outdatedFseqs.find(wxFileName(fseqPath).GetFullPath()); it != _outdatedFseqs.end() && it->second.count(sf->getUniqueId()) != 0) {
+                    pathData->outdated = true;
+                    CheckListBox_Sequences->SetItemText(item, 1, CheckListBox_Sequences->GetItemText(item, 1) + _("older than the sequence") + "  ");
+                }
                 auto ch = sf->getChannelCount();
                 CheckListBox_Sequences->SetItemText(item, 3, wxString::Format("%llu", static_cast<unsigned long long>(ch)));
                 if (mediaName.empty() && fseqPath.Lower().EndsWith(".fseq")) {
@@ -1210,7 +1218,7 @@ void FPPConnectDialog::AddSequenceListItem(const wxString& fseqPath, const std::
     knownPaths.insert(fseqPath);
 }
 
-void FPPConnectDialog::LoadSequencesFromFolder(wxString const& dir, std::set<wxString>& knownPaths) const
+void FPPConnectDialog::LoadSequencesFromFolder(wxString const& dir, std::set<wxString>& knownPaths)
 {
     wxLogNull logNo; //kludge: avoid "error 0" message from wxWidgets
     spdlog::info("Scanning folder for sequences for FPP upload: {}", ToUTF8(dir));
@@ -1249,11 +1257,13 @@ void FPPConnectDialog::LoadSequencesFromFolder(wxString const& dir, std::set<wxS
                 }
                 bool isSequence = true;
                 std::string mediaName;
+                std::set<uint64_t> outdatedFseqs;
                 if (!xsqInCloud) {
                     // Quick scan of first few KB to detect xLights sequence and media file
                     XsqFileInfo info = ScanXsqFile(ToUTF8(filename));
                     isSequence = info.isSequence;
                     mediaName = info.mediaFile;
+                    outdatedFseqs = info.outdatedFseqs;
                 }
 
                 xLightsFrame* frame = _frame;
@@ -1280,6 +1290,7 @@ void FPPConnectDialog::LoadSequencesFromFolder(wxString const& dir, std::set<wxS
                     // we dont already have the fseq file in the list
 
                     if (knownPaths.find(fseqName) == knownPaths.end()) {
+                        _outdatedFseqs[wxFileName(fseqName).GetFullPath()].merge(outdatedFseqs);
                         AddSequenceListItem(fseqName, mediaName, knownPaths, xsqInCloud ? filename : wxString());
                     }
                 }
@@ -1332,6 +1343,29 @@ void FPPConnectDialog::LoadSequencesFromFolder(wxString const& dir, std::set<wxS
     }
 }
 
+void FPPConnectDialog::FindOutdatedFseqs(wxString const& dir)
+{
+    wxLogNull logNo;
+    wxDir directory;
+    if (!directory.Open(dir)) {
+        return;
+    }
+    wxString file;
+    for (bool more = directory.GetFirst(&file, "*.xsq", wxDIR_FILES); more; more = directory.GetNext(&file)) {
+        const std::string xsq = ToUTF8(dir + wxFileName::GetPathSeparator() + file);
+        wxFileName fseq(_frame->GetFseqDirectory(), file);
+        fseq.SetExt("fseq");
+        if (FileUtils::FileExistsNoDownload(ToUTF8(fseq.GetFullPath())) && !FileUtils::IsCloudPlaceholder(xsq)) {
+            _outdatedFseqs[fseq.GetFullPath()].merge(ScanXsqFile(xsq).outdatedFseqs);
+        }
+    }
+    for (bool more = directory.GetFirst(&file, wxEmptyString, wxDIR_DIRS); more; more = directory.GetNext(&file)) {
+        if (file != "Backup") {
+            FindOutdatedFseqs(dir + wxFileName::GetPathSeparator() + file);
+        }
+    }
+}
+
 void FPPConnectDialog::LoadSequences()
 {
     // On macOS every append/text/check change reloads the table and re-measures
@@ -1344,7 +1378,12 @@ void FPPConnectDialog::LoadSequences()
         fseqDir = xLightsFrame::CurrentDir;
     }
 
+    _outdatedFseqs.clear();
     if (ChoiceFolder->GetSelection() == 0) {
+        if (fseqDir != frame->GetShowDirectory()) {
+            // The sequences are not beside the files listed.
+            FindOutdatedFseqs(xLightsFrame::CurrentDir);
+        }
         LoadSequencesFromFolder(fseqDir);
     }
     else {
@@ -1377,7 +1416,12 @@ void FPPConnectDialog::LoadSequences()
             wxTreeListItem item = CheckListBox_Sequences->GetFirstItem();
             while (item.IsOk()) {
                 if (savedUploadItems.count(GetSequencePath(CheckListBox_Sequences, item).utf8_string()) != 0) {
-                    CheckListBox_Sequences->CheckItem(item);
+                    auto* pathData = GetSequencePathData(CheckListBox_Sequences, item);
+                    if (pathData != nullptr && pathData->outdated) {
+                        pathData->keepSelected = true;
+                    } else {
+                        CheckListBox_Sequences->CheckItem(item);
+                    }
                 }
                 item = CheckListBox_Sequences->GetNextItem(item);
             }
@@ -2229,7 +2273,8 @@ void FPPConnectDialog::SaveSettings(bool onlyInsts)
         wxTreeListItem item = CheckListBox_Sequences->GetFirstItem();
         while (item.IsOk()) {
             bool isChecked = CheckListBox_Sequences->GetCheckedState(item) == wxCHK_CHECKED;
-            if (isChecked) {
+            const auto* pathData = GetSequencePathData(CheckListBox_Sequences, item);
+            if (isChecked || (pathData != nullptr && pathData->keepSelected)) {
                 selected.push_back(GetSequencePath(CheckListBox_Sequences, item).utf8_string());
             }
             item = CheckListBox_Sequences->GetNextItem(item);

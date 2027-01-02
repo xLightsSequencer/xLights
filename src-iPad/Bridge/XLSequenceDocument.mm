@@ -886,6 +886,12 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
     return [self saveSequenceAllowingOverwrite:NO];
 }
 
+- (void)setOutdatedFseqAtPath:(NSString*)path {
+    auto* sf = _context ? _context->GetSequenceFile() : nullptr;
+    if (!sf || path.length == 0) return;
+    sf->SetOutdatedFseqs({ [path UTF8String] });
+}
+
 - (BOOL)saveSequenceOverwritingExternalChanges {
     return [self saveSequenceAllowingOverwrite:YES];
 }

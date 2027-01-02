@@ -102,8 +102,9 @@ typedef NS_ENUM(NSInteger, XLAutomationEvent) {
 @property (nonatomic, copy, nullable) void (^willHandleHandler)(void);
 // saveSequence (path nil: under the current name), renderAll (started in the
 // background) and lightsOn / lightsOff, done the way the app's own controls
-// do them. Each returns nil when it worked, else why it didn't.
-@property (nonatomic, copy, nullable) NSString* _Nullable (^saveHandler)(NSString* _Nullable path);
+// do them. Each returns nil when it worked, else why it didn't. writeFseq NO saves
+// only the sequence file.
+@property (nonatomic, copy, nullable) NSString* _Nullable (^saveHandler)(NSString* _Nullable path, BOOL writeFseq);
 @property (nonatomic, copy, nullable) NSString* _Nullable (^renderHandler)(void);
 @property (nonatomic, copy, nullable) NSString* _Nullable (^lightsHandler)(BOOL on);
 

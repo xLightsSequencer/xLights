@@ -3,6 +3,7 @@
 
 #include <wx/progdlg.h>
 #include <list>
+#include <map>
 #include <memory>
 #include <set>
 
@@ -137,8 +138,11 @@ class FPPConnectDialog: public wxDialog
         void OnMediaPopupClick(wxCommandEvent& event);
 		//*)
 
-        void LoadSequencesFromFolder(wxString const& dir) const;
-        void LoadSequencesFromFolder(wxString const& dir, std::set<wxString>& knownPaths) const;
+        void LoadSequencesFromFolder(wxString const& dir);
+        void LoadSequencesFromFolder(wxString const& dir, std::set<wxString>& knownPaths);
+        // What the sequences in a folder and its subfolders say of their fseqs in the FSEQ folder
+        void FindOutdatedFseqs(wxString const& dir);
+        std::map<wxString, std::set<uint64_t>> _outdatedFseqs; // ids by path, see SequenceFile::SetOutdatedFseqs
         void AddSequenceListItem(const wxString& fseqPath, const std::string& media, std::set<wxString>& knownPaths, const wxString& cloudXsq = wxEmptyString) const;
         std::string ResolveSequenceMedia(const std::string& mediaName) const;
         // False if the upload was cancelled while the files were downloading

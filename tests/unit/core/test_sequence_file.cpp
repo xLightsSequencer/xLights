@@ -4,15 +4,21 @@
 #include "render/Effect.h"
 #include "render/EffectLayer.h"
 #include "render/Element.h"
+#include "render/FSEQFileIO.h"
 #include "render/HeadlessRenderContext.h"
+#include "render/SequenceData.h"
 #include "render/SequenceElements.h"
 #include "render/SequenceFile.h"
 #include "support/TempDir.h"
+#include "utils/XsqFileScanner.h"
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -819,4 +825,53 @@ TEST_CASE("xsq imported from list round trips", "[sequence][xsq][roundtrip]") {
     REQUIRE(in.file->GetImportedFrom().size() == 2);
     CHECK(in.file->GetImportedFrom()[0] == "two.xsq");
     CHECK(in.file->GetHeaderInfo(HEADER_INFO_TYPES::IMPORTED_FROM) == "two.xsq");
+}
+
+TEST_CASE("xsq says which fseq is out of date until that is written again", "[sequence][xsq][roundtrip]") {
+    TempDir td;
+    const std::string path = td.File("song.xsq");
+    const std::string fseq = td.File("song.fseq");
+    const auto writeFseq = [&]() {
+        SequenceData data;
+        data.init(12, 20, 25);
+        REQUIRE(FSEQFileIO::Write(fseq, data, nullptr, nullptr, {}));
+        std::this_thread::sleep_for(std::chrono::milliseconds(2)); // the id is the time it was written
+    };
+    writeFseq();
+    Source s;
+    s.se.AddElement("A", "model", true, false, true, false, false)->AddEffectLayer();
+    SequenceFile saved(path);
+    REQUIRE(saved.Save(s.se));
+    CHECK(ScanXsqFile(path).outdatedFseqs.empty());
+    CHECK_FALSE(Loaded(path, td.path.string()).file->HasOutdatedFseqs());
+
+    // Under a new name there can be two: one that is there and the one still under the old name.
+    const std::string older = td.File("older.fseq");
+    std::filesystem::rename(fseq, older);
+    writeFseq();
+    saved.SetOutdatedFseqs({ fseq, older });
+    CHECK(saved.HasOutdatedFseqs());
+    REQUIRE(saved.Save(s.se));
+    CHECK(ScanXsqFile(path).outdatedFseqs == std::set<uint64_t>{ FSEQFileIO::ReadUniqueId(fseq), FSEQFileIO::ReadUniqueId(older) });
+    Loaded in(path, td.path.string());
+    REQUIRE(in.ok);
+    CHECK(in.file->IsFseqOutdated(fseq));
+    CHECK(in.file->IsFseqOutdated(older));
+
+    // A copy of the file is as old as the file.
+    const std::string copy = td.File("copy.fseq");
+    std::filesystem::copy_file(fseq, copy);
+    CHECK(in.file->IsFseqOutdated(copy));
+
+    // Whoever writes it again need not know about the mark.
+    writeFseq();
+    CHECK_FALSE(in.file->IsFseqOutdated(fseq));
+    CHECK(in.file->IsFseqOutdated(copy));
+
+    in.file->SetOutdatedFseqs({});
+    CHECK_FALSE(in.file->HasOutdatedFseqs());
+    CHECK_FALSE(in.file->IsFseqOutdated(copy));
+    in.file->SetOutdatedFseqs({ td.File("missing.fseq") });
+    CHECK_FALSE(in.file->HasOutdatedFseqs());
+    CHECK_FALSE(in.file->IsFseqOutdated(td.File("missing.fseq")));
 }

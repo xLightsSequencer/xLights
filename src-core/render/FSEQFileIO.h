@@ -102,4 +102,8 @@ bool WriteModel(const std::string& path,
 // (see SequenceData::StorageToWrite).
 bool ReadFrames(const std::string& path, SequenceData& seqData);
 
+// The id each v2 fseq gets when it is written; copies keep it. 0 when there is
+// no file at `path` or it can't be read.
+uint64_t ReadUniqueId(const std::string& path);
+
 } // namespace FSEQFileIO

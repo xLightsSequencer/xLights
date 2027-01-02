@@ -164,6 +164,9 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // opened (see `changedSequenceFileName`). Marks the sequence clean on
 // success.
 - (BOOL)saveSequence;
+// Before a save that leaves the fseq at `path` as it was: the sequence file then
+// says that this fseq is out of date.
+- (void)setOutdatedFseqAtPath:(NSString*)path NS_SWIFT_NAME(setOutdatedFseq(atPath:));
 // The same save, made after the user chose to overwrite a file someone
 // else changed.
 - (BOOL)saveSequenceOverwritingExternalChanges NS_SWIFT_NAME(saveSequenceOverwritingExternalChanges());
