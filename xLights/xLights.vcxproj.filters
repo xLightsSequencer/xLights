@@ -476,6 +476,9 @@
     <ClCompile Include="..\src-core\controllers\ControllerUploadData.cpp">
       <Filter>Controllers</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\controllers\ControllerUploadTracker.cpp">
+      <Filter>Controllers</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\effects\MorphEffect.cpp">
       <Filter>Effects</Filter>
     </ClCompile>
@@ -2432,6 +2435,9 @@
       <Filter>Controllers</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\controllers\ControllerUploadData.h">
+      <Filter>Controllers</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\controllers\ControllerUploadTracker.h">
       <Filter>Controllers</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\controllers\ExportSettings.h">

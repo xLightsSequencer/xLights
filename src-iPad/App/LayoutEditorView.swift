@@ -335,6 +335,9 @@ struct LayoutEditorView: View {
     /// Values are the bridge ping result strings (ok/webok/failed/…).
     @State private var controllerPingStates: [String: String] = [:]
     @State private var controllerPingInFlight: Set<String> = []
+    /// Upload status by controller name, as `controllerUploadStatuses()`
+    /// returns it.
+    @State private var controllerUploadStatuses: [String: [String: String]] = [:]
     /// Theme-07 — bulk multi-controller upload (desktop's
     /// MultiControllerUploadDialog). `pendingBulkConfirm` gates a
     /// confirmation alert; `bulkUploadState` drives the progress sheet.
@@ -1401,7 +1404,14 @@ struct LayoutEditorView: View {
                 }
             }
         case .controllers:
+            // Hangs off the list, not the editor: that modifier chain is at
+            // the type-checker's limit, and this should only run while the
+            // list is on screen.
             controllersList
+                .modifier(ControllerUploadStatusModifier(
+                    token: summaryToken,
+                    document: viewModel.document,
+                    statuses: $controllerUploadStatuses))
         }
     }
 
@@ -2646,6 +2656,7 @@ struct LayoutEditorView: View {
                         .help(canUpload ? "Open-source firmware — Upload + Visualize supported" : "Open-source firmware — Visualize supported")
                 }
                 Spacer(minLength: 0)
+                ControllerUploadStatusBadge(status: controllerUploadStatuses[name], showsText: false)
                 pingDot(for: name, ip: ip)
                 if !active.isEmpty {
                     Text(active)
@@ -3075,6 +3086,7 @@ struct LayoutEditorView: View {
                     proxyURL: proxyURL,
                     pingState: controllerPingStates[name],
                     pingInFlight: controllerPingInFlight.contains(name),
+                    uploadStatus: controllerUploadStatuses[name],
                     onTapModel: { modelName in
                         sidebarTab = .models
                         viewModel.layoutSelectSingle(modelName)
@@ -13736,6 +13748,91 @@ private struct GlobalOutputSettingsView: View {
     }
 }
 
+/// Keeps the upload statuses current while the controller list is on screen:
+/// shortly after an edit or an upload, and once a minute with a fresh read of
+/// the controllers themselves.
+private struct ControllerUploadStatusModifier: ViewModifier {
+    let token: Int
+    let document: XLSequenceDocument
+    @Binding var statuses: [String: [String: String]]
+    @State private var changes: Int = 0
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: token &+ changes) {
+                // A burst of edits settles first; each one restarts this.
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled else { return }
+                refresh()
+            }
+            .task {
+                while !Task.isCancelled {
+                    document.readBackControllers()
+                    try? await Task.sleep(for: .seconds(60))
+                    guard !Task.isCancelled else { return }
+                    refresh()
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(
+                for: .XLControllerUploadStatusChanged)) { _ in
+                changes &+= 1
+            }
+    }
+
+    private func refresh() {
+        // nil while the models are being changed: keep what is shown, the
+        // change brings another refresh.
+        guard let fresh = document.controllerUploadStatuses() else { return }
+        statuses = fresh
+    }
+}
+
+/// Whether the controller needs uploading again. Shows nothing for a
+/// controller the iPad can't upload to.
+private struct ControllerUploadStatusBadge: View {
+    let status: [String: String]?
+    let showsText: Bool
+
+    var body: some View {
+        if let status, let label = status["label"], !label.isEmpty {
+            let look = Self.look(status["token"] ?? "")
+            if showsText {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label(label, systemImage: look.icon)
+                        .font(.caption)
+                        .foregroundStyle(look.color)
+                    if let when = lastUpload(status) {
+                        Text("Last upload from this iPad: \(when)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } else {
+                Image(systemName: look.icon)
+                    .font(.caption2)
+                    .foregroundStyle(look.color)
+                    .accessibilityLabel("Upload status: \(label)")
+                    .help("Upload status: \(label)")
+            }
+        }
+    }
+
+    /// "yyyy-MM-dd HH:mm:ss", so the later one sorts last.
+    private func lastUpload(_ status: [String: String]) -> String? {
+        let when = max(status["lastInput"] ?? "", status["lastOutput"] ?? "")
+        return when.isEmpty ? nil : when
+    }
+
+    private static func look(_ token: String) -> (icon: String, color: Color) {
+        switch token {
+        case "upToDate":            return ("checkmark.icloud", .green)
+        case "needsUpload":         return ("icloud.and.arrow.up", .orange)
+        case "changedOnController": return ("exclamationmark.icloud", .orange)
+        default:                    return ("questionmark.circle", .secondary)
+        }
+    }
+}
+
 private struct LayoutEditorControllerDetailView: View {
     let name: String
     let descriptors: [[String: Any]]
@@ -13748,6 +13845,7 @@ private struct LayoutEditorControllerDetailView: View {
     let proxyURL: URL?
     let pingState: String?
     let pingInFlight: Bool
+    let uploadStatus: [String: String]?
     let onTapModel: (String) -> Void
     let onOpenURL: (URL) -> Void
     let onPing: () -> Void
@@ -13786,6 +13884,8 @@ private struct LayoutEditorControllerDetailView: View {
                 }
                 .buttonStyle(.plain)
             }
+
+            ControllerUploadStatusBadge(status: uploadStatus, showsText: true)
 
             HStack(spacing: 10) {
                 if let url = httpURL {

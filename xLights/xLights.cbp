@@ -919,6 +919,8 @@
 		<Unit filename="../src-core/controllers/ControllerReadback.h" />
 		<Unit filename="../src-core/controllers/ControllerUploadData.cpp" />
 		<Unit filename="../src-core/controllers/ControllerUploadData.h" />
+		<Unit filename="../src-core/controllers/ControllerUploadTracker.cpp" />
+		<Unit filename="../src-core/controllers/ControllerUploadTracker.h" />
 		<Unit filename="../src-core/controllers/ESPixelStick.cpp" />
 		<Unit filename="../src-core/controllers/ESPixelStick.h" />
 		<Unit filename="../src-core/controllers/Experience.cpp" />

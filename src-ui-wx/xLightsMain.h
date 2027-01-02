@@ -82,7 +82,7 @@
 
 #include "../common/xlBaseApp.h"
 #include "controllers/ControllerConfigHash.h"
-#include "controllers/ControllerReadback.h"
+#include "controllers/ControllerUploadTracker.h"
 #include "outputs/OutputManager.h"
 #include "utils/LayoutObjectId.h"
 #include "render/PixelBuffer.h"
@@ -93,6 +93,7 @@
 #include "shared/utils/wxUtilities.h"
 #include "models/ModelManager.h"
 #include "models/ViewObjectManager.h"
+#include "settings/XLightsSettings.h"
 #include "shared/utils/wxFilterQuery.h"
 #include "shared/utils/xLightsTimer.h"
 #include "JobPool.h"
@@ -1793,19 +1794,16 @@ public:
     // ip: the address uploaded to, "" for the controller's own
     void RecordControllerUpload(const std::string& controllerName, const ControllerConfigHashes& hashes, bool input, bool output, const std::string& ip = "");
 
-    // Controllers are also read back in the background: after an upload, and
-    // every so often while the list is on screen and the lights are off.
+    // Controllers are also read back in the background, every so often while
+    // the list is on screen and the lights are off.
     FilterDelay _controllerReadbackDelay{ [this] { ReadBackControllers(); } };
-    std::map<std::string, ControllerReadback> _controllerReadbacks;
-    ControllerReadbackWorker _controllerReadbackWorker{ [this](const ControllerReadbackWorker::Result& result) {
-        CallAfter([this, result] { OnControllerReadBack(result); });
-    } };
-    ControllerUploadRecord LoadControllerUploadRecord(const std::string& controllerName) const;
-    void SaveControllerReported(const std::string& controllerName, const ControllerReportedConfig& reported, bool input, bool output);
-    wxString ControllerUploadKey(const std::string& what, const std::string& controllerName) const;
     void ReadBackControllers();
-    void OnControllerReadBack(const ControllerReadbackWorker::Result& result);
-    void ForgetControllerReadbacks();
+    ControllerUploadTracker _controllerUploadTracker{
+        { [](const std::string& key) { return XLightsSettings::Get().ReadString(key); },
+          [](const std::string& key, const std::string& value) { XLightsSettings::Get().WriteString(key, value); },
+          [] { XLightsSettings::Get().Flush(); } },
+        [this] { CallAfter([this] { _controllerUploadStatusDelay.StartOnce(500); }); }
+    };
     ControllerCaps* GetControllerCaps(const std::string& name);
     bool ControllerSupportsOutputUpload(Controller* controller);
     bool UploadInputToController(Controller* controller, wxString& message);

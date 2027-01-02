@@ -14,6 +14,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Posted (main queue) when the layout lock turns on or off or changes its reason.
 extern NSString* const XLLayoutLockChangedNotification;
+// A controller was uploaded to, or read back. Posted on the main queue.
+extern NSString* const XLControllerUploadStatusChangedNotification;
 // Posted (main queue) when a command changed the sequence duration or the
 // alternate audio tracks (an edit, its undo/redo, or a collaborator's).
 extern NSString* const XLSequenceSettingsChangedNotification;
@@ -3683,6 +3685,20 @@ typedef NS_ENUM(NSInteger, XLEffectBracketState) {
 // iOS). Returns one of: "ok" / "webok" / "open" / "failed" /
 // "unavailable" / "unknown" so the Swift status dot can colour-code.
 - (NSString*)pingController:(NSString*)name;
+
+// Whether controllers need uploading again (ControllerUploadTracker), by
+// controller name:
+//   { "label": for the user, "token": upToDate / changedOnController /
+//     needsUpload / unknown, "lastInput", "lastOutput": time or "" }
+// Holds only the controllers the iPad can upload to. nil when the models are
+// being changed; try again. Call on the main thread.
+- (nullable NSDictionary<NSString*, NSDictionary<NSString*, NSString*>*>*)controllerUploadStatuses;
+// The token alone, "" when it doesn't apply.
+- (NSString*)controllerUploadStatusToken:(NSString*)name;
+// Starts reading controllers in the background to see changes made on them;
+// XLControllerUploadStatusChangedNotification follows. Does nothing while
+// outputting to lights.
+- (void)readBackControllers;
 
 // Validate the FPP proxy for a controller before upload (desktop
 // calls `FPP::ValidateProxy` ahead of every upload). Returns:

@@ -129,6 +129,7 @@
 #include "controllers/WLED.h"
 #include "controllers/BaseController.h"
 #include "controllers/ControllerUploadData.h"
+#include "controllers/ControllerUploadTracker.h"
 #include "controllers/ExportSettings.h"
 #include "models/Pixels.h"
 #include "render/UICallbacks.h"
@@ -346,6 +347,7 @@ static std::string SequenceAutosavePathFor(NSString* xsqPath) {
     // and the index of the region whose start is being dragged.
     std::unique_ptr<SongStructureLiveEdit> _songBoundaryDrag;
     int _songBoundaryDragRegion;
+    std::unique_ptr<ControllerUploadTracker> _uploadTracker;
 }
 
 // Block signature for the Swift-side password prompt. The bridge
@@ -358,6 +360,7 @@ typedef void (^XLFPPAuthPromptHandler)(NSString* host,
                                         XLFPPAuthPromptCompletion completion);
 
 NSString* const XLLayoutLockChangedNotification = @"XLLayoutLockChangedNotification";
+NSString* const XLControllerUploadStatusChangedNotification = @"XLControllerUploadStatusChangedNotification";
 NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChangedNotification";
 
 @synthesize lastClassificationTimeStep = _lastClassificationTimeStep;
@@ -366,6 +369,24 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
     self = [super init];
     if (self) {
         _context = std::make_unique<iPadRenderContext>();
+        _uploadTracker = std::make_unique<ControllerUploadTracker>(
+            ControllerUploadTracker::Store{
+                [](const std::string& key) {
+                    NSString* k = [NSString stringWithUTF8String:key.c_str()];
+                    NSString* v = k ? [[NSUserDefaults standardUserDefaults] stringForKey:k] : nil;
+                    return v ? std::string([v UTF8String]) : std::string();
+                },
+                [](const std::string& key, const std::string& value) {
+                    NSString* k = [NSString stringWithUTF8String:key.c_str()];
+                    NSString* v = [NSString stringWithUTF8String:value.c_str()];
+                    if (k && v) [[NSUserDefaults standardUserDefaults] setObject:v forKey:k];
+                },
+                []() {} },
+            []() {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [[NSNotificationCenter defaultCenter] postNotificationName:XLControllerUploadStatusChangedNotification object:nil];
+                });
+            });
         // A per-device preference, not part of the show.
         _context->SetEnableSFXOutput([[NSUserDefaults standardUserDefaults] boolForKey:@"xLightsEnableSFXOutput"]);
         _context->_layoutLockChanged = []() {
@@ -20092,6 +20113,56 @@ public:
     void EndProgress(ProgressToken /*token*/) override {}
 };
 
+// The show's id, as the path to the app's own folders changes with an app update.
+- (ControllerUploadTracker&)uploadTracker {
+    const std::string& guid = _context->GetShowGuid();
+    _uploadTracker->SetShow(guid.empty() ? _context->GetShowDirectory() : guid);
+    return *_uploadTracker;
+}
+
+// Only the controllers the iPad can upload to
+static bool TracksUploads(const Controller* c) {
+    const ControllerCaps* caps = c ? ControllerCaps::GetControllerConfig(c) : nullptr;
+    return caps && caps->OpenSourceFirmware() && caps->SupportsUpload();
+}
+
+- (NSDictionary<NSString*, NSDictionary<NSString*, NSString*>*>*)controllerUploadStatuses {
+    if (!_context || !_context->HasModelManager()) return nil;
+    iPadRenderContext::ModelReadScope modelsAlive(*_context);
+    if (!modelsAlive.ok()) return nil;
+    NSMutableDictionary* res = [NSMutableDictionary dictionary];
+    auto& om = _context->GetOutputManager();
+    ControllerUploadTracker& tracker = [self uploadTracker];
+    for (auto* c : om.GetControllers()) {
+        if (!TracksUploads(c)) continue;
+        const ControllerUploadStatus status = tracker.GetStatus(c, &om, &_context->GetModelManager());
+        NSString* name = [NSString stringWithUTF8String:c->GetName().c_str()];
+        if (!name || status.state == ControllerUploadState::NotApplicable) continue;
+        res[name] = @{
+            @"label": [NSString stringWithUTF8String:status.Label().c_str()],
+            @"token": [NSString stringWithUTF8String:status.Token().c_str()],
+            @"lastInput": [NSString stringWithUTF8String:tracker.GetLastUploadTime(c->GetName(), true).c_str()],
+            @"lastOutput": [NSString stringWithUTF8String:tracker.GetLastUploadTime(c->GetName(), false).c_str()],
+        };
+    }
+    return res;
+}
+
+- (NSString*)controllerUploadStatusToken:(NSString*)name {
+    if (!_context || !name || !_context->HasModelManager()) return @"";
+    auto& om = _context->GetOutputManager();
+    Controller* c = om.GetController(name.UTF8String);
+    if (!TracksUploads(c)) return @"";
+    iPadRenderContext::ModelReadScope modelsAlive(*_context);
+    if (!modelsAlive.ok()) return @"";
+    return [NSString stringWithUTF8String:[self uploadTracker].GetStatus(c, &om, &_context->GetModelManager()).Token().c_str()];
+}
+
+- (void)readBackControllers {
+    if (!_context || _context->GetOutputManager().IsOutputting()) return;
+    [self uploadTracker].ReadBack(&_context->GetOutputManager());
+}
+
 // Run either input- or output-upload for the named controller.
 // Returns the standard `{success, message, log}` shape both
 // public methods use.
@@ -20166,6 +20237,10 @@ public:
         return result;
     }
     bool ok = false;
+    ControllerConfigHashes hashes;
+    if (_context->HasModelManager()) {
+        hashes = HashControllerConfig(c, &om, &_context->GetModelManager());
+    }
     if (isInputUpload) {
         ok = bc->SetInputUniverses(c, &cbs);
     } else {
@@ -20176,6 +20251,9 @@ public:
             return result;
         }
         ok = bc->SetOutputs(&_context->GetModelManager(), &om, c, &cbs);
+    }
+    if (ok && !hashes.output.empty()) {
+        [self uploadTracker].RecordUpload(c, hashes, isInputUpload, !isInputUpload, ip);
     }
     result[@"success"] = @(ok);
     NSString* label = isInputUpload ? @"Input" : @"Output";
@@ -21993,8 +22071,10 @@ bool CanUploadFromFPPConnect(const FPP* fpp) {
                      @"message": [NSString stringWithFormat:
                          @"Could not connect to %s.", target->ipAddress.c_str()]};
         }
+        const ControllerConfigHashes hashesNF = HashControllerConfig(ctrlNF, &omNF, &mmNF);
         bool okNF = bcNF->UploadForImmediateOutput(&mmNF, &omNF, ctrlNF, &cbsNF);
         if (okNF) {
+            [self uploadTracker].RecordUpload(ctrlNF, hashesNF, true, true, target->ipAddress);
             return @{@"ok": @YES, @"cancelled": @NO, @"message": @""};
         }
         NSString* msgNF = cbsNF.captured.empty()
@@ -22093,6 +22173,7 @@ bool CanUploadFromFPPConnect(const FPP* fpp) {
     }
 
     if (uploadCape && !cancelled && !cancelledFlag && matchedEth) {
+        const ControllerConfigHashes hashes = HashControllerConfig(matchedEth, &om, &mm);
         // Order matches FPPConnectDialog.cpp:1175-1178.
         cancelled = target->UploadPanelOutputs(&mm, &om, matchedEth);
         if (!cancelled && !cancelledFlag) {
@@ -22109,6 +22190,10 @@ bool CanUploadFromFPPConnect(const FPP* fpp) {
         // Mirrors FPPConnectDialog.cpp:1179.
         if (!cancelled && !cancelledFlag) {
             cancelled = target->SetInputUniversesBridge(matchedEth);
+        }
+        if (!cancelled && !cancelledFlag && !target->IsUnreachable()) {
+            // PWM outputs are not sent from here
+            [self uploadTracker].RecordUpload(matchedEth, hashes, true, !hashes.hasPWM, target->ipAddress);
         }
     }
 

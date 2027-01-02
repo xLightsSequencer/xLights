@@ -14,6 +14,7 @@
 #include <spdlog/spdlog.h>
 
 #include "controllers/ControllerReadback.h"
+#include "controllers/ControllerUploadTracker.h"
 #include "support/FakeHttpServer.h"
 #include "support/VendorShow.h"
 
@@ -68,6 +69,11 @@ struct FakeController {
         } else {
             codes[path] = code;
         }
+    }
+    // A controller's IP loses its port, a host name keeps it
+    std::string HostName() const {
+        const std::string address = srv->Address();
+        return "localhost" + address.substr(address.find(':'));
     }
     ControllerReadbackTarget Target(Kind kind) const {
         ControllerReadbackTarget t;
@@ -341,6 +347,95 @@ TEST_CASE("The read back target follows the controller", "[controllers][readback
     }
     VendorShow s("Experience", "Genius Pixel 16", "");
     CHECK_FALSE(MakeControllerReadbackTarget(s.ctl, ControllerCaps::GetControllerConfig(s.ctl), "10.1.2.3").IsValid());
+}
+
+namespace {
+
+// One computer's records
+struct Computer {
+    std::mutex m;
+    std::map<std::string, std::string> settings;
+    std::atomic<int> changes{ 0 };
+    ControllerUploadTracker tracker{
+        { [this](const std::string& k) {
+             std::lock_guard<std::mutex> l(m);
+             auto it = settings.find(k);
+             return it == settings.end() ? std::string() : it->second;
+         },
+          [this](const std::string& k, const std::string& v) {
+              std::lock_guard<std::mutex> l(m);
+              settings[k] = v;
+          },
+          [] {} },
+        [this] { ++changes; }, FAST
+    };
+    bool WaitForChange(int count) {
+        for (int i = 0; i < 500 && changes < count; i++) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return changes >= count;
+    }
+};
+
+} // namespace
+
+TEST_CASE("The tracker follows a WLED from upload to a change made on it", "[controllers][readback][http]") {
+    FakeController wled;
+    auto cfg = [](int len) {
+        return R"({"hw":{"led":{"ins":[{"start":0,"len":)" + std::to_string(len) + R"(,"pin":[16]}]}},"if":{"live":{"en":true}}})";
+    };
+    wled.Set("/json/cfg", cfg(50));
+    Computer pc;
+    VendorShow s("WLED", "WLED", "Generic ESP32", 4, OUTPUT_E131, 510, 1, wled.HostName());
+    REQUIRE(ControllerCaps::GetControllerConfig(s.ctl) != nullptr);
+    s.ctl->SetActive("Active");
+    s.Pixels("Arch", 1, 50, 1);
+    pc.tracker.SetShow("show");
+    auto status = [&] { return pc.tracker.GetStatus(s.ctl, &s.om, &s.mm).state; };
+    CHECK(status() == ControllerUploadState::Unknown);
+    CHECK(pc.tracker.GetLastUploadTime("Ctl", false).empty());
+
+    pc.tracker.RecordUpload(s.ctl, HashControllerConfig(s.ctl, &s.om, &s.mm), true, true);
+    CHECK(status() == ControllerUploadState::UpToDate);
+    CHECK_FALSE(pc.tracker.GetLastUploadTime("Ctl", false).empty());
+    REQUIRE(pc.WaitForChange(2)); // recorded, then read back
+    CHECK(status() == ControllerUploadState::UpToDate);
+
+    wled.Set("/json/cfg", cfg(60));
+    pc.tracker.ReadBack(&s.om);
+    REQUIRE(pc.WaitForChange(3));
+    CHECK(status() == ControllerUploadState::ChangedOnController);
+
+    s.Pixels("Tree", 2, 20, 200);
+    CHECK(status() == ControllerUploadState::NeedsUpload);
+
+    pc.tracker.SetShow("another show");
+    CHECK(status() == ControllerUploadState::Unknown);
+    pc.tracker.Stop();
+}
+
+TEST_CASE("Another computer sees an upload to an FPP", "[controllers][readback][http]") {
+    FakeController fpp;
+    fpp.Set(STRINGS, FPPStrings(50, 30));
+    Computer first;
+    Computer second;
+    VendorShow s("Acme", "Plain", "", 4, OUTPUT_E131, 510, 1, fpp.HostName());
+    s.ctl->SetActive("Active");
+    s.Pixels("Arch", 1, 50, 1);
+    for (auto* pc : { &first, &second }) pc->tracker.SetShow("show");
+    const auto hashes = HashControllerConfig(s.ctl, &s.om, &s.mm);
+
+    first.tracker.RecordUpload(s.ctl, hashes, true, true);
+    REQUIRE(first.WaitForChange(2));
+    CHECK(second.tracker.GetStatus(s.ctl, &s.om, &s.mm).state == ControllerUploadState::Unknown);
+    second.tracker.ReadBack(&s.om);
+    REQUIRE(second.WaitForChange(1));
+    CHECK(second.tracker.GetStatus(s.ctl, &s.om, &s.mm).state == ControllerUploadState::UpToDate);
+
+    s.Pixels("Tree", 2, 20, 200);
+    CHECK(second.tracker.GetStatus(s.ctl, &s.om, &s.mm).state == ControllerUploadState::NeedsUpload);
+    first.tracker.Stop();
+    second.tracker.Stop();
 }
 
 #endif
