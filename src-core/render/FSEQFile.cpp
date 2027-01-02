@@ -1733,6 +1733,14 @@ public:
         b->comp = m_compPool.get(bound);
         ZSTD_CCtx* cctx = ZSTD_createCCtx();
         ZSTD_CCtx_setParameter(cctx, ZSTD_c_compressionLevel, b->level);
+        // 8 MB. By itself zstd looks back 2 MB at the usual level, so it misses that most
+        // of a very large frame repeats the one before it. From level 9 on it looks back
+        // 4 MB or more and searches harder, and this would make most files a little bigger.
+        // The first block (negative level) is made to be read fast.
+        if (b->level > 0 && b->level < 9 && m_file->m_longWindow && frameBytes() >= LONG_WINDOW_FRAME_BYTES) {
+            ZSTD_CCtx_setParameter(cctx, ZSTD_c_windowLog, 23);
+            ZSTD_CCtx_setParameter(cctx, ZSTD_c_enableLongDistanceMatching, 1);
+        }
         size_t r = ZSTD_compress2(cctx, b->comp.p.get(), bound, b->raw.p.get(), b->raw.len);
         ZSTD_freeCCtx(cctx);
         m_rawPool.put(std::move(b->raw));
@@ -2034,6 +2042,10 @@ public:
     // Block-parallel write state (see constructor).  m_maxBlocksInFlight == 0
     // selects the serial streaming path (single-core hosts).
     static constexpr size_t INFLIGHT_BYTE_BUDGET = 512ull * 1024 * 1024;
+    // Smaller frames gain a few percent at the usual level, and more at lower levels or in
+    // sequences of 10 minutes and longer. Their blocks stay as they were all the same, so
+    // that nothing changes for ordinary shows and their players.
+    static constexpr size_t LONG_WINDOW_FRAME_BYTES = 1024 * 1024;
     int m_numWorkers = 1;
     int m_maxBlocksInFlight = 0;
     uint32_t m_blocksStarted = 0;

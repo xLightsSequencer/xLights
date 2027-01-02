@@ -75,6 +75,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  save and reopen the sequence. Now it only sets the frame rate
     -enh (ryanbuzzanca)          iPad - New sequence wizard: the desktop's pictures, and any frame
                                  interval from 10 to 1000 ms, also for a musical sequence
+    -enh (ryanbuzzanca)          FSEQ files (V2 ZSTD) of shows with a million channels or more can
+                                 be up to 40% smaller, which saves time on a network drive
     -bug (ryanbuzzanca)          iPad - A new musical sequence was always 30 seconds long. Now it is
                                  as long as its audio file
     -bug (ryanbuzzanca)          iPad - New sequence wizard: a huge duration closed the app. Now the
